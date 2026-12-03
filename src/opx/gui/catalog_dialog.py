@@ -39,9 +39,11 @@ class CatalogDialog(QDialog):
     window's job runner); with `event`, `fn` gets an `emit` keyword for progress.
     After a successful download, `downloaded` holds the zip."""
 
-    def __init__(self, parent, run_job, model: str, android: str = "", build: str = ""):
+    def __init__(self, parent, run_job, model: str, android: str = "", build: str = "",
+                 select_id: str = "", headline: str = ""):
         super().__init__(parent)
         self.android, self.build = android, build
+        self.select_id, self.headline = select_id, headline  # Check for update: the build it found
         self.folder: Path | None = None  # where the last download went (resume goes there too)
         self.rate: list[tuple[float, int]] = []
         self.setWindowTitle(tr("Official ROMs"))
@@ -155,7 +157,12 @@ class CatalogDialog(QDialog):
                                 + ("" if catalog.last_source == catalog.API else
                                    f" (The OTA catalog didn't answer; list from "
                                    f"{catalog.describe_source(catalog.last_source)}.)"))
-            self.table.selectRow(0)
+            pick = next((i for i, r in enumerate(self.releases) if r.id == self.select_id), 0)
+            self.table.selectRow(pick)
+            if self.select_id and pick < len(self.releases) and self.releases[pick].id == self.select_id:
+                self.status.setText(f"<b>{self.headline}</b><br>" + tr(
+                    "Selected below. Press Download only: OPxFlasher then checks it against your phone and "
+                    "opens the flash window."))
         else:
             self.status.setText(f"The catalog has no ROMs for {self.model} yet.")
         self._update_buttons()

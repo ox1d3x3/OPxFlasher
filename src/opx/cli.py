@@ -164,6 +164,59 @@ def cmd_ota(args) -> int:
     return 0
 
 
+def cmd_update(args) -> int:
+    """Check for an update for the connected phone: its own variant, newer than it runs."""
+    from opx import catalog, hardware
+    from opx import update as up
+
+    serial = _pick_adb_serial(args.serial)
+    s = open_session(serial)
+    try:
+        res = up.check(s.props, s.profile)
+    except (up.UpdateError, catalog.CatalogError) as e:
+        print(e)
+        return 1
+    inst = res.installed
+    print(f"Phone:     {inst.model} {inst.region_name or inst.region or ''} - runs {inst.display or inst.version_text}")
+    if catalog.last_source != catalog.API:
+        print(f"(The OTA catalog didn't answer; using {catalog.describe_source(catalog.last_source)}.)")
+    if res.update is None:
+        newest = res.latest
+        print("Up to date." + (f" Newest in the catalog for this variant: {newest.version}." if newest else
+                               " The catalog lists no builds for this variant."))
+        return 0
+    rel = res.update
+    print(f"Update:    {rel.version} ({rel.region}, patch {rel.security_patch or '-'}, {rel.size_text})")
+    hw = hardware.get(serial)
+    if not args.download:
+        print("Download it: opx update --download <folder>. Then install it with OPxFlasher (keeps a China-hardware "
+              "phone's abl / engineering_cdt and your custom recovery), not with the phone's own updater:")
+        print(f"  opx install-in-recovery <zip>{' --hardware ' + hardware.flash_mode(hw) if hw else ''}   "
+              "(inside AERA, keeps your data)")
+        print("  opx flash <zip> ...                     (from the PC)")
+        return 0
+    print(f"Downloading from the official server into {args.download} ...")
+    last = [-1]
+
+    def show(done, total):
+        pct = int(done * 100 / total) if total else 0
+        if pct != last[0]:
+            last[0] = pct
+            print(f"\r  {pct:3d}%  {done / 1e6:,.0f} MB", end="", flush=True)
+
+    try:
+        path = catalog.download(rel, Path(args.download), progress=show, stage=lambda t: print(f"\n  {t}"))
+    except catalog.DownloadPaused as e:
+        print(f"\n{e}")
+        return 3
+    except catalog.CatalogError as e:
+        print(f"\n{e}")
+        return 1
+    print(f"\nSaved {path}")
+    print(f"Install it: opx install-in-recovery \"{path}\"{' --hardware ' + hardware.flash_mode(hw) if hw else ''}")
+    return 0
+
+
 def cmd_info(args) -> int:
     scan = dev.scan()
     fb = [d for d in scan.devices if d.transport == "fastboot" and (not args.serial or d.serial == args.serial)]
@@ -1288,6 +1341,12 @@ def build_parser() -> argparse.ArgumentParser:
     v = sub.add_parser("verify", help="re-check a backup folder against its manifest")
     v.add_argument("folder")
     v.set_defaults(fn=cmd_verify)
+
+    upd = sub.add_parser("update", help="check for an update for the connected phone (its own variant, newer "
+                                        "builds only) and download it")
+    upd.add_argument("--download", metavar="FOLDER", help="download the update into this folder")
+    upd.add_argument("-s", "--serial")
+    upd.set_defaults(fn=cmd_update)
 
     t = sub.add_parser("tools", help="find or download adb/fastboot")
     t.add_argument("action", choices=("where", "fetch"))

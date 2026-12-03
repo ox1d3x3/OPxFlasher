@@ -174,6 +174,7 @@ class ImageTab(QWidget):
         self.use_recovery(dlg.loaded.image)
 
     def use_recovery(self, image: Path) -> None:
+        self.custom_loaded = True  # a custom recovery: the main window remembers it once it's written
         self.part_combo.setCurrentText("recovery")
         self.slot_combo.setCurrentIndex(self.slot_combo.findData("both"))
         self.image_edit.setText(str(image))

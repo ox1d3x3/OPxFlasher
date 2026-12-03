@@ -15,6 +15,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from opx import settings
 from opx.single import BOOT
 
 MAX_IMAGE = 256 * 1024 * 1024  # recovery partitions are ~100 MB; anything far bigger isn't a recovery image
@@ -147,3 +148,43 @@ def all_pages() -> list[tuple[str, dict[str, str]]]:
             continue
         out += [(p.name, r) for r in p.custom_recoveries]
     return out
+
+
+# --- which phones have one (so Check for update can install inside it) ---------------------------
+
+SETTINGS_KEY = "custom_recovery"
+
+
+def remember(serial: str, name: str = "AERA") -> None:
+    if not serial:
+        return
+    data = settings.get(SETTINGS_KEY, {})
+    data = dict(data) if isinstance(data, dict) else {}
+    data[serial] = name
+    settings.put(SETTINGS_KEY, data)
+
+
+def forget(serial: str) -> None:
+    data = settings.get(SETTINGS_KEY, {})
+    if isinstance(data, dict) and serial in data:
+        data = dict(data)
+        data.pop(serial)
+        settings.put(SETTINGS_KEY, data)
+
+
+def installed(serial: str) -> str:
+    """The custom recovery OPxFlasher installed on (or saw running on) this phone, '' if none known."""
+    data = settings.get(SETTINGS_KEY, {}) if serial else {}
+    return data.get(serial, "") if isinstance(data, dict) else ""
+
+
+def running_name(props: dict[str, str]) -> str:
+    """'AERA' / 'OrangeFox' / 'TWRP' when these props come from that recovery, else ''."""
+    product = (props.get("ro.product.name") or props.get("ro.product.device") or "").lower()
+    if product.startswith("aera_") or any(k.startswith("ro.aera.") for k in props):
+        return "AERA"
+    if any(k.startswith("ro.orangefox.") for k in props):
+        return "OrangeFox"
+    if any(k.startswith("ro.twrp.") for k in props):
+        return "TWRP"
+    return ""

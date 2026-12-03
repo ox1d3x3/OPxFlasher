@@ -57,6 +57,7 @@ opx plan ROM.zip [--backup backups/<folder>] [--json]   # check a ROM, flash not
 ```sh
 opx flash ROM.zip [--backup backups/<folder> | --no-backup] [--allow-fastbootd] [--wipe] [--dry-run]
 opx flash --resume opx-flash-<time>/journal.json        # continue an interrupted flash
+opx update [--download FOLDER]                        # newest build of the phone's own variant (newer only)
 opx install-in-recovery ROM.zip [--hardware cn|global] [--no-reboot] [--keep-zip]
                 # route B: copy a recovery zip to the phone, install it in AERA (same variant)
 

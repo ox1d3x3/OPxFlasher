@@ -214,6 +214,29 @@ How it flashes:
   or goes back to it from fastbootd),
   flash the ROM's region files (`--include oplusstanvbk,my_region`, usually off).
 
+### Check for update
+
+**Check for update** (phone panel, or Phone > Check for update...) finds the newest official build
+for the phone's **own variant** and installs it the OPxFlasher way:
+
+1. The phone must be in Android with USB debugging on: OPxFlasher reads its model, region
+   (CPH2653 Global and CPH2653EEA EU are different variants) and the exact build it runs.
+2. The OTA catalog is asked once (cached; nothing checks in the background). Only builds of the
+   same model and region, and only **newer** than the installed one, are offered: never an older
+   build (anti-rollback) and never another region.
+3. **Download and install...** opens Official ROMs with that build selected. After the download,
+   the ROM is checked against the phone and the flash window opens; when OPxFlasher knows AERA is on
+   the phone (it installed it, or saw the phone running it), route B (inside AERA) is preselected.
+
+Why not the phone's own updater: it writes everything in the package. On a China phone converted
+to Global, Android 17's own `abl` / `engineering_cdt` break bootloader fastboot, and a custom
+recovery is replaced. Through OPxFlasher, China-hardware mode keeps the phone's 16 `abl` /
+`engineering_cdt`, and route B keeps AERA. Root (a patched init_boot or a custom kernel) is not
+kept by any update: put it back afterwards.
+
+Command line: `opx update` (check), `opx update --download FOLDER`, then
+`opx install-in-recovery <zip>`.
+
 ### Two ways to flash: from the PC (A) or inside AERA (B)
 
 On phones with a known custom recovery (the OnePlus 13: AERA), the flash window starts with

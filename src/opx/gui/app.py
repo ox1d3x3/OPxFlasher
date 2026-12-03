@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from opx import __version__, support
+from opx import __version__, customrec, support
 from opx import backup as bk
 from opx import device as dev
 from opx import flash as fl
@@ -294,6 +294,13 @@ class MainWindow(QMainWindow):
         help_row.addWidget(self.usb_btn)
         help_row.addWidget(self.rescue_btn)
         dev_layout.addLayout(help_row)
+        self.update_btn = QPushButton(tr("Check for update"))
+        self.update_btn.setObjectName("primary")
+        self.update_btn.setToolTip(tr("Newest official build for this phone's own variant, downloaded and installed "
+                                      "by OPxFlasher: keeps a China-hardware phone's abl / engineering_cdt and "
+                                      "your custom recovery, which the phone's own updater would replace"))
+        self.update_btn.clicked.connect(self.check_for_update)
+        dev_layout.addWidget(self.update_btn)
         dev_layout.addWidget(QLabel(tr("Reboot to:")))
         reboot_row = QGridLayout()
         reboot_row.setHorizontalSpacing(4)
@@ -672,6 +679,7 @@ class MainWindow(QMainWindow):
         for target, text in (("system", tr("Android")), ("bootloader", tr("Bootloader")),
                              ("fastbootd", tr("Fastbootd")), ("recovery", tr("Recovery"))):
             self.reboot_acts[target] = act(reboot_menu, text, lambda t=target: self.reboot_to(t))
+        self.update_act = act(phone, tr("Check for update..."), self.check_for_update)
         hw_menu = phone.addMenu(tr("Phone hardware"))
         self.hw_acts = {}
         for code in hwm.CHOICES:
@@ -854,6 +862,10 @@ class MainWindow(QMainWindow):
             self.hw_combo.setEnabled(self.selected_device() is not None and not self.busy)
         ready = self.session is not None and self.session.access.usable
         self.refresh_btn.setEnabled(not self.busy)
+        in_android = self.session is not None
+        if hasattr(self, "update_btn"):
+            self.update_btn.setEnabled(in_android and not self.busy)
+            self.update_act.setEnabled(in_android and not self.busy)
         if hasattr(self, "refresh_act"):
             self.refresh_act.setEnabled(not self.busy)
         self.device_combo.setEnabled(not self.busy)
@@ -1251,6 +1263,8 @@ class MainWindow(QMainWindow):
         self.last_props = dict(session.props)
         if not pn.is_recovery(session.props):
             self.android_props[session.serial] = dict(session.props)
+        elif customrec.running_name(session.props):  # seen running: Check for update can install inside it
+            customrec.remember(session.serial, customrec.running_name(session.props))
         for key in ("model", "build", "android", "security_patch", "slot_suffix"):
             self.info_labels[key].setText(facts.get(key) or "-")
         access_text = {
@@ -1499,6 +1513,68 @@ class MainWindow(QMainWindow):
 
         MirrorsDialog(self, self._dialog_job).exec()
 
+    def check_for_update(self) -> None:
+        """Newest official build of the phone's own variant; if it's newer, download it and flash it with
+        OPxFlasher (route B inside AERA when it's on the phone, else from the PC)."""
+        from opx import update as up
+
+        if self.session is None or self.busy:
+            QMessageBox.information(self, tr("Check for update"),
+                                    tr("Start the phone in Android with USB debugging on: OPxFlasher reads the "
+                                       "build it runs from there."))
+            return
+        self._set_busy(True)
+        self.say("Checking for an update...")
+        session = self.session
+        self.run_job(Job(up.check, session.props, session.profile), self._ota_checked, self._ota_failed)
+
+    def _ota_failed(self, exc: BaseException) -> None:
+        self._set_busy(False)
+        self.say(f"Check for update: {exc}")
+        QMessageBox.warning(self, tr("Check for update"), str(exc))
+
+    def _ota_checked(self, res) -> None:
+        from opx import catalog
+
+        self._set_busy(False)
+        inst = res.installed
+        phone = f"{inst.model} {inst.region_name}".strip()
+        source = ("" if catalog.last_source == catalog.API
+                  else "\n\n" + tr("(The OTA catalog didn't answer; from") + f" {catalog.describe_source(catalog.last_source)}.)")
+        if res.update is None:
+            newest = res.latest
+            text = (tr("Up to date.") + f" {phone} " + tr("runs") + f" {inst.display or inst.version_text}."
+                    + (("\n" + tr("Newest in the catalog for this variant:") + f" {newest.version}") if newest else
+                       ("\n" + tr("The catalog lists no builds for this variant yet."))) + source)
+            self.say(text.replace("\n", " "))
+            QMessageBox.information(self, tr("Check for update"), text)
+            return
+        rel = res.update
+        self.say(f"Update available for {phone}: {inst.display} -> {rel.version}")
+        box = QMessageBox(QMessageBox.Question, tr("Update available"),
+                          f"{phone}\n" + tr("Installed:") + f" {inst.display or inst.version_text}\n"
+                          + tr("Update:") + f" {rel.version}  ({tr('patch')} {rel.security_patch or '-'}, "
+                          f"{rel.size_text})" + source, parent=self)
+        box.setInformativeText(tr(
+            "OPxFlasher downloads it from the official server, checks it against your phone and flashes it the "
+            "safe way for this phone: a China-hardware phone keeps its abl / engineering_cdt, and your custom "
+            "recovery stays. Don't take this update with the phone's own updater."))
+        go = box.addButton(tr("Download and install..."), QMessageBox.AcceptRole)
+        box.addButton(tr("Not now"), QMessageBox.RejectRole)
+        box.setDefaultButton(go)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+        dlg = CatalogDialog(self, self._dialog_job, inst.model, self.session.props.get("ro.build.version.release", "")
+                            if self.session else "", self.session.props.get("ro.build.id", "") if self.session else "",
+                            select_id=rel.id, headline=tr("Update for your phone:") + f" {rel.version}")
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.downloaded:
+            self.say(f"Downloaded {dlg.downloaded}; checking it against the phone, then the flash window opens.")
+            self.tabs.setCurrentWidget(self.rom_tab)
+            self.rom_edit.setText(str(dlg.result_path))
+            self._flash_after_check = True
+            self.check_rom()
+
     def open_catalog(self) -> None:
         model = self.session.props.get("ro.product.model", "") if self.session else ""
         if not model:
@@ -1700,6 +1776,10 @@ class MainWindow(QMainWindow):
             if c.status in (pn.BLOCK, pn.WARN) and report.verdict != "NOT COMPARED":
                 self.say(f"  {c.status.upper()} {c.name}: {c.detail}")
         self._update_buttons()
+        if getattr(self, "_flash_after_check", False):  # Check for update: straight on to the flash window
+            self._flash_after_check = False
+            if self._can_offer_flash():
+                self.start_flash(prefer_recovery=True)
 
     def _save_report(self) -> None:
         if not self.report:
@@ -1754,13 +1834,16 @@ class MainWindow(QMainWindow):
             return False  # the phone that was checked must be the one connected
         return not fl.hard_blocks(self.report, list(fl.CONFIRMABLE))
 
-    def start_flash(self) -> None:
+    def start_flash(self, prefer_recovery: bool = False) -> None:
         if not self._can_offer_flash():
             return
         hint = str(self.last_folder) if self.last_folder else self.cmp_backup_edit.text().strip()
         from opx.gui import flash_dialog as fdm
 
         dialog = FlashDialog(self, self.check_rom_obj, self.check_device, self.report, hint)
+        if prefer_recovery and dialog.route_rec is not None and dialog.route_rec.isEnabled() \
+                and customrec.installed(self.check_device.facts.get("serial", "")):
+            dialog.route_rec.setChecked(True)  # the update installs inside AERA, which is on this phone
         answer = dialog.exec()
         if answer == fdm.INSTALL_RECOVERY:
             self.tabs.setCurrentWidget(self.image_tab)
@@ -2023,6 +2106,7 @@ class MainWindow(QMainWindow):
             bar.setValue(100)
 
     def _flash_done(self, plan) -> None:
+        self._note_recovery(plan)
         label, _bar, stop, what = self._active
         self._set_busy(False)
         stop.setEnabled(False)
@@ -2031,6 +2115,22 @@ class MainWindow(QMainWindow):
         self.say(f"Done: {what} complete.")
         QMessageBox.information(self, what, f"{what} complete. The phone is rebooting." if plan.options.reboot_after
                                 else f"{what} complete. The phone is still in the bootloader.")
+
+    def _note_recovery(self, plan) -> None:
+        """Keep "this phone has AERA" right: set when a custom recovery was written, cleared when the
+        ROM's own recovery was."""
+        device = getattr(plan, "device", None)
+        serial = device.get("serial", "") if isinstance(device, dict) else getattr(device, "serial", "") or ""
+        serial = serial or (self.session.serial if self.session else "")
+        if not serial:
+            d = self.selected_device()
+            serial = d.serial if d is not None else ""
+        for st in getattr(plan, "steps", []):
+            if st.partition == "recovery" and st.status == "done":
+                if st.source == "file" and getattr(self.image_tab, "custom_loaded", False):
+                    customrec.remember(serial)
+                elif st.source == "rom":
+                    customrec.forget(serial)
 
     def _flash_failed(self, exc: BaseException) -> None:
         label, _bar, stop, what = self._active
