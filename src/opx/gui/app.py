@@ -2014,6 +2014,9 @@ class MainWindow(QMainWindow):
         label.show()
         label.setText("Preparing...")
         self.say(f"{what} started." + (f" Journal: {journal}" if journal else ""))
+        self._runner = runner
+        if hasattr(runner, "interactive"):
+            runner.interactive = True  # mode switches that take a while open the waiting window, no timeout
         job = Job(runner.run)
         runner.emit = job.signals.event.emit
         self.run_job(job, done or self._flash_done, self._flash_failed, self._flash_event)
@@ -2070,6 +2073,9 @@ class MainWindow(QMainWindow):
     def _flash_event(self, e: dict) -> None:
         label, bar, _stop, _what = self._active
         t = e["type"]
+        if t in ("wait", "wait_status", "wait_done"):
+            self._wait_event(e)
+            return
         if t == "extract":
             label.setText(f"Preparing image {e['index']}/{e['total']}: {e['name']}")
         elif t == "step_start":
@@ -2104,6 +2110,31 @@ class MainWindow(QMainWindow):
                 self._show_banner("", "info")
         elif t == "finished":
             bar.setValue(100)
+
+    def _wait_event(self, e: dict) -> None:
+        """The flash waits for the phone (a mode switch, a dropped link): the waiting window."""
+        from opx.gui.wait_dialog import WaitDialog
+
+        t = e["type"]
+        dlg = getattr(self, "wait_dialog", None)
+        if t == "wait":
+            if dlg is not None:
+                dlg.close()
+            runner = getattr(self, "_runner", None)
+            self.wait_dialog = WaitDialog(self, e["want"], e.get("why", ""),
+                                          lambda cmd: runner.wait_command(cmd) if runner is not None else None)
+            self.say(f"Waiting for the phone in {e['want']}" + (f" ({e['why']})" if e.get("why") else "") + "...")
+            self.wait_dialog.setModal(True)
+            self.wait_dialog.show()
+            QApplication.alert(self)
+        elif t == "wait_status" and dlg is not None:
+            dlg.update_status(e["state"], e["ok"], e["elapsed"])
+        elif t == "wait_done" and dlg is not None:
+            dlg.tick.stop()
+            dlg.close()
+            dlg.deleteLater()
+            self.wait_dialog = None
+            self.say("Phone found: carrying on.")
 
     def _flash_done(self, plan) -> None:
         self._note_recovery(plan)

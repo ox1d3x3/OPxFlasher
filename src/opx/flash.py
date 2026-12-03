@@ -30,7 +30,15 @@ from pathlib import Path
 
 from opx import __version__
 from opx.backup import manifest_file
-from opx.fastboot import Fastboot, FastbootError, LostPhone, NoAnswer, wait_for_fastboot
+from opx.fastboot import (
+    Fastboot,
+    FastbootError,
+    LostPhone,
+    NoAnswer,
+    is_transport_error,
+    poll_interval,
+    wait_for_fastboot,
+)
 from opx.plan import BLOCK, DeviceState, Report
 from opx.profile import Profile
 from opx.rom.ota import RomInfo, materialize, open_rom
@@ -655,6 +663,12 @@ class Runner:
         self.serial = plan.device.get("serial") or None
         self.fb: Fastboot | None = None
         self.backup_files: dict[str, Path] = {}
+        # guided waiting (the GUI): instead of a timeout, the window shows what the phone is doing and the
+        # owner presses Check / Continue flashing / Stop (wait_command); off for the CLI and scripts
+        self.interactive = False
+        self.quick_wait = 8.0  # seconds a mode switch may take before the window is shown
+        self._wait_signal = threading.Event()
+        self._wait_cmd = ""
 
     # --- mode handling ------------------------------------------------
 
@@ -676,10 +690,75 @@ class Runner:
                 return True
         return False
 
-    def _connect(self, userspace: bool | None) -> Fastboot:
-        serial = wait_for_fastboot(self.fastboot_tool, self.serial, userspace, self.wait_timeout, self.cancel,
-                                   on_slow=lambda text: self.emit({"type": "replug", "message": text}),
-                                   slow_after=10)
+    def wait_command(self, cmd: str) -> None:
+        """From the waiting window: "check" (look again now), "continue" or "stop"."""
+        self._wait_cmd = cmd
+        self._wait_signal.set()
+
+    def _probe(self) -> tuple[str, str]:
+        """(what the phone is in right now, its serial): bootloader / fastbootd / silent (listed, not answering)
+        / android / recovery / sideload / "" (not seen)."""
+        from opx.fastboot import fastboot_serials
+
+        serials = fastboot_serials(self.fastboot_tool)
+        found = [s for s in serials if s == self.serial] if self.serial else serials
+        if self.serial and not found and len(serials) == 1:
+            found = serials  # some phones report another serial in fastboot
+        if len(found) == 1:
+            res = self.fastboot_tool.bind(found[0]).run("getvar", "is-userspace", timeout=8)
+            out = res.stderr + res.stdout
+            low = out.lower()
+            if res.returncode == 124 or "waiting for" in low or (is_transport_error(out) and "remote:" not in low):
+                return "silent", found[0]
+            return ("fastbootd" if "is-userspace: yes" in out else "bootloader"), found[0]
+        res = self.adb.run("devices", timeout=15)
+        for line in res.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and (not self.serial or parts[0] == self.serial) and parts[1] in (
+                    "device", "recovery", "sideload"):
+                return ("android" if parts[1] == "device" else parts[1]), parts[0]
+        return "", ""
+
+    def _wait_guided(self, userspace: bool | None, why: str) -> str:
+        """No timeout: the window shows what the phone is in until the owner continues (it's in the wanted
+        mode) or stops. Stopping leaves the flash resumable, like any stop."""
+        want = "fastboot" if userspace is None else "fastbootd" if userspace else "bootloader"
+        self._wait_cmd = ""
+        self._wait_signal.clear()
+        self.emit({"type": "wait", "want": want, "why": why})
+        start = time.monotonic()
+        try:
+            while True:
+                if self.cancel.is_set():
+                    raise FlashError(f"Stopped while waiting for the phone in {want}. Nothing more was written; "
+                                     "Resume carries on from here.")
+                state, serial = self._probe()
+                ok = state == want or (want == "fastboot" and state in ("bootloader", "fastbootd"))
+                self.emit({"type": "wait_status", "want": want, "state": state, "ok": ok,
+                           "elapsed": int(time.monotonic() - start)})
+                self._wait_signal.wait(max(0.01, min(2.0, poll_interval() * 2)))
+                cmd, self._wait_cmd = self._wait_cmd, ""
+                self._wait_signal.clear()
+                if cmd == "stop":
+                    self.cancel.set()
+                    continue
+                if cmd == "continue" and ok:
+                    return serial
+        finally:
+            self.emit({"type": "wait_done"})
+
+    def _connect(self, userspace: bool | None, why: str = "") -> Fastboot:
+        if self.interactive:
+            try:  # most switches take a few seconds: no window for those
+                serial = wait_for_fastboot(self.fastboot_tool, self.serial, userspace, self.quick_wait, self.cancel)
+            except FastbootError:
+                if self.cancel.is_set():
+                    raise
+                serial = self._wait_guided(userspace, why)
+        else:
+            serial = wait_for_fastboot(self.fastboot_tool, self.serial, userspace, self.wait_timeout, self.cancel,
+                                       on_slow=lambda text: self.emit({"type": "replug", "message": text}),
+                                       slow_after=10)
         self.serial = self.serial or serial
         self.fb = Fastboot(self.fastboot_tool.bind(serial), self.profile)
         return self.fb
@@ -691,7 +770,7 @@ class Runner:
             self.emit({"type": "log", "message": "Rebooting the phone to the bootloader..."})
             adb = self.adb.bind(self.serial) if self.serial else self.adb
             adb.run("reboot", "bootloader", timeout=30)
-            self._connect(userspace=False)
+            self._connect(userspace=False, why="restarting from Android to the bootloader")
             return
         try:
             fb = self._connect_now()
@@ -699,7 +778,7 @@ class Runner:
             fb = self._connect(userspace=False)
         if fb.mode() == "fastbootd":
             fb.reboot("bootloader")
-            self._connect(userspace=False)
+            self._connect(userspace=False, why="restarting from fastbootd to the bootloader")
 
     def _connect_now(self) -> Fastboot:
         return Fastboot(self.fastboot_tool.bind(self._find_now()), self.profile)
@@ -814,7 +893,7 @@ class Runner:
             try:
                 fb = self._ensure("bootloader")
                 fb.reboot("fastboot")
-                self._connect(userspace=True)
+                self._connect(userspace=True, why="restarting from the bootloader to fastbootd")
             except FastbootError as exc:
                 # a phone stuck in a fastbootd that doesn't answer lands here too (rc.67, AERA for 16 + a 17 ROM)
                 self.fb = None
@@ -995,9 +1074,10 @@ class Runner:
         True when it's back (in either fastboot mode; _ensure switches it if needed)."""
         self.fb = None
         self.emit({"type": "log", "message": f"Lost the phone during \"{step.label}\" ({exc})."})
-        self.emit({"type": "replug", "message": REPLUG_NOW})
+        if not self.interactive:
+            self.emit({"type": "replug", "message": REPLUG_NOW})
         try:
-            self._connect(userspace=None)
+            self._connect(userspace=None, why="the phone stopped answering during this step")
         except FastbootError:
             return False
         self.fb = None  # _ensure reconnects and checks the mode

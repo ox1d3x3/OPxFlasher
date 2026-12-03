@@ -237,6 +237,26 @@ kept by any update: put it back afterwards.
 Command line: `opx update` (check), `opx update --download FOLDER`, then
 `opx install-in-recovery <zip>`.
 
+### When the flash waits for the phone
+
+A flash switches the phone between the bootloader and fastbootd. Usually that takes a few seconds
+and you see nothing. When it takes longer (often Windows simply missing the switch to fastbootd
+until the cable is plugged in again), a **Waiting for the phone** window opens instead of the flash
+failing after a timeout:
+
+- it says which mode the flash needs and what the phone's screen should show;
+- it shows, live, what OPxFlasher sees: not on USB, in the bootloader, in fastbootd, listed but not
+  answering, or started Android;
+- it tells you what to do: unplug and replug the cable and press **Check now** (don't restart the
+  phone); if fastbootd never comes up, what to write and how to Resume;
+- as soon as the phone is in the right mode, **Continue flashing** lights up and the flash carries on
+  by itself after 3 seconds;
+- **Stop flashing** stops there: nothing more is written and Resume carries on from that step.
+
+There's no time limit while the window is open. A USB link that drops in the middle of a step opens
+the same window. (The command line keeps the old behaviour: it waits, hints at a replug, and stops
+after a timeout.)
+
 ### Two ways to flash: from the PC (A) or inside AERA (B)
 
 On phones with a known custom recovery (the OnePlus 13: AERA), the flash window starts with

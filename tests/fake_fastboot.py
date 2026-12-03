@@ -12,6 +12,8 @@ folder as fake_adb.py plus a state file:
     drop_once         partition whose first flash loses the USB link; the phone stays where it is (a replug)
     drop_on_flash     partition name whose flash loses the USB link and the phone restarts to Android
     no_size           partition names whose partition-size isn't answered (real OnePlus 13 fastbootd: modem)
+    unseen_fastbootd  Windows misses the switch to fastbootd: the phone is there but not listed until the cable is
+                      plugged in again (a test clears it, as a replug would)
     fetch_first       the fastboot client fetches super before a flash in the bootloader, which answers
                       'unknown command' (seen with platform-tools 37.0.3 on a OnePlus 13): nothing is written
     log               every command that changed something
@@ -54,6 +56,8 @@ def main(argv: list[str]) -> int:
     mode = state["mode"]
     in_fastboot = mode in ("bootloader", "fastbootd")
 
+    if state.get("unseen_fastbootd") and mode == "fastbootd":
+        in_fastboot = False  # not listed, nothing answers: until the replug
     if args == ["devices"]:
         if in_fastboot:
             print(f"{state['serial']}\tfastboot")

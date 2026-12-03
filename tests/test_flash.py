@@ -285,10 +285,10 @@ def test_fastbootd_that_never_starts_says_why(adb, fastboot, phone, fb_state, tm
     plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(**ALLOW))
     real = fl.Runner._connect
 
-    def connect(self, userspace=False):
+    def connect(self, userspace=False, why=""):
         if userspace:
             raise fl.FastbootError("The phone did not appear in fastbootd within 5 seconds.")
-        return real(self, userspace=userspace)
+        return real(self, userspace=userspace, why=why)
 
     monkeypatch.setattr(fl.Runner, "_connect", connect)
     with pytest.raises(fl.FlashError, match="fastbootd didn't start") as err:
@@ -840,3 +840,69 @@ def test_android_16_roms_never_ask_for_the_hardware(adb, fastboot, phone, fb_sta
 
     (tmp_path / "r").mkdir()
     assert not hardware_needed(make_rom(tmp_path / "r"))  # nor do recovery zips of 16 ROMs
+
+
+
+def test_guided_wait_instead_of_a_timeout(adb, fastboot, phone, fb_state, tmp_path):
+    """The GUI's runner: a mode switch that takes long opens the waiting window instead of failing after a
+    timeout. Here Windows misses fastbootd until the cable is replugged; the window sees it, the owner continues."""
+    fb_state(unseen_fastbootd=True)
+    plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(**ALLOW))
+    runner.interactive, runner.quick_wait, runner.wait_timeout = True, 0.2, 0.2  # the timeout never applies
+    events = []
+
+    def emit(e):
+        events.append(e)
+        if e["type"] == "wait":
+            assert e["want"] == "fastbootd" and "fastbootd" in e["why"]
+        if e["type"] == "wait_status":
+            if not e["ok"] and e["elapsed"] >= 0 and fb_state.read().get("unseen_fastbootd"):
+                fb_state(unseen_fastbootd=False)  # the owner replugs the cable
+            elif e["ok"]:
+                runner.wait_command("continue")
+
+    runner.emit = emit
+    runner.run()
+    kinds = [e["type"] for e in events]
+    assert "wait" in kinds and "wait_done" in kinds
+    assert all(st.status in ("done", "skipped") for st in plan.steps)
+    assert any(e["type"] == "wait_status" and e["state"] == "" for e in events)  # unseen first
+
+
+def test_guided_wait_can_be_stopped_and_resumed(adb, fastboot, phone, fb_state, tmp_path):
+    fb_state(unseen_fastbootd=True)
+    plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(**ALLOW))
+    runner.interactive, runner.quick_wait = True, 0.2
+
+    def emit(e):
+        if e["type"] == "wait_status":
+            runner.wait_command("stop")
+        if e["type"] == "wait_status" and e["ok"]:
+            raise AssertionError("never seen")
+
+    runner.emit = emit
+    with pytest.raises(fl.FlashError, match="Stopped while waiting for the phone in fastbootd"):
+        runner.run()
+    journal = json.loads((tmp_path / "journal.json").read_text())
+    assert [s["status"] for s in journal["steps"] if s["kind"] == "to-fastbootd"] in (["failed"], ["pending"])
+
+
+def test_continue_is_ignored_until_the_phone_is_in_the_right_mode(adb, fastboot, phone, fb_state, tmp_path):
+    fb_state(unseen_fastbootd=True)
+    plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(**ALLOW))
+    runner.interactive, runner.quick_wait = True, 0.2
+    seen = {"n": 0}
+
+    def emit(e):
+        if e["type"] == "wait_status":
+            seen["n"] += 1
+            if e["ok"]:
+                runner.wait_command("continue")
+            elif seen["n"] < 3:
+                runner.wait_command("continue")  # pressed too early: nothing happens
+            else:
+                fb_state(unseen_fastbootd=False)
+
+    runner.emit = emit
+    runner.run()
+    assert seen["n"] >= 3

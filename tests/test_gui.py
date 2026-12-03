@@ -1786,3 +1786,34 @@ def test_replace_platform_tools_offers_the_tested_version(window, monkeypatch):
     monkeypatch.setattr(QMessageBox, "clickedButton", lambda self: self.defaultButton())
     win.replace_platform_tools()
     assert got == ["35.0.2"]  # the default button: the release that flashed a OnePlus 13 end to end
+
+
+
+def test_wait_dialog_counts_down_and_continues():
+    from opx.gui.wait_dialog import AUTO_CONTINUE, WaitDialog
+
+    _app = QApplication.instance() or QApplication([])
+    sent = []
+    d = WaitDialog(None, "fastbootd", "restarting from the bootloader to fastbootd", sent.append)
+    d.update_status("", False, 2)
+    assert not d.go_btn.isEnabled() and "few seconds" in d.hint.text()
+    d.update_status("bootloader", False, 9)
+    assert "plug it back in" in d.hint.text()
+    d.update_status("silent", False, 50)
+    assert "recovery.img" in d.hint.text()  # stuck long: the fastbootd advice
+    d.update_status("android", False, 60)
+    assert "Volume down + Power" in d.hint.text()
+    d.check_btn.click()
+    assert sent == ["check"]
+    d.update_status("fastbootd", True, 61)
+    assert d.go_btn.isEnabled() and f"({AUTO_CONTINUE})" in d.go_btn.text() and "Found it" in d.hint.text()
+    for _ in range(AUTO_CONTINUE):
+        d._tick()
+    assert sent == ["check", "continue"]  # continued by itself after the countdown
+    d2 = WaitDialog(None, "bootloader", "", sent.append)
+    d2.stop_btn.click()
+    assert sent[-1] == "stop" and not d2.stop_btn.isEnabled()
+    for w in (d, d2):
+        w.close()
+        w.deleteLater()
+    QApplication.processEvents()
