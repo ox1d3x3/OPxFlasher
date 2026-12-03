@@ -563,6 +563,8 @@ def convert(rom: RomInfo, out_dir: Path, make_zip: bool = True, make_folder: boo
                     "product": rom.product, "device": rom.codename, "boards": p.boards,
                     "chunk": chunk, "images": records, "left_out": p.skipped,
                 }
+                if rom.layout:  # the super layout, so a flash from this folder / zip can rebuild super
+                    manifest["layout"] = rom.layout
                 if zf is not None:
                     left = {i.name for i in p.items if i.keep_on_phone}
                     in_zip = [r for r in records if r["name"] not in left]

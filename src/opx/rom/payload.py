@@ -136,6 +136,7 @@ class Payload:
     partitions: list[PartitionUpdate]
     groups: list[DynamicGroup]
     data_start: int
+    snapshot_enabled: bool = False  # Virtual A/B (DynamicPartitionMetadata.snapshot_enabled)
 
     @property
     def is_full(self) -> bool:
@@ -207,9 +208,12 @@ def parse(source: ByteSource) -> Payload:
         )
 
     groups = []
+    snapshot = False
     dyn = pb.first(manifest, 15)
     if dyn:
-        for raw in pb.decode(dyn).get(1, []):
+        dyn_fields = pb.decode(dyn)
+        snapshot = bool(pb.first(dyn_fields, 2, 0))
+        for raw in dyn_fields.get(1, []):
             g = pb.decode(raw)
             groups.append(
                 DynamicGroup(
@@ -229,6 +233,7 @@ def parse(source: ByteSource) -> Payload:
         partitions=partitions,
         groups=groups,
         data_start=header_size + manifest_size + sig_size,
+        snapshot_enabled=snapshot,
     )
 
 

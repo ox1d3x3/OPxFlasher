@@ -8,6 +8,7 @@ profile's never-flash list and validates names before building a command.
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 
@@ -149,6 +150,17 @@ class Fastboot:
             if not partition.startswith("vbmeta"):
                 raise FastbootError("verity flags only apply to vbmeta")
         return self._check((*flags, "flash", partition, str(image)), timeout)
+
+    def logical_partitions(self) -> set[str] | None:
+        """fastbootd: every logical partition in super, with slot suffix (getvar all's is-logical lines).
+        None when the phone didn't answer."""
+        res = self.tool.run("getvar", "all", timeout=60)
+        names = set(re.findall(r"is-logical:([A-Za-z0-9_.\-]+):yes", res.stderr + "\n" + res.stdout))
+        return names if names or res.returncode == 0 else None
+
+    def wipe_super(self, image: Path) -> None:
+        """fastbootd: install a new, empty super layout (every logical partition is gone until flashed)."""
+        self._check(("wipe-super", str(image)), 180)
 
     def delete_logical(self, name: str) -> bool:
         """fastbootd: remove a logical partition from super (e.g. the other slot's copy). False if it

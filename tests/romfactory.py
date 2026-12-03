@@ -56,6 +56,7 @@ def build_payload(
     security_patch: str = "2026-09-01",
     corrupt: str | None = None,
     old_info: dict[str, bytes] | None = None,
+    snapshot: bool = True,
 ) -> bytes:
     """`old_info`: raw old_partition_info message per partition (b"" = present but empty)."""
     old_info = old_info or {}
@@ -99,6 +100,8 @@ def build_payload(
             size = sum(len(pad(partitions[n])) for n in names) * 2
             g = f_bytes(1, gname) + f_int(2, size) + b"".join(f_bytes(3, n) for n in names)
             dyn += f_bytes(1, g)
+        if snapshot:
+            dyn += f_int(2, 1)  # snapshot_enabled: Virtual A/B, like every recent OnePlus
         manifest += f_bytes(15, dyn)
     header = b"CrAU" + struct.pack(">QQI", 2, len(manifest), 0)
     return header + manifest + bytes(blob)

@@ -154,6 +154,7 @@ def test_convert_ota_to_zip_and_folder(tmp_path):
         again = open_rom(path)
         assert again.kind == "fullrom" and again.codename == "dodge" and again.product == "PJZ110"
         assert again.metadata["post-timestamp"] == "1790000000" and again.is_full
+        assert again.layout and again.layout == rom.layout  # the super layout travels with it (super rebuilds)
         assert again.image("system").logical and not again.image("boot").logical
         out = materialize(again, "system", tmp_path / f"sys-{path.name}.img")
         assert out.read_bytes() == padded(parts["system"])

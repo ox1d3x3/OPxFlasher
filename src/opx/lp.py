@@ -297,3 +297,60 @@ def empty_layout(md: Metadata, slot_suffix: str) -> Metadata:
 def read_super_file(path: Path, slot: int = 0) -> Metadata:
     with open(path, "rb") as f:
         return read_super(f, slot)
+
+
+# ------------------------------------------------- a firmware's own layout
+
+GROUP_HEADROOM = 4 * 1024 * 1024  # a factory OnePlus super sizes its groups at super minus 4 MiB
+HEADER_FLAG_VIRTUAL_AB = 0x1
+
+
+def layout_from_groups(groups: list[tuple[str, int, list[str]]], virtual_ab: bool, device_size: int,
+                       sizes: dict[str, int] | None = None, super_name: str = "super") -> Metadata:
+    """The empty super layout an A/B firmware describes (its payload's dynamic_partition_metadata):
+    `default`, then each group as <group>_a ... and <group>_b ... with the payload's size (capped at
+    super minus 4 MiB), every partition read-only in its group, no extents (fastbootd grows each one as
+    it's flashed). What lpmake builds as super_empty.img and `fastboot wipe-super` installs.
+
+    Same layout as LibreFastbootFirmwareFlasher's super_layout.rs (GPL-3.0, mrFrok), which was checked
+    byte for byte against lpmake and a factory OnePlus 15; tests here compare against that code's output.
+    `sizes` (partition -> image bytes) checks that the images fit their group before super is wiped."""
+    if not groups:
+        raise LpError("the firmware lists no partition groups")
+    usable = max(0, device_size - GROUP_HEADROOM)
+    md_groups = [Group("default", 0, 0)]
+    parts: list[Partition] = []
+    seen: set[str] = set()
+    for slot in ("a", "b"):
+        for name, size, members in groups:
+            if name == "default":
+                raise LpError("a firmware group can't be called default")
+            md_groups.append(Group(f"{name}_{slot}", 0, min(size, usable)))
+            for p in members:
+                full = f"{p}_{slot}"
+                if full in seen:
+                    raise LpError(f"partition listed twice: {full}")
+                seen.add(full)
+                parts.append(Partition(full, ATTR_READONLY, len(md_groups) - 1))
+    if sizes is not None:
+        for name, size, members in groups:
+            missing = [p for p in members if p not in sizes]
+            if missing:
+                raise LpError(f"the firmware lists {missing[0]} but has no image size for it")
+            total, limit = sum(sizes[p] for p in members), min(size, usable)
+            if limit and total > limit:
+                raise LpError(f"the firmware's partitions need {total} bytes, more than the {limit} bytes "
+                              f"group {name} can hold on this phone")
+    max_size, slots, block, alignment = 65536, 3, 4096, 1024 * 1024
+    reserved = RESERVED + (GEOMETRY_SIZE + max_size * slots) * 2
+    first = -(-reserved // alignment) * alignment // SECTOR
+    md = Metadata(max_size, slots, block, 10, 2 if virtual_ab else 0,
+                  HEADER_FLAG_VIRTUAL_AB if virtual_ab else 0, parts, md_groups,
+                  [BlockDevice(first, alignment, 0, device_size, super_name, 0)])
+    serialize_metadata(md)  # fails early on what the format can't hold
+    return md
+
+
+def layout_names(md: Metadata, slot_suffix: str) -> list[str]:
+    """The partitions a layout has for one slot, without the suffix."""
+    return [p.name[: -len(slot_suffix)] for p in md.partitions if p.name.endswith(slot_suffix)]

@@ -109,6 +109,10 @@ def main(argv: list[str]) -> int:
         if name == "all":
             for k in ("product", "unlocked", "current-slot", "is-userspace", "secure"):
                 err(f"(bootloader) {k}:{var(k)}")
+            if mode == "fastbootd":  # like real fastbootd: every logical partition, with its size
+                for p_name in sorted(logi):
+                    err(f"(bootloader) is-logical:{p_name}:yes")
+                    err(f"(bootloader) partition-size:{p_name}:{hex(logi[p_name])}")
             err("all:\nFinished. Total time: 0.010s")
             return 0
         value = var(name)
@@ -212,6 +216,27 @@ def main(argv: list[str]) -> int:
         log("wipe")
         save(state)
         err("Erasing 'userdata' OKAY\nErasing 'metadata' OKAY")
+        return 0
+    if args[:1] == ["wipe-super"] and len(args) == 2:
+        if state.get("mode") != "fastbootd":
+            err("FAILED (remote: 'unknown command')")
+            return 1
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+        from opx import lp
+
+        md = lp.read_image(Path(args[1]).read_bytes())  # a damaged image is refused, as liblp would
+        if md.block_devices[0].size != state["super_size"]:
+            err("FAILED (remote: 'super_empty.img does not match the super partition size')")
+            return 1
+        for f in (ROOT / "mapper").iterdir():
+            if f.name != "control":
+                f.unlink()
+        for part in md.partitions:  # empty, in their groups; fastbootd grows each one when it's flashed
+            (ROOT / "mapper" / part.name).write_bytes(b"")
+        state["super_groups"] = {p.name: md.groups[p.group].name for p in md.partitions}
+        log("wipe-super")
+        save(state)
+        err("Sending 'super_empty.img' OKAY\nUpdating super partition OKAY\nFinished.")
         return 0
     if args[:1] == ["delete-logical-partition"] and len(args) == 2:
         if state.get("mode") != "fastbootd":

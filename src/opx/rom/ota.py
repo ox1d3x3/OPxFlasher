@@ -60,6 +60,16 @@ class RomInfo:
     images: list[RomImage] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     super_raw: Path | None = None  # super.img expanded to a raw file (converter / flashing)
+    # the firmware's super layout: {"groups": [[name, size, [partitions]]...], "virtual_ab": bool}
+    # (from the payload; kept in converted ROMs' opxflasher-rom.json). None: the ROM doesn't say.
+    saved_layout: dict | None = None
+
+    @property
+    def layout(self) -> dict | None:
+        if self.payload is not None and self.payload.groups:
+            return {"groups": [[g.name, g.size, list(g.partitions)] for g in self.payload.groups],
+                    "virtual_ab": bool(self.payload.snapshot_enabled)}
+        return self.saved_layout
 
     # --- facts --------------------------------------------------------------
 
@@ -368,9 +378,19 @@ def _fullrom_images(data: dict, folder: Path | None) -> list[RomImage]:
     return out
 
 
+def _saved_layout(data: dict) -> dict | None:
+    lay = data.get("layout")
+    try:
+        groups = [[str(n), int(sz), [str(x) for x in parts]] for n, sz, parts in lay["groups"]]
+        return {"groups": groups, "virtual_ab": bool(lay.get("virtual_ab"))} if groups else None
+    except (TypeError, KeyError, ValueError):
+        return None
+
+
 def _fullrom_zip(path: Path, zf: zipfile.ZipFile) -> RomInfo:
     data = _fullrom_manifest(zf.read(FULLROM_JSON))
-    info = RomInfo(path=path, kind="fullrom", metadata=dict(data.get("metadata", {})))
+    info = RomInfo(path=path, kind="fullrom", metadata=dict(data.get("metadata", {})),
+                   saved_layout=_saved_layout(data))
     info.images = _fullrom_images(data, None)
     names = set(zf.namelist())
     missing = [m for i in info.images for m in i.members if m not in names]
@@ -382,7 +402,8 @@ def _fullrom_zip(path: Path, zf: zipfile.ZipFile) -> RomInfo:
 
 def _fullrom_folder(path: Path) -> RomInfo:
     data = _fullrom_manifest((path / FULLROM_JSON).read_bytes())
-    info = RomInfo(path=path, kind="fullrom", metadata=dict(data.get("metadata", {})))
+    info = RomInfo(path=path, kind="fullrom", metadata=dict(data.get("metadata", {})),
+                   saved_layout=_saved_layout(data))
     info.images = _fullrom_images(data, path)
     missing = [i.file.name for i in info.images if not i.file.exists()]
     if missing:

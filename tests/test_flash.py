@@ -906,3 +906,71 @@ def test_continue_is_ignored_until_the_phone_is_in_the_right_mode(adb, fastboot,
     runner.emit = emit
     runner.run()
     assert seen["n"] >= 3
+
+
+# --- super layout (wipe-super) -----------------------------------------------------------------
+
+
+def _layout_rom(tmp_path):
+    parts = dict(ROM_PARTS, odm=b"Q" * 4096)  # odm: a logical partition this phone's slot doesn't have
+    payload = rf.build_payload(parts, groups={"main": ["system", "my_region", "odm"]})
+    return open_rom(rf.build_ota_zip(tmp_path / "rom-odm.zip", payload, rf.ota_metadata()))
+
+
+def _run_collecting(runner):
+    events = []
+    runner.emit = events.append
+    try:
+        runner.run()
+    except fl.FlashError as e:
+        return events, e
+    return events, None
+
+
+def test_super_is_rebuilt_from_the_firmware_layout_when_the_slot_lacks_partitions(adb, fastboot, phone, fb_state,
+                                                                                   tmp_path):
+    from opx import lp
+
+    rom = _layout_rom(tmp_path)
+    assert rom.layout == {"groups": [["main", rom.layout["groups"][0][1], ["system", "my_region", "odm"]]],
+                          "virtual_ab": True}
+    plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(**ALLOW, include_optional=["my_region"]), rom=rom)
+    assert plan.ok, plan.problems
+    events, err = _run_collecting(runner)
+    assert err is None, err
+    log = fb_state.read()["log"]
+    assert "wipe-super" in log and log.index("wipe-super") < log.index("flash odm")
+    assert (phone / "mapper" / "odm_a").read_bytes() == rf.pad(b"Q" * 4096)
+    assert (phone / "mapper" / "system_a").read_bytes() == rf.pad(b"S" * 8192)
+    groups = fb_state.read()["super_groups"]
+    assert groups["odm_a"] == "main_a" and groups["system_b"] == "main_b"  # in their group, not default
+    step = next(st for st in plan.steps if st.kind == "free-super")
+    assert step.detail.startswith("rebuilt super from the firmware's layout") and "had no odm" in step.detail
+    md = lp.read_image((tmp_path / "work" / "super_empty.img").read_bytes())
+    assert md.flags == lp.HEADER_FLAG_VIRTUAL_AB and md.slot_count == 3
+
+
+def test_super_is_not_rebuilt_when_it_would_empty_a_kept_partition(adb, fastboot, phone, fb_state, tmp_path):
+    rom = _layout_rom(tmp_path)  # my_region isn't flashed: the phone keeps its own, which wipe-super would empty
+    plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(**ALLOW), rom=rom)
+    events, err = _run_collecting(runner)
+    assert "wipe-super" not in fb_state.read()["log"]
+    assert any("my_region, which this flash keeps from the phone" in e.get("message", "") for e in events)
+    assert (phone / "mapper" / "my_region_a").exists()
+
+
+def test_super_is_not_rebuilt_when_the_phone_has_partitions_the_firmware_lacks(adb, fastboot, phone, fb_state,
+                                                                               tmp_path):
+    (phone / "mapper" / "my_company_a").write_bytes(b"c" * 4096)
+    rom = _layout_rom(tmp_path)
+    plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(**ALLOW, include_optional=["my_region"]), rom=rom)
+    events, err = _run_collecting(runner)
+    assert "wipe-super" not in fb_state.read()["log"]
+    assert any("the phone has my_company" in e.get("message", "") for e in events)
+    assert (phone / "mapper" / "my_company_a").exists()
+
+
+def test_no_rebuild_when_every_partition_is_there(adb, fastboot, phone, fb_state, tmp_path):
+    plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(**ALLOW, include_optional=["my_region"]))
+    events, err = _run_collecting(runner)
+    assert err is None and "wipe-super" not in fb_state.read()["log"]

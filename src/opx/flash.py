@@ -973,6 +973,9 @@ class Runner:
             slot = fb.getvar("current-slot")
             if slot not in ("a", "b"):
                 return "skipped: current slot unknown"
+            rebuilt = self._rebuild_super(fb, slot, step.flags)
+            if rebuilt:
+                return rebuilt
             other = "b" if slot == "a" else "a"
             removed = []
             for name in step.flags:
@@ -999,6 +1002,68 @@ class Runner:
             fb.reboot()
             return "rebooting to Android"
         raise FlashError(f"unknown step {step.kind}")
+
+    def _rebuild_super(self, fb: Fastboot, slot: str, names: list[str]) -> str:
+        """When this slot lacks some of the ROM's logical partitions, fastbootd can't flash them (they don't
+        exist) and creating them by hand puts them outside their group, where the phone's next updates
+        fail. Then: write the firmware's own empty super layout (fastboot wipe-super) and flash into it.
+
+        Only when nothing is lost: every partition of the new layout for this slot is flashed by this plan
+        (none kept from the phone, like a region file), and every logical partition on the phone is in the
+        layout. Otherwise the slot is left as it is and the reason is logged. "" = not rebuilt."""
+        from opx import lp
+
+        def note(text: str) -> str:
+            self.emit({"type": "log", "message": f"    super layout: {text}"})
+            return ""
+
+        device = fb.logical_partitions()
+        if not device:
+            return note("couldn't read the phone's partitions; kept as they are")
+        suffix = f"_{slot}"
+        missing = [n for n in names if f"{n}{suffix}" not in device]
+        if not missing:
+            return ""  # every partition is there: resized in place, groups kept
+        layout = self.rom.layout if self.rom is not None else None
+        if not layout:
+            return note(f"this slot has no {', '.join(missing)} and this ROM doesn't carry its partition "
+                        "layout (convert it again with this version); kept as it is")
+        size = fb.partition_size("super")
+        if not size:
+            return note("couldn't read the size of super; kept as it is")
+        sizes = {img.name: img.size for img in self.rom.images}
+        try:
+            md = lp.layout_from_groups([tuple(g) for g in layout["groups"]], bool(layout.get("virtual_ab")),
+                                       size, sizes=sizes)
+        except lp.LpError as e:
+            return note(f"{e}; kept as it is")
+        wanted = set(lp.layout_names(md, suffix))
+        flashed = set(names)
+        not_flashed = sorted(wanted - flashed)
+        if not_flashed:
+            return note(f"the firmware's layout has {', '.join(not_flashed)}, which this flash keeps from the "
+                        "phone: rebuilding super would empty them. Kept as it is")
+        outside = sorted(flashed - wanted)
+        if outside:
+            return note(f"this flash writes {', '.join(outside)}, which the firmware's layout doesn't list; "
+                        "kept as it is")
+        def plain(n: str) -> str:
+            return n[:-2] if n.endswith(("_a", "_b")) else n
+
+        cow = ("-cow", "_cow", "-cow-img")
+        lost = sorted({plain(n) for n in device if not n.endswith(cow) and plain(n) not in wanted})
+        if lost:
+            return note(f"the phone has {', '.join(lost)}, which this firmware doesn't: rebuilding super would "
+                        "delete them. Kept as it is")
+        image = self.workdir / "super_empty.img"
+        image.parent.mkdir(parents=True, exist_ok=True)
+        image.write_bytes(lp.write_image(md))
+        if lp.write_image(lp.read_image(image.read_bytes())) != image.read_bytes():
+            raise FlashError("the new super layout doesn't read back as written; nothing was changed")
+        fb.wipe_super(image)
+        groups = ", ".join(f"{g[0]} ({int(g[1]) / 2**30:.2f} GiB)" for g in layout["groups"])
+        return (f"rebuilt super from the firmware's layout ({groups}); this slot had no "
+                f"{', '.join(missing)}")
 
     def run(self) -> FlashPlan:
         from opx.tools import exclusive_fastboot

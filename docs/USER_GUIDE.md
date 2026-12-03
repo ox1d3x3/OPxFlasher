@@ -173,6 +173,13 @@ How it flashes:
 - Physical partitions go to **both slots** from the bootloader; `vbmeta` is written last.
 - Logical partitions come from a `super.img` (flashed from the bootloader, no fastbootd),
   or through fastbootd only if you allow it and the firmware isn't flagged.
+- Through fastbootd, if the current slot is missing a partition the firmware has (a phone converted
+  from another region, say), fastbootd can't create it in the right group, and a partition made by
+  hand would make the next OTA fail. OPxFlasher then rebuilds `super`'s layout (`wipe-super`) from
+  the firmware's own partition groups, the same way the factory lays it out, and writes every logical
+  partition into it. It only does this when the firmware brings every partition of the new layout and
+  the phone has nothing that the layout would drop; otherwise it keeps the old behaviour and says why
+  in the log (`super layout: ...`). The layout format follows LibreFastbootFirmwareFlasher (GPL-3.0).
 - A factory reset (`--wipe`, required for a region conversion) runs **first**, right after the
   bootloader check, while the bootloader is still the phone's own. With fastbootd, the flash ends
   there with a plain reboot instead of going back to the bootloader: a ColorOS / OxygenOS 17
