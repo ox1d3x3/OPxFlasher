@@ -1,6 +1,7 @@
 import json
 import os
 import time
+from pathlib import Path
 
 import pytest
 import romfactory as rf
@@ -212,3 +213,72 @@ def test_first_root_on_a_phone_without_root(adb, fastboot, rootable, fb_state, t
     assert plan.ok, plan.problems
     run_plan(plan, s, adb, fastboot, tmp_path)
     assert (rootable / "by-name" / "init_boot_a").read_bytes().startswith(patched)
+
+
+# --- re-root after an update: a saved custom kernel / patched init_boot -----------------------------------------
+
+KERNEL_BOOT = rf.build_kernel_boot((Path(__file__).parent / "data" / "kmi" / "kernel.raw").read_bytes())
+
+
+def test_reroot_with_a_saved_custom_kernel(adb, fastboot, rootable, fb_state, tmp_path):
+    folder = backup_of(adb, tmp_path)
+    (tmp_path / "my-kernel.img").write_bytes(KERNEL_BOOT)
+    s = open_session("FAKE0001", adb)
+    device = pn.device_from_session(s)
+    saved = rt.save_root_image(tmp_path / "my-kernel.img", "boot", device.facts, tmp_path / "saved")
+    assert saved.kmi == "android15-6.6" and rt.load_saved(tmp_path / "saved") == saved
+    running = rt.phone_kmi(adb)
+    assert running == "android15-6.6"
+    plan = rt.prepare_reroot(device, folder, saved, running)
+    assert plan.ok, plan.problems
+    run_plan(plan, s, adb, fastboot, tmp_path)
+    assert (rootable / "by-name" / "boot_a").read_bytes().startswith(KERNEL_BOOT)
+    assert not (rootable / "by-name" / "boot_b").read_bytes().startswith(KERNEL_BOOT)  # other slot untouched
+
+    # an update to a ROM with another kernel generation: refused, nothing written
+    (rootable / "uname").write_text("6.12.23-android16-5-o-gdeadbeef")
+    plan = rt.prepare_reroot(device, folder, saved, rt.phone_kmi(adb))
+    assert any("Your saved kernel is android15-6.6, and the ROM's kernel is android16-6.12" in p for p in plan.problems)
+    assert rt.prepare_reroot(device, folder, saved, None).problems  # unknown kernel: not guessed
+
+
+def test_reroot_with_a_patched_init_boot_only_on_its_build(adb, rootable, tmp_path):
+    folder = backup_of(adb, tmp_path)
+    (tmp_path / "patched.img").write_bytes(STOCK.replace(b"stock-ramdisk", b"MAGISK-ramdis"))
+    device = pn.device_from_session(open_session("FAKE0001", adb))
+    saved = rt.save_root_image(tmp_path / "patched.img", "init_boot", device.facts, tmp_path / "saved")
+    assert saved.fingerprint == FINGERPRINT
+    assert rt.prepare_reroot(device, folder, saved, None).ok
+    device.facts["fingerprint"] = FINGERPRINT.replace("U.1", "U.2")  # after an update
+    plan = rt.prepare_reroot(device, folder, saved, None)
+    assert any("Patch the new build with your root app" in p for p in plan.problems)
+
+
+def test_saving_a_root_image_checks_what_it_is(adb, rootable, tmp_path):
+    facts = pn.device_from_session(open_session("FAKE0001", adb)).facts
+    (tmp_path / "init_boot.img").write_bytes(STOCK)
+    (tmp_path / "kernel.img").write_bytes(KERNEL_BOOT)
+    (tmp_path / "old.img").write_bytes(rf.build_kernel_boot(b"Linux version 4.19.157-perf+ #1\0"))
+    with pytest.raises(rt.RootError, match="no kernel"):
+        rt.save_root_image(tmp_path / "init_boot.img", "boot", facts, tmp_path / "s")
+    with pytest.raises(rt.RootError, match="it's a boot image"):
+        rt.save_root_image(tmp_path / "kernel.img", "init_boot", facts, tmp_path / "s")
+    with pytest.raises(rt.RootError, match="GKI"):
+        rt.save_root_image(tmp_path / "old.img", "boot", facts, tmp_path / "s")
+    saved = rt.save_root_image(tmp_path / "kernel.img", "boot", facts, tmp_path / "s")
+    with open(saved.file, "r+b") as f:  # changed on disk: not offered any more
+        f.write(b"X")
+    assert rt.load_saved(tmp_path / "s") is None
+    rt.forget_saved(tmp_path / "s")
+    assert not list((tmp_path / "s").iterdir())
+
+
+def test_reroot_hint_after_a_flash_that_wrote_boot_images(tmp_path):
+    def plan(*parts):
+        return fl.FlashPlan("", {}, fl.FlashOptions(), [fl.Step("flash", p, status="done") for p in parts], [], [], None)
+
+    assert rt.reroot_hint(plan("dtbo", "modem"), None) == ""
+    assert "with this ROM as the stock image" in rt.reroot_hint(plan("init_boot"), None)
+    (tmp_path / "k.img").write_bytes(KERNEL_BOOT)
+    saved = rt.save_root_image(tmp_path / "k.img", "boot", {}, tmp_path / "s")
+    assert "Re-root with your kernel k.img (android15-6.6)" in rt.reroot_hint(plan("boot", "init_boot"), saved)

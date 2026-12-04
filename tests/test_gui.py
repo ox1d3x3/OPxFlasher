@@ -1823,3 +1823,40 @@ def test_wait_dialog_counts_down_and_continues():
         w.close()
         w.deleteLater()
     QApplication.processEvents()
+
+
+def test_gui_reroot_with_a_saved_kernel(adb_env, fb_state, monkeypatch, tmp_path):
+    from test_root import KERNEL_BOOT
+    from test_root_cli import make_rootable
+
+    from opx import root as rt
+    from opx.gui import app as gui_app
+    from opx.gui import root_tab
+
+    monkeypatch.setattr(rt, "saved_dir", lambda: tmp_path / "saved")
+    _gui_phone(adb_env, monkeypatch)
+    make_rootable(adb_env)
+    app = QApplication.instance() or QApplication([])
+    win = gui_app.MainWindow()
+    win.refresh_devices()
+    settle(app)
+    win.out_edit.setText(str(tmp_path / "out"))
+    win.start_backup()
+    settle(app)
+    tab = win.root_tab
+    tab._show_saved()
+    assert "Nothing saved yet" in tab.saved_label.text() and not tab.reroot_btn.isEnabled()
+
+    (tmp_path / "my-kernel.img").write_bytes(KERNEL_BOOT)
+    monkeypatch.setattr(root_tab.QFileDialog, "getOpenFileName",
+                        staticmethod(lambda *a, **k: (str(tmp_path / "my-kernel.img"), "")))
+    tab.save_kernel_btn.click()
+    assert "my-kernel.img" in tab.saved_label.text() and "android15-6.6" in tab.saved_label.text()
+    assert tab.reroot_btn.isEnabled()
+    monkeypatch.setattr(root_tab.QMessageBox, "question",
+                        staticmethod(lambda *a, **k: root_tab.QMessageBox.StandardButton.Yes))
+    tab.reroot_btn.click()
+    settle(app, cycles=600)
+    assert tab.label.text() == "Done: re-root complete"
+    assert (adb_env / "by-name" / "boot_a").read_bytes().startswith(KERNEL_BOOT)
+    assert not (adb_env / "by-name" / "boot_b").read_bytes().startswith(KERNEL_BOOT)

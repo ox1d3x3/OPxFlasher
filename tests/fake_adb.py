@@ -79,6 +79,10 @@ def packages() -> dict:
 
 def run_unprivileged(cmd: str, out) -> int | None:
     """Commands that work without root (None = not one of them)."""
+    if cmd == "uname -r":  # the running kernel's release ($FAKE_DEVICE_DIR/uname, else a 6.6 GKI)
+        f = ROOT / "uname"
+        out.write((f.read_text() if f.exists() else "6.6.30-android15-8-o-g1a2b3c4d").strip().encode() + b"\n")
+        return 0
     if cmd.startswith("pm list packages"):
         flags = cmd.split()[3:]
         for name, st in sorted(packages().items()):

@@ -852,6 +852,71 @@ def cmd_root_unroot(args) -> int:
     return _root_flash(args, "unroot", "UNROOT")
 
 
+def cmd_root_save(args) -> int:
+    from opx import root as rt
+
+    if args.forget:
+        rt.forget_saved()
+        print("Forgot the saved root image.")
+        return 0
+    if not args.image:
+        saved = rt.load_saved()
+        print("Nothing saved." if saved is None else
+              f"Saved: {saved.name} -> {saved.partition}" + (f" (kernel {saved.kmi})" if saved.kmi else
+                                                            f" (for build {saved.fingerprint})"))
+        return 0
+    facts = {}
+    if args.partition == "init_boot":
+        facts = pn.device_from_props(open_session(_pick_adb_serial(args.serial))).facts
+    try:
+        saved = rt.save_root_image(args.image, args.partition, facts)
+    except rt.RootError as e:
+        print(f"Not saved: {e}", file=sys.stderr)
+        return 3
+    print(f"Saved {saved.name} for re-rooting ({saved.kmi or saved.fingerprint}).")
+    return 0
+
+
+def cmd_root_reroot(args) -> int:
+    from opx import flash as fl
+    from opx import root as rt
+
+    saved = rt.load_saved()
+    if saved is None:
+        print("No root image saved (opx root save <boot.img> --partition boot), or it changed on disk.",
+              file=sys.stderr)
+        return 3
+    live = open_session(_pick_adb_serial(args.serial))
+    device = pn.device_for_session(live)
+    plan = rt.prepare_reroot(device, Path(args.backup) if args.backup else None, saved, rt.phone_kmi(live.adb),
+                             not args.no_reboot, skip_backup=args.no_backup)
+    print(f"Re-root {device.label} with {saved.name} ({saved.partition}):")
+    for i, st in enumerate(plan.steps, 1):
+        print(f"  {i:>2}. {st.label}")
+    if not plan.ok:
+        print("\nBLOCKED:")
+        for prob in plan.problems:
+            print(f"  - {prob}")
+        return 3
+    if args.dry_run:
+        print("\nDry run: nothing was written.")
+        return 0
+    if not _confirm("REROOT" + (" NO BACKUP" if args.no_backup else ""),
+                    "\nOnly the current slot is written; the other slot keeps its image."):
+        print("Cancelled. Nothing was written.")
+        return 1
+    work = rt.saved_dir() / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    work.mkdir(parents=True, exist_ok=True)
+    runner = fl.Runner(plan, None, live.profile, Tool("adb"), Tool("fastboot"), work / "reroot-journal.json",
+                       work / "images", on_event=_print_flash_event)
+    try:
+        runner.run()
+    except fl.FlashError as e:
+        print(f"\n{e}", file=sys.stderr)
+        return 4
+    return 0
+
+
 def _phone_for_reboot(serial: str | None):
     from opx import profile as profiles
 
@@ -1594,6 +1659,21 @@ def build_parser() -> argparse.ArgumentParser:
         rf_.add_argument("--no-reboot", action="store_true")
         rf_.add_argument("--dry-run", action="store_true")
         rf_.set_defaults(fn=fn)
+    rs = rosub.add_parser("save", help="keep your custom kernel's boot.img (or a patched init_boot) for re-rooting "
+                                       "after updates; no image: show what's saved")
+    rs.add_argument("image", nargs="?")
+    rs.add_argument("--partition", choices=("boot", "init_boot"), default="boot")
+    rs.add_argument("--forget", action="store_true", help="delete the saved image")
+    rs.add_argument("-s", "--serial")
+    rs.set_defaults(fn=cmd_root_save)
+    rr_ = rosub.add_parser("reroot", help="after an update: flash the saved image to the current slot, once it's "
+                                          "checked against the new build (kernel KMI / init_boot build)")
+    rr_.add_argument("--backup", help="your Critical or Full backup of this phone (required unless --no-backup)")
+    rr_.add_argument("--no-backup", action="store_true")
+    rr_.add_argument("-s", "--serial")
+    rr_.add_argument("--no-reboot", action="store_true")
+    rr_.add_argument("--dry-run", action="store_true")
+    rr_.set_defaults(fn=cmd_root_reroot)
 
     sub.add_parser("gui", help="open the graphical app").set_defaults(fn=cmd_gui)
     return p

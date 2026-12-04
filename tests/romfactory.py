@@ -228,3 +228,15 @@ def build_boot_image(ramdisk: bytes = b"ramdisk", header_version: int = 4, size:
     header = b"ANDROID!" + struct.pack("<IIII4II", 0, len(ramdisk), 0, 4096, 0, 0, 0, 0, header_version)
     body = header + b"\0" * (4096 - len(header)) + ramdisk
     return body + b"\0" * (size - len(body))
+
+
+def build_kernel_boot(kernel: bytes, header_version: int = 4) -> bytes:
+    """A boot image carrying a kernel (v3/v4: fixed 4096-byte page; v0-v2: page size in the header)."""
+    if header_version >= 3:
+        header = b"ANDROID!" + struct.pack("<IIII4II", len(kernel), 0, 0, 4096, 0, 0, 0, 0, header_version)
+        page = 4096
+    else:
+        page = 2048
+        header = b"ANDROID!" + struct.pack("<10I", len(kernel), 0x8000, 0, 0, 0, 0, 0x100, page, header_version, 0)
+    body = header + b"\0" * (page - len(header)) + kernel
+    return body + b"\0" * (-len(body) % page)

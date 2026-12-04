@@ -66,6 +66,35 @@ class RootTab(QWidget):
         self.pull_problems: list[str] | None = None
         layout = QVBoxLayout(self)
 
+        # re-root after an update: your own image, saved once
+        g0 = QGroupBox(tr("Re-root after an update"))
+        l0 = QVBoxLayout(g0)
+        hint0 = QLabel(tr("An update writes the ROM's own boot images, so root is off afterwards. Save your custom "
+                          "kernel's boot.img once (or a patched init_boot, which only fits the build it was patched "
+                          "on); after each update, Re-root flashes it to the current slot, after checking that it "
+                          "fits the new build. Otherwise patch the new build with your root app (steps 1-4)."))
+        hint0.setWordWrap(True)
+        hint0.setStyleSheet("color:#9aa3b5")
+        l0.addWidget(hint0)
+        self.saved_label = QLabel()
+        self.saved_label.setWordWrap(True)
+        l0.addWidget(self.saved_label)
+        row0 = QHBoxLayout()
+        self.save_kernel_btn = QPushButton(tr("Save my kernel (boot.img)..."))
+        self.save_kernel_btn.clicked.connect(lambda: self._save_image("boot"))
+        self.save_init_btn = QPushButton(tr("Save a patched init_boot..."))
+        self.save_init_btn.clicked.connect(lambda: self._save_image("init_boot"))
+        self.reroot_btn = QPushButton(tr("Re-root now"))
+        self.reroot_btn.setObjectName("primary")
+        self.reroot_btn.clicked.connect(self.reroot)
+        self.forget_btn = QPushButton(tr("Forget"))
+        self.forget_btn.clicked.connect(self._forget)
+        for w in (self.save_kernel_btn, self.save_init_btn, self.reroot_btn, self.forget_btn):
+            row0.addWidget(w)
+        row0.addStretch(1)
+        l0.addLayout(row0)
+        layout.addWidget(g0)
+
         # 1. root app
         g1 = QGroupBox(tr("1. Your root app"))
         l1 = QHBoxLayout(g1)
@@ -172,6 +201,7 @@ class RootTab(QWidget):
         layout.addWidget(g4)
         layout.addStretch(1)
 
+        self._show_saved()
         self.confirm.textChanged.connect(self.refresh_buttons)
         self.manager_group.buttonToggled.connect(lambda *_: self._reset())
         self.refresh_buttons()
@@ -227,6 +257,9 @@ class RootTab(QWidget):
         patched_ok = self.session is not None and self.pull_problems == []
         self.root_btn.setEnabled(live and patched_ok and word == "ROOT" + tail)
         self.unroot_btn.setEnabled(live and self.session is not None and word == "UNROOT" + tail)
+        saved = getattr(self, "saved", None)
+        self.reroot_btn.setEnabled(live and saved is not None)
+        self.forget_btn.setEnabled(saved is not None and not win.busy)
         if not self.backup_edit.text().strip() and win.last_folder and not self.no_backup.isChecked():
             self.backup_edit.setText(str(win.last_folder))
 
@@ -309,3 +342,64 @@ class RootTab(QWidget):
                            self.work / "images", cancel=win.flash_cancel)
         self.confirm.clear()
         win._launch(runner, journal, self.label, self.bar, self.stop_btn, "Root" if purpose == "root" else "Unroot")
+
+    # --- re-root ------------------------------------------------------
+
+    def _show_saved(self) -> None:
+        self.saved = rt.load_saved()
+        if self.saved is None:
+            self.saved_label.setText(tr("Nothing saved yet."))
+        elif self.saved.partition == "boot":
+            self.saved_label.setText(f"{tr('Saved kernel')}: <b>{self.saved.name}</b> ({self.saved.kmi}), "
+                                     f"{self.saved.saved[:10]}")
+        else:
+            self.saved_label.setText(f"{tr('Saved patched init_boot')}: <b>{self.saved.name}</b>, "
+                                     f"{tr('for build')} {self.saved.fingerprint}")
+        if hasattr(self, "root_btn"):
+            self.refresh_buttons()
+
+    def _save_image(self, partition: str) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, tr("Your kernel's boot image") if partition == "boot"
+                                              else tr("Your patched init_boot"), "", "Images (*.img);;All files (*)")
+        if not path:
+            return
+        facts = pn.device_from_props(self.win.session).facts if self.win.session is not None else {}
+        try:
+            rt.save_root_image(path, partition, facts)
+        except (rt.RootError, OSError) as e:
+            QMessageBox.warning(self, tr("Re-root"), str(e))
+            return
+        self._show_saved()
+        self.win.say(f"Saved {Path(path).name} for re-rooting")
+
+    def _forget(self) -> None:
+        rt.forget_saved()
+        self._show_saved()
+
+    def offer_rom(self, rom_path: str) -> None:
+        """After a flash: the ROM just written is the stock image of the build the phone now runs."""
+        self.rom_edit.setText(rom_path)
+        self.src_rom.setChecked(True)
+
+    def reroot(self) -> None:
+        win = self.win
+        if self.saved is None or win.session is None:
+            return
+        device = pn.device_for_session(win.session)
+        backup = self.backup_edit.text().strip()
+        plan = rt.prepare_reroot(device, Path(backup) if backup else None, self.saved, rt.phone_kmi(win.session.adb),
+                                 skip_backup=self.no_backup.isChecked())
+        if not plan.ok:
+            QMessageBox.warning(self, tr("Re-root"), tr("Blocked:") + "\n\n- " + "\n- ".join(plan.problems))
+            return
+        if QMessageBox.question(self, tr("Re-root"), tr("Flash") + f" {self.saved.name} " + tr("to")
+                                + f" {self.saved.partition}{device.facts.get('slot_suffix', '')} "
+                                + tr("(current slot only), then restart the phone?")) != QMessageBox.StandardButton.Yes:
+            return
+        win.flash_cancel = threading.Event()
+        work = Path(win.out_edit.text()).expanduser() / f"reroot-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        work.mkdir(parents=True, exist_ok=True)
+        journal = work / "reroot-journal.json"
+        runner = fl.Runner(plan, None, win.session.profile, Tool("adb"), Tool("fastboot"), journal, work / "images",
+                           cancel=win.flash_cancel)
+        win._launch(runner, journal, self.label, self.bar, self.stop_btn, "Re-root")

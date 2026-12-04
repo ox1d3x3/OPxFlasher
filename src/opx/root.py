@@ -257,3 +257,144 @@ def prepare_flash(
         blocked_actions=sorted(blocked),
         backup=str(backup_folder) if backup_folder else None,
     )
+
+
+# --- re-root after an update -------------------------------------------------------
+#
+# An update writes the ROM's own boot / init_boot, so root is gone afterwards. Two ways back:
+#   - your own image, saved once: a custom kernel's boot.img (any build whose kernel has the same KMI), or a
+#     patched init_boot (only for the build it was patched on), flashed to the current slot;
+#   - or your root app patches the new build's init_boot (the assistant above), with the ROM just flashed as
+#     the stock source.
+
+
+@dataclass
+class SavedRoot:
+    partition: str  # boot (a custom kernel) or init_boot (patched)
+    file: str
+    sha256: str
+    name: str  # the file it was saved from
+    kmi: str = ""  # boot: the kernel's KMI (android15-6.6)
+    fingerprint: str = ""  # init_boot: the build it was patched on
+    saved: str = ""
+
+
+def saved_dir() -> Path:
+    from opx import settings
+
+    return settings.path().parent / "root-image"
+
+
+def save_root_image(src: Path | str, partition: str, facts: dict[str, str], folder: Path | None = None) -> SavedRoot:
+    """Keep a copy of your root image for re-rooting after updates (replaces the one saved before)."""
+    from datetime import datetime
+
+    from opx import kmi
+
+    src = Path(src)
+    if partition not in ROOT_PARTITIONS:
+        raise RootError(f"{partition} is not a root partition (boot or init_boot)")
+    data = src.read_bytes()
+    boot_header_version(data[:64])
+    saved = SavedRoot(partition, "", "", src.name, saved=datetime.now().isoformat(timespec="seconds"))
+    if partition == "boot":
+        try:
+            saved.kmi = kmi.kmi_of_boot(data)
+        except kmi.KmiError as e:
+            raise RootError(f"{src.name}: {e}. Only a GKI kernel can be checked against an update.") from e
+    else:
+        try:
+            kmi.boot_kernel(data)
+        except kmi.KmiError:
+            pass  # an init_boot carries no kernel, as it should
+        else:
+            raise RootError(f"{src.name} has a kernel: it's a boot image. Save it as boot.")
+        saved.fingerprint = facts.get("fingerprint", "")
+        if not saved.fingerprint:
+            raise RootError("The phone's build is unknown, and a patched init_boot only fits the build it was "
+                            "patched on. Connect the phone in Android first.")
+    folder = Path(folder or saved_dir())
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("*.img"):
+        old.unlink()
+    import hashlib
+
+    saved.sha256 = hashlib.sha256(data).hexdigest()
+    target = folder / f"{partition}-{saved.sha256[:12]}.img"
+    target.write_bytes(data)
+    saved.file = str(target)
+    (folder / "saved.json").write_text(json.dumps(asdict(saved), indent=2), "utf-8")
+    return saved
+
+
+def load_saved(folder: Path | None = None) -> SavedRoot | None:
+    """The saved root image, if there is one and it's unchanged."""
+    folder = Path(folder or saved_dir())
+    try:
+        saved = SavedRoot(**json.loads((folder / "saved.json").read_text("utf-8")))
+    except (OSError, ValueError, TypeError):
+        return None
+    if not Path(saved.file).is_file() or sha256_file(Path(saved.file)) != saved.sha256:
+        return None
+    return saved
+
+
+def forget_saved(folder: Path | None = None) -> None:
+    folder = Path(folder or saved_dir())
+    for f in (*folder.glob("*.img"), folder / "saved.json"):
+        f.unlink(missing_ok=True)
+
+
+def phone_kmi(adb: Tool) -> str | None:
+    """The KMI of the kernel the phone is running (Android, no root needed)."""
+    from opx import kmi
+
+    r = adb.run("shell", "uname -r", timeout=15)
+    return kmi.parse_kmi(r.stdout.strip()) if r.ok else None
+
+
+def reroot_problems(saved: SavedRoot, facts: dict[str, str], running_kmi: str | None) -> list[str]:
+    if saved.partition == "init_boot":
+        if saved.fingerprint != facts.get("fingerprint"):
+            return [f"Your saved init_boot was patched on {saved.fingerprint or 'another build'}, and the phone "
+                    f"now runs {facts.get('fingerprint') or 'an unknown build'}: another build's init_boot "
+                    "bootloops. Patch the new build with your root app (the steps above), using the ROM you "
+                    "just flashed as the stock image."]
+        return []
+    if not running_kmi:
+        return ["Couldn't read the kernel the phone runs (start it in Android with USB debugging on), so your "
+                f"kernel ({saved.kmi}) can't be checked against it."]
+    if running_kmi != saved.kmi:
+        return [f"Your saved kernel is {saved.kmi}, and the ROM's kernel is {running_kmi}: its modules wouldn't "
+                "load. Get a build of your kernel for this ROM and save that one."]
+    return []
+
+
+def prepare_reroot(device: DeviceState, backup_folder: Path | None, saved: SavedRoot, running_kmi: str | None,
+                   reboot_after: bool = True, skip_backup: bool = False) -> FlashPlan:
+    """Flash the saved root image to the current slot, behind the same gates as a root flash."""
+    problems = backup_problems(backup_folder, device, skip_backup, [])
+    blocked = device.profile.blocked_actions(device.props)
+    if "bootloader" in blocked:
+        problems.append("This phone's current firmware is known to break the bootloader's fastboot mode. Flashing is disabled.")
+    problems += reroot_problems(saved, device.facts, running_kmi)
+    steps = [Step("to-bootloader"), Step("preflight"),
+             Step("flash-current", saved.partition, source="patched", image=saved.file, sha256=saved.sha256)]
+    if reboot_after:
+        steps.append(Step("reboot"))
+    return FlashPlan(rom_path="", device=dict(device.facts), options=FlashOptions(reboot_after=reboot_after),
+                     steps=steps, problems=problems, blocked_actions=sorted(blocked),
+                     backup=str(backup_folder) if backup_folder else None)
+
+
+def reroot_hint(plan: FlashPlan, saved: SavedRoot | None) -> str:
+    """After a flash that wrote the ROM's own boot / init_boot: root is gone, and how to get it back."""
+    written = {st.partition for st in plan.steps if st.status == "done" and st.source == "rom"}
+    if not written & ROOT_PARTITIONS:
+        return ""
+    if saved is not None:
+        what = f"your kernel {saved.name} ({saved.kmi})" if saved.partition == "boot" else f"your {saved.name}"
+        return ("The ROM's own boot images were written, so root is off. Once the phone has started Android: "
+                f"Root tab > Re-root with {what}. It's checked against the new build first.")
+    return ("The ROM's own boot images were written, so root is off. To root again once the phone has started: "
+            "Root tab, with this ROM as the stock image (it's now the build the phone runs).")

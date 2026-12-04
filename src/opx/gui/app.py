@@ -48,6 +48,7 @@ from opx import flash as fl
 from opx import hardware as hwm
 from opx import plan as pn
 from opx import reboot as rb
+from opx import root as rootmod
 from opx.gui.apps_tab import AppsTab
 from opx.gui.catalog_dialog import CatalogDialog
 from opx.gui.diag_tab import DiagTab
@@ -2144,8 +2145,14 @@ class MainWindow(QMainWindow):
         label.setText(f"Done: {what.lower()} complete")
         self.finish_bar(_bar)
         self.say(f"Done: {what} complete.")
-        QMessageBox.information(self, what, f"{what} complete. The phone is rebooting." if plan.options.reboot_after
-                                else f"{what} complete. The phone is still in the bootloader.")
+        text = (f"{what} complete. The phone is rebooting." if plan.options.reboot_after
+                else f"{what} complete. The phone is still in the bootloader.")
+        hint = rootmod.reroot_hint(plan, rootmod.load_saved()) if getattr(plan, "steps", None) else ""
+        if hint:
+            text += "\n\n" + hint
+            if getattr(plan, "rom_path", ""):
+                self.root_tab.offer_rom(plan.rom_path)
+        QMessageBox.information(self, what, text)
 
     def _note_recovery(self, plan) -> None:
         """Keep "this phone has AERA" right: set when a custom recovery was written, cleared when the

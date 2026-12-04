@@ -407,7 +407,24 @@ those projects recommend. OPxFlasher handles the error-prone parts around it:
    right after.
 5. **Unroot** writes the stock image back the same way (typed `UNROOT`).
 
-After an OTA, run the same steps with the new build's full OTA.
+After an OTA, run the same steps with the new build's full OTA. When OPxFlasher itself wrote the
+update, it says root is off and fills in that ROM as the stock image.
+
+### Re-root after an update
+
+An update writes the ROM's own `boot` / `init_boot`, so root is off afterwards. Save your own image
+once (Root tab → *Re-root after an update*, or `opx root save <file>`):
+
+- **Your custom kernel's `boot.img`** (KernelSU or SukiSU built in, GKI). Its KMI (for example
+  `android15-6.6`) is read from the kernel inside it. Re-root asks the phone for the kernel it runs
+  now (`uname -r`) and refuses a kernel of another KMI, whose modules wouldn't load with the new ROM.
+- **A patched `init_boot`** (`--partition init_boot`). It only fits the build it was patched on,
+  so after an update it's refused and you patch the new build with your root app instead (steps 1-4).
+
+After each update, start the phone, then **Re-root now** (`opx root reroot --backup <folder>`, typed
+`REROOT`). It writes the saved image to the current slot only, behind the same gates as a root
+flash, and checks its hash right before writing. Ported from LibreFastbootFirmwareFlasher's KMI
+reader (GPL-3.0).
 
 ## Unlock the bootloader
 
