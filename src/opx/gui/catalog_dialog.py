@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QRadioButton,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -100,6 +102,34 @@ class CatalogDialog(QDialog):
             conv.addWidget(box)
         conv.addStretch(1)
         layout.addLayout(conv)
+
+        # Android 17 OnePlus 13 zips: China hardware (PJZ110, also converted) keeps its own abl / engineering_cdt
+        self.hw_row = QHBoxLayout()
+        self.hw_label = QLabel(tr("Recovery zip for:"))
+        self.hw_cn = QRadioButton(tr("China hardware (PJZ110, also converted to Global)"))
+        self.hw_global = QRadioButton(tr("Global hardware (from the factory)"))
+        for w in (self.hw_label, self.hw_cn, self.hw_global):
+            self.hw_row.addWidget(w)
+        self.hw_row.addStretch(1)
+        layout.addLayout(self.hw_row)
+        self.hw_note = QLabel(tr(
+            "The zip leaves out this ROM's abl and engineering_cdt, so the phone keeps its own and fastboot keeps "
+            "working. Flash it in AERA / OrangeFox or with OPxFlasher. Don't take updates from the phone's own "
+            "updater: it writes the ROM's abl / engineering_cdt, which break fastboot on China hardware."))
+        self.hw_note.setWordWrap(True)
+        self.hw_note.setStyleSheet("color:#f0c24b")
+        layout.addWidget(self.hw_note)
+        mode = ""
+        try:  # the hardware set for the phone that's connected, if any
+            from opx import hardware as hwm
+
+            mode = hwm.flash_mode(parent.current_hardware()) if hasattr(parent, "current_hardware") else ""
+        except Exception:  # noqa: BLE001 - a guess only; the owner can still choose
+            mode = ""
+        self.hw_cn.setChecked(mode == "cn")
+        self.hw_global.setChecked(mode == "global")
+        for b in (self.hw_cn, self.hw_global):
+            b.toggled.connect(self._update_buttons)
 
         row = QHBoxLayout()
         self.download_btn = QPushButton(tr("Download only"))
@@ -194,10 +224,25 @@ class CatalogDialog(QDialog):
         rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
         return self.releases[rows[0].row()] if rows else None
 
+    def hardware_needed(self) -> bool:
+        """The selected ROM's recovery zip depends on the phone's hardware (OnePlus 13, Android 17+)."""
+        rel = self.selected()
+        return bool(rel and self.for_recovery.isChecked() and release_needs_hardware(rel))
+
+    @property
+    def hardware(self) -> str:
+        return "cn" if self.hw_cn.isChecked() else "global" if self.hw_global.isChecked() else ""
+
     def _update_buttons(self) -> None:
+        needed = self.hardware_needed()
+        for w in (self.hw_label, self.hw_cn, self.hw_global):
+            w.setVisible(needed)
+            w.setEnabled(not self.busy)
+        self.hw_note.setVisible(needed and self.hardware == "cn")
         self.download_btn.setEnabled(not self.busy and self.selected() is not None)
         self.convert_btn.setEnabled(not self.busy and self.selected() is not None
-                                    and (self.for_opx.isChecked() or self.for_recovery.isChecked()))
+                                    and (self.for_opx.isChecked() or self.for_recovery.isChecked())
+                                    and not (needed and not self.hardware))
         self.for_opx.setEnabled(not self.busy)
         self.for_recovery.setEnabled(not self.busy)
         self.others.setEnabled(not self.busy and bool(self.releases))
@@ -207,6 +252,7 @@ class CatalogDialog(QDialog):
 
     def download_and_convert(self) -> None:
         self.convert_after = (self.for_opx.isChecked(), self.for_recovery.isChecked())
+        self.convert_hardware = self.hardware if self.hardware_needed() else ""
         self._start_download()
 
     def download(self) -> None:
@@ -289,11 +335,13 @@ class CatalogDialog(QDialog):
         self.rate = []
         self.progress.setRange(0, 0)
         self.status.setText(tr("Converting to a full ROM..."))
+        hardware = getattr(self, "convert_hardware", "")
         self.log(f"Convert: {path.name} -> {path.parent}"
-                 + (" (image folder" + (" + recovery zip)" if make_zip else ")") if make_folder else " (recovery zip)"))
+                 + (" (image folder" + (" + recovery zip)" if make_zip else ")") if make_folder else " (recovery zip)")
+                 + (" for China hardware" if hardware == "cn" else " for Global hardware" if hardware else ""))
         cancel = self.cancel.is_set
         self.run_job(
-            lambda emit=None: convert_download(path, make_folder, make_zip,
+            lambda emit=None: convert_download(path, make_folder, make_zip, hardware=hardware,
                                                progress=lambda w, n, t: emit(("progress", n, t)),
                                                stage=lambda s: emit(("stage", s)), cancel=cancel),
             self._converted, self._convert_failed, event=self._event)
@@ -336,12 +384,30 @@ class CatalogDialog(QDialog):
             self.reject()
 
 
-def convert_download(path: Path, make_folder: bool, make_zip: bool, progress=None, stage=None, cancel=None) -> dict:
-    """Convert a downloaded full OTA next to it."""
+def release_needs_hardware(rel: catalog.Release) -> bool:
+    """Before downloading: does this release's recovery zip depend on China / Global hardware?"""
+    from opx import flash as fl
+    from opx import profile as profiles
+
+    m = re.search(r"(?:^|_)(\d+)\.\d", rel.version)
+    try:
+        prof = profiles.detect({"ro.product.model": rel.model})
+    except Exception:  # noqa: BLE001 - an unknown phone has nothing China-specific
+        return False
+    return fl.needs_hardware_choice(prof, int(m.group(1)) if m else None)
+
+
+def convert_download(path: Path, make_folder: bool, make_zip: bool, progress=None, stage=None, cancel=None,
+                     hardware: str = "") -> dict:
+    """Convert a downloaded full OTA next to it. `hardware` ("cn" / "global") for a recovery zip that depends
+    on it (OnePlus 13, Android 17+); without it that zip isn't made here."""
     from opx import convert as cv
     from opx.rom.ota import open_rom
 
     rom = open_rom(path)
+    if make_zip and cv.hardware_needed(rom) and hardware:
+        return cv.convert_or_reuse(rom, path.parent, make_zip=True, make_folder=make_folder, progress=progress,
+                                   stage=stage, cancel=cancel, hardware=hardware)
     if make_zip and cv.hardware_needed(rom):
         # the zip needs the China / Global hardware choice: made from Convert, where it's asked
         if stage:

@@ -1860,3 +1860,63 @@ def test_gui_reroot_with_a_saved_kernel(adb_env, fb_state, monkeypatch, tmp_path
     assert tab.label.text() == "Done: re-root complete"
     assert (adb_env / "by-name" / "boot_a").read_bytes().startswith(KERNEL_BOOT)
     assert not (adb_env / "by-name" / "boot_b").read_bytes().startswith(KERNEL_BOOT)
+
+
+def test_gui_official_roms_recovery_zip_for_china_hardware(window, monkeypatch, tmp_path):
+    """Android 17 OnePlus 13: the download window asks the hardware and makes the China-hardware zip only."""
+    from test_rom_install import _ota17
+
+    from opx import catalog
+    from opx.gui import catalog_dialog as cd
+
+    app, win = window
+    (tmp_path / "src").mkdir()
+    ota, _ = _ota17(tmp_path / "src")
+    rels = [catalog.Release("r17", "OP 13", "EU", "CPH2653", "17.0.0.102(EX01)", size=ota.stat().st_size),
+            catalog.Release("r16", "OP 13", "EU", "CPH2653", "16.0.10.501(EX01)")]
+    monkeypatch.setattr(cd.catalog, "for_phone", lambda model: rels)
+    monkeypatch.setattr(cd.QFileDialog, "getExistingDirectory", lambda *a, **k: str(tmp_path / "dl"))
+    (tmp_path / "dl").mkdir()
+
+    def fake_download(rel, folder, progress=None, cancel=None, stage=None, android="", build=""):
+        out = folder / ota.name
+        out.write_bytes(ota.read_bytes())
+        return out
+
+    monkeypatch.setattr(cd.catalog, "download", fake_download)
+    monkeypatch.setattr(win, "current_hardware", lambda: "")
+    dlg = cd.CatalogDialog(win, win._dialog_job, "CPH2653")
+    settle(app)
+    dlg.table.selectRow(next(i for i, r in enumerate(dlg.releases) if r.id == "r17"))
+    assert not dlg.hw_cn.isVisibleTo(dlg)  # image folder only: the hardware is asked when flashing
+    dlg.for_recovery.setChecked(True)
+    dlg.for_opx.setChecked(False)
+    assert dlg.hw_cn.isVisibleTo(dlg) and not dlg.convert_btn.isEnabled()  # choose the hardware first
+    dlg.hw_cn.setChecked(True)
+    assert dlg.convert_btn.isEnabled() and dlg.hw_note.isVisibleTo(dlg)
+    assert "phone's own updater" in dlg.hw_note.text()
+    dlg.table.selectRow(next(i for i, r in enumerate(dlg.releases) if r.id == "r16"))
+    assert not dlg.hw_cn.isVisibleTo(dlg)  # Android 16: the same zip for every phone
+    dlg.table.selectRow(next(i for i, r in enumerate(dlg.releases) if r.id == "r17"))
+
+    dlg.download_and_convert()
+    for _ in range(300):
+        settle(app, 5)
+        if dlg.converted:
+            break
+    assert set(dlg.converted) == {"zip"} and dlg.converted["zip"].name.endswith("-cnhw.zip")
+    assert dlg.result_path == dlg.converted["zip"]
+    assert "for China hardware" in win.log.toPlainText()
+
+
+def test_release_needs_hardware():
+    from opx import catalog
+    from opx.gui.catalog_dialog import release_needs_hardware
+
+    def rel(model, version):
+        return catalog.Release("x", "", "", model, version)
+
+    assert release_needs_hardware(rel("PJZ110", "PJZ110_17.0.1.202(CN01)"))
+    assert release_needs_hardware(rel("CPH2653", "17.0.0.102(EX01)"))
+    assert not release_needs_hardware(rel("PJZ110", "PJZ110_16.0.10.501(CN01)"))
+    assert not release_needs_hardware(rel("CPH2747", "CPH2747_17.0.0.1(EX01)"))  # OnePlus 15: no China-only boot chain
