@@ -491,6 +491,38 @@ it installs OPxFlasher recovery zips. **Flash image > Install a custom recovery 
 
 Command line: `opx flash-image recovery AERA.zip --slot both --expect-sha256 <hash> --backup <folder>`.
 
+### Fix bootloader fastboot (China hardware, ColorOS 17)
+
+ColorOS / OxygenOS 17's own `abl` and `engineering_cdt` break the bootloader's fastboot mode on
+China hardware (PJZ110, also after a conversion to Global): `fastboot` never shows up, while
+Android and fastbootd still work. Writing Android 16's two images back fixes it. This is the
+community fix from yashaswee-exe's AndroidGuides wiki ("Fixing bootloader on ColorOS17"), with
+checks. **Flash image > Fix bootloader fastboot (China hardware, 17)...** (CLI: `opx fixboot`):
+
+- **Only for China hardware.** A converted phone reports a Global model, so OPxFlasher can't tell
+  from the model: it warns, and uses the hardware set for the phone. Factory-Global phones don't
+  need it.
+- **Images:** Android 16, **16.0.3.501 or newer**, CN or Global (both work). They come from:
+  - the newest Android 16 build on the official server: only `abl` and `engineering_cdt` are
+    read out of the package (a few MB, not 9 GB);
+  - your OPxFlasher backup taken on Android 16 (`--backup`);
+  - an Android 16 ROM (`--rom`);
+  - or `abl.img` / `engineering_cdt.img` files (`--abl`, `--engineering-cdt`): their build isn't
+    known, so you confirm they're from 16.0.3.501 or newer (`--android16`).
+  `abl` must be a signed bootloader image and both must fit their partitions.
+- **Two ways to write** (`--via`):
+  - **fastbootd from the PC** (default): `adb reboot fastboot`, then both slots are written.
+    Needs an unlocked bootloader, no root.
+  - **root over adb** (KernelSU / Magisk, allow root for Shell): the phone's current `abl` /
+    `engineering_cdt` (both slots) are saved to `OPxFlasher-backups/fixboot-<date>` first, then
+    each slot is written with `dd` and read back.
+- Both slots, the inactive one first, so falling back to the other slot doesn't break fastboot
+  again. Nothing else is written. Afterwards the phone restarts to the bootloader, and OPxFlasher
+  checks that fastboot answers.
+- **Relocking:** OPxFlasher doesn't relock. If you relock by hand, the phone must be completely
+  stock first (no root, custom kernel or recovery, stock vbmeta): relocking with anything
+  modified bricks it.
+
 ## Official ROMs
 
 OPxFlasher can find and download official OTA packages for your phone, using the

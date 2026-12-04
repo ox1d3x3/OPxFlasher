@@ -520,6 +520,71 @@ def _confirm(word: str, prompt: str) -> bool:
     return answer.strip() == word
 
 
+def cmd_fixboot(args) -> int:
+    """Fix bootloader fastboot on China hardware that took ColorOS 17 (Android 16's abl / engineering_cdt)."""
+    import tempfile
+
+    from opx import catalog
+    from opx import fixboot as fx
+    from opx import hardware as hwm
+
+    live = open_session(_pick_adb_serial(args.serial))
+    props = live.props
+    problems, warnings = fx.eligibility(live.profile, props.get("ro.build.version.release", ""),
+                                        hwm.flash_mode(hwm.get(live.serial)))
+    for w in warnings:
+        print(f"! {w}")
+    if problems:
+        for prob in problems:
+            print(f"BLOCKED: {prob}", file=sys.stderr)
+        return 3
+    work = Path(tempfile.mkdtemp(prefix="opx-fixboot-"))
+    try:
+        if args.backup:
+            fix = fx.from_backup(args.backup)
+        elif args.rom:
+            fix = fx.from_rom(args.rom, work)
+        elif args.abl or args.engineering_cdt:
+            if not (args.abl and args.engineering_cdt):
+                print("Give both --abl and --engineering-cdt.", file=sys.stderr)
+                return 2
+            fix = fx.from_files(args.abl, args.engineering_cdt, args.android16)
+        else:
+            model = props.get("ro.product.model", "")
+            rel = fx.pick_release(catalog.for_phone(model))
+            if rel is None:
+                print(f"The catalog has no Android 16 build (16.0.3.501 or newer) for {model}: use --backup, --rom "
+                      "or --abl / --engineering-cdt.", file=sys.stderr)
+                return 3
+            print(f"Taking abl and engineering_cdt from {rel.version} on the official server...")
+            fix = fx.from_release(rel, work)
+    except fx.FixBootError as e:
+        print(f"Can't get the images: {e}", file=sys.stderr)
+        return 3
+    problems = fx.check_images(fix)
+    print(f"Images: {fix.source}, Android build {fx.version_text(fix.version)}")
+    if problems:
+        for prob in problems:
+            print(f"BLOCKED: {prob}", file=sys.stderr)
+        return 3
+    print(f"Write: abl and engineering_cdt to both slots, inactive first, via {args.via}.")
+    if args.dry_run:
+        print("Dry run: nothing was written.")
+        return 0
+    if not _confirm("FIX", "\nOnly abl and engineering_cdt are written."):
+        print("Cancelled. Nothing was written.")
+        return 1
+    try:
+        if args.via == "root":
+            ok = fx.run_root(live.adb, Tool("fastboot"), live.profile, fix, fx.default_save_dir(), print)
+        else:
+            ok = fx.run_fastbootd(live.adb, Tool("fastboot"), live.profile, fix, print)
+    except fx.FixBootError as e:
+        print(f"\n{e}", file=sys.stderr)
+        return 4
+    return 0 if ok else 5
+
+
 def _print_flash_event(e: dict) -> None:
     t = e["type"]
     if t == "extract":
@@ -1559,6 +1624,20 @@ def build_parser() -> argparse.ArgumentParser:
                      help="aera (AERA image zip, default) or orangefox (OrangeFox / TWRP flashable zip)")
     rz_.set_defaults(fn=cmd_restore_zip)
 
+    fx_ = sub.add_parser("fixboot", help="China hardware on ColorOS 17: bring the bootloader's fastboot back "
+                                         "(Android 16's abl / engineering_cdt, both slots)")
+    src = fx_.add_mutually_exclusive_group()
+    src.add_argument("--backup", help="your OPxFlasher backup taken on Android 16")
+    src.add_argument("--rom", help="an Android 16 ROM (16.0.3.501 or newer, CN or Global)")
+    src.add_argument("--abl", help="abl.img (with --engineering-cdt)")
+    fx_.add_argument("--engineering-cdt", help="engineering_cdt.img (with --abl)")
+    fx_.add_argument("--android16", action="store_true",
+                     help="with --abl: confirm the files are from Android 16, 16.0.3.501 or newer")
+    fx_.add_argument("--via", choices=("fastbootd", "root"), default="fastbootd",
+                     help="fastbootd from the PC (unlocked bootloader) or root over adb")
+    fx_.add_argument("-s", "--serial")
+    fx_.add_argument("--dry-run", action="store_true")
+    fx_.set_defaults(fn=cmd_fixboot)
     fi = sub.add_parser("flash-image", help="flash one image (boot, init_boot, recovery, vbmeta, dtbo, ...)")
     fi.add_argument("partition", help="partition name without slot suffix, e.g. boot, recovery, vbmeta")
     fi.add_argument("image", help="the .img file (for recovery also the custom recovery's zip, e.g. AERA's)")

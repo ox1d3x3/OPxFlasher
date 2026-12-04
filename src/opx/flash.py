@@ -1257,8 +1257,8 @@ HARDWARE_QUESTION = (
 CN_HARDWARE_NOTE = (
     "China hardware: {kept} stay as the phone has them (they must be the last Android 16 ones: flash the newest "
     "16 ROM first if the phone isn't on 16). The phone's own (16) recovery runs fastbootd for the system and "
-    "firmware, then the 16 bootloader writes the new boot images and recovery. Never relock the bootloader "
-    "with this mix."
+    "firmware, then the 16 bootloader writes the new boot images and recovery. Relock only on a completely "
+    "stock phone (no root, custom kernel or recovery): OPxFlasher doesn't relock."
 )
 FASTBOOTD_DIDNT_START_CN = (
     "fastbootd didn't start. In China-hardware mode it runs from the phone's own recovery, which must be the "

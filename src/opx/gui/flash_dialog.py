@@ -150,7 +150,8 @@ class FlashDialog(QDialog):
                              "China hardware keeps the phone's Android 16 abl and engineering_cdt, writes the system "
                              "and firmware from the phone's own (16) recovery's fastbootd first, then the boot "
                              "images and recovery from the bootloader. The phone must "
-                             "be on Android 16 now. Never relock the bootloader afterwards."))
+                             "be on Android 16 now. Relock only on a completely stock phone "
+                             "(no root, custom kernel or recovery): OPxFlasher doesn't relock."))
             note.setWordWrap(True)
             note.setStyleSheet("color:#f0c24b")
             h_layout.addWidget(note)

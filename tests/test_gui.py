@@ -1929,3 +1929,57 @@ def test_release_needs_hardware():
     assert release_needs_hardware(rel("CPH2653", "17.0.0.102(EX01)"))
     assert not release_needs_hardware(rel("PJZ110", "PJZ110_16.0.10.501(CN01)"))
     assert not release_needs_hardware(rel("CPH2747", "CPH2747_17.0.0.1(EX01)"))  # OnePlus 15: no China-only boot chain
+
+
+def window_phone():
+    import os
+    from pathlib import Path
+
+    return Path(os.environ["FAKE_DEVICE_DIR"])
+
+
+def test_gui_fix_bootloader_fastboot(window, fb_state, monkeypatch, tmp_path):
+    """China hardware on ColorOS 17: Flash image > Fix bootloader fastboot, with image files, via fastbootd."""
+    import sys
+
+    from conftest import FAKE_FASTBOOT, tool_cmd
+    from test_fixboot import ABL16, ABL17, CDT16
+
+    from opx.gui import fixboot_dialog as fbd
+
+    app, win = window
+    monkeypatch.setenv("OPX_FASTBOOT", tool_cmd(sys.executable, FAKE_FASTBOOT))
+    phone = window_phone()
+    for slot in ("a", "b"):
+        (phone / "by-name" / f"abl_{slot}").write_bytes(ABL17 + b"\0" * 32768)
+        (phone / "by-name" / f"engineering_cdt_{slot}").write_bytes(b"CDT\x00seventeen" + b"\0" * 16384)
+    fb_state(abl_needed=b"\x7fELFabl-from-16".hex())
+    (tmp_path / "abl.img").write_bytes(ABL16)
+    (tmp_path / "engineering_cdt.img").write_bytes(CDT16)
+
+    dlg = fbd.FixBootDialog(win, win.session.profile, "17", "PJZ110", "cn", win.session.adb)
+    assert not dlg.blocked and not dlg.fix_btn.isEnabled()
+    dlg.src_files.setChecked(True)
+    dlg.path_edit.setText(str(tmp_path / "abl.img"))
+    dlg.cdt_edit.setText(str(tmp_path / "engineering_cdt.img"))
+    dlg.get_images()
+    settle(app, 50)
+    assert dlg.fix is not None and "confirm" in dlg.log.toPlainText()  # loose files: the build isn't known
+    dlg.confirm16.setChecked(True)
+    dlg.get_images()
+    settle(app, 50)
+    assert "OK. Type FIX" in dlg.log.toPlainText()
+    dlg.confirm.setText("FIX")
+    assert dlg.fix_btn.isEnabled()
+    dlg.run_fix()
+    for _ in range(400):
+        settle(app, 5)
+        if not dlg.busy:
+            break
+    assert "Done: bootloader fastboot works again." in dlg.log.toPlainText(), dlg.log.toPlainText()
+    assert (phone / "by-name" / "abl_a").read_bytes().startswith(ABL16)
+    dlg.close()
+
+    blocked = fbd.FixBootDialog(win, win.session.profile, "16", "PJZ110", "cn", win.session.adb)
+    assert blocked.blocked and not blocked.get_btn.isEnabled()  # Android 16: nothing to fix
+    blocked.close()

@@ -19,6 +19,10 @@ def _own_settings(tmp_path_factory, monkeypatch):
 
     f = tmp_path_factory.mktemp("settings") / "settings.json"
     monkeypatch.setattr(settings, "path", lambda: f)
+    from opx import fixboot
+
+    saves = tmp_path_factory.mktemp("fixboot-saves")
+    monkeypatch.setattr(fixboot, "default_save_dir", lambda: saves)
 
 FAKE = Path(__file__).with_name("fake_adb.py")
 

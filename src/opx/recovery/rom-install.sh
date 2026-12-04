@@ -517,7 +517,8 @@ if [ "$keeprec" -gt 0 ]; then
 fi
 if [ -n "$cnkeep" ]; then
   ui "China hardware: kept the phone's own $cnkeep (Android 16)."
-  ui "Never relock the bootloader with this mix."
+  ui "Relock only on a completely stock phone (no root, custom"
+  ui "kernel or recovery). OPxFlasher doesn't relock."
 fi
 if [ -n "$REGION_CHANGE" ] && [ -n "$formatted" ]; then
   ui "Data was formatted. If the phone doesn't start, boot to recovery and"

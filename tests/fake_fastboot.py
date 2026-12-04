@@ -17,6 +17,8 @@ folder as fake_adb.py plus a state file:
                       plugged in again (a test clears it, as a replug would)
     fetch_first       the fastboot client fetches super before a flash in the bootloader, which answers
                       'unknown command' (seen with platform-tools 37.0.3 on a OnePlus 13): nothing is written
+    abl_needed        hex prefix the active slot's abl must start with for the bootloader's fastboot to come up
+                      (ColorOS 17 on China hardware: without it the phone falls through to Android)
     log               every command that changed something
 """
 
@@ -55,6 +57,11 @@ def main(argv: list[str]) -> int:
     if args[:1] == ["-s"]:
         args = args[2:]
     mode = state["mode"]
+    if mode == "bootloader" and state.get("abl_needed"):
+        abl = ROOT / "by-name" / f"abl_{state['slot']}"
+        if not abl.read_bytes().startswith(bytes.fromhex(state["abl_needed"])):
+            state["mode"] = mode = "android"  # no fastboot: the phone starts Android instead
+            save(state)
     in_fastboot = mode in ("bootloader", "fastbootd")
 
     if state.get("unseen_fastbootd") and mode == "fastbootd":

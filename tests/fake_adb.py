@@ -17,6 +17,7 @@ Environment knobs:
   FAKE_PUSH_DROP = 1                       the first copy to /sdcard/OPxFlasher stops half way
   FAKE_PUSH_CORRUPT = 1                    copies to /sdcard/OPxFlasher arrive with one byte changed
   FAKE_FREE_KB = <n>                       free space df reports for /sdcard
+  FAKE_DD_CORRUPT = <partition>            a root dd write to it lands with one byte changed
 """
 
 import hashlib
@@ -58,6 +59,8 @@ def local(path: str) -> Path | None:
     for prefix, sub in (("/dev/block/by-name/", "by-name"), ("/dev/block/mapper/", "mapper")):
         if path.startswith(prefix):
             return ROOT / sub / path[len(prefix):]
+    if path.startswith("/data/local/tmp/"):
+        return ROOT / "data-local-tmp" / path[len("/data/local/tmp/"):]
     if path == "/dev/block/by-name":
         return ROOT / "by-name"
     if path == "/dev/block/mapper":
@@ -179,6 +182,11 @@ def run(cmd: str, root: bool) -> int:
     handled = run_unprivileged(cmd, out)
     if handled is not None:
         return handled
+    m = re.fullmatch(r"getprop ([\w.]+)", cmd)
+    if m:
+        props = json.loads((ROOT / "props.json").read_text())
+        out.write((props.get(m.group(1), "") + "\n").encode())
+        return 0
     if cmd == "getprop":
         props = json.loads((ROOT / "props.json").read_text())
         for k, v in props.items():
@@ -227,6 +235,29 @@ def run(cmd: str, root: bool) -> int:
             return 127
         p = local(m.group(1))
         out.write(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {m.group(1)}\n".encode())
+        return 0
+    # fix bootloader (root): make writable, write, read back, clean up
+    m = re.fullmatch(r"blockdev --setrw (\S+)", cmd)
+    if m:
+        return 0 if local(m.group(1)) and local(m.group(1)).exists() else 1
+    m = re.fullmatch(r"dd if=(/data/local/tmp/\S+) of=(/dev/block/by-name/\S+) bs=4M conv=fsync && sync", cmd)
+    if m:
+        src, dst = local(m.group(1)), local(m.group(2))
+        data = bytearray(src.read_bytes())
+        if os.environ.get("FAKE_DD_CORRUPT") == dst.name and data:
+            data[-1] ^= 0xFF
+        current = dst.read_bytes()
+        dst.write_bytes(bytes(data) + current[len(data):])
+        return 0
+    m = re.fullmatch(r"head -c (\d+) (\S+) \| sha256sum", cmd)
+    if m:
+        data = local(m.group(2)).read_bytes()[: int(m.group(1))]
+        out.write(f"{hashlib.sha256(data).hexdigest()}  -\n".encode())
+        return 0
+    m = re.fullmatch(r"rm -f (/data/local/tmp/\S+(?: /data/local/tmp/\S+)*)", cmd)
+    if m:
+        for f in m.group(1).split():
+            local(f).unlink(missing_ok=True)
         return 0
     m = re.fullmatch(r"dd if=(\S+) bs=\d+ 2>/dev/null", cmd)
     if m:
@@ -415,6 +446,12 @@ def main(argv: list[str]) -> int:
         return 99
     if args[:1] == ["push"] and args[2].startswith("/sdcard/debloater/"):
         f = ROOT / "sdcard" / args[2][len("/sdcard/"):]
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(Path(args[1]).read_bytes())
+        log(f"push {args[2]}")
+        return 0
+    if args[:1] == ["push"] and args[2].startswith("/data/local/tmp/"):
+        f = local(args[2])
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(Path(args[1]).read_bytes())
         log(f"push {args[2]}")

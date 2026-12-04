@@ -50,6 +50,12 @@ class ImageTab(QWidget):
                                    "page, check its SHA-256, and flash it to recovery on both slots"))
         self.rec_btn.clicked.connect(self.custom_recovery)
         row.addWidget(self.rec_btn)
+        self.fixboot_btn = QPushButton(tr("Fix bootloader fastboot (China hardware, 17)..."))
+        self.fixboot_btn.setToolTip(tr("ColorOS 17 breaks the bootloader's fastboot on China hardware (PJZ110, also "
+                                       "converted to Global): write Android 16's abl and engineering_cdt back, from "
+                                       "fastbootd or with root"))
+        self.fixboot_btn.clicked.connect(self.fix_bootloader)
+        row.addWidget(self.fixboot_btn)
         row.addStretch(1)
         layout.addLayout(row)
 
@@ -172,6 +178,19 @@ class ImageTab(QWidget):
         if dlg.exec() != QDialog.DialogCode.Accepted or dlg.loaded is None:
             return
         self.use_recovery(dlg.loaded.image)
+
+    def fix_bootloader(self) -> None:
+        from opx.gui.fixboot_dialog import FixBootDialog
+
+        session = self.win.session
+        if session is None:
+            QMessageBox.information(self, tr("Fix bootloader fastboot"),
+                                    tr("Connect the phone in Android with USB debugging on first."))
+            return
+        props = session.props
+        dlg = FixBootDialog(self.win, session.profile, props.get("ro.build.version.release", ""),
+                            props.get("ro.product.model", ""), self.win.current_hardware(), session.adb)
+        dlg.exec()
 
     def use_recovery(self, image: Path) -> None:
         self.custom_loaded = True  # a custom recovery: the main window remembers it once it's written
