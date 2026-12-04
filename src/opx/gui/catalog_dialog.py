@@ -100,6 +100,11 @@ class CatalogDialog(QDialog):
         for box in (self.for_opx, self.for_recovery):
             box.toggled.connect(self._update_buttons)
             conv.addWidget(box)
+        self.keep_recovery = QCheckBox(tr("Keep my custom recovery"))
+        self.keep_recovery.setToolTip(tr("The recovery zip leaves the ROM's recovery out, so AERA / OrangeFox stays "
+                                         "on the phone after flashing it."))
+        self.keep_recovery.toggled.connect(self._update_buttons)
+        conv.addWidget(self.keep_recovery)
         conv.addStretch(1)
         layout.addLayout(conv)
 
@@ -245,6 +250,7 @@ class CatalogDialog(QDialog):
                                     and not (needed and not self.hardware))
         self.for_opx.setEnabled(not self.busy)
         self.for_recovery.setEnabled(not self.busy)
+        self.keep_recovery.setEnabled(not self.busy and self.for_recovery.isChecked())
         self.others.setEnabled(not self.busy and bool(self.releases))
         self.cancel_btn.setText("Cancel" if self.busy and self.progress.isVisible() else "Close")
 
@@ -253,6 +259,7 @@ class CatalogDialog(QDialog):
     def download_and_convert(self) -> None:
         self.convert_after = (self.for_opx.isChecked(), self.for_recovery.isChecked())
         self.convert_hardware = self.hardware if self.hardware_needed() else ""
+        self.convert_keep_recovery = self.for_recovery.isChecked() and self.keep_recovery.isChecked()
         self._start_download()
 
     def download(self) -> None:
@@ -336,12 +343,14 @@ class CatalogDialog(QDialog):
         self.progress.setRange(0, 0)
         self.status.setText(tr("Converting to a full ROM..."))
         hardware = getattr(self, "convert_hardware", "")
+        keep_rec = getattr(self, "convert_keep_recovery", False)
         self.log(f"Convert: {path.name} -> {path.parent}"
                  + (" (image folder" + (" + recovery zip)" if make_zip else ")") if make_folder else " (recovery zip)")
-                 + (" for China hardware" if hardware == "cn" else " for Global hardware" if hardware else ""))
+                 + (" for China hardware" if hardware == "cn" else " for Global hardware" if hardware else "")
+                 + (", keeping the custom recovery" if keep_rec and make_zip else ""))
         cancel = self.cancel.is_set
         self.run_job(
-            lambda emit=None: convert_download(path, make_folder, make_zip, hardware=hardware,
+            lambda emit=None: convert_download(path, make_folder, make_zip, hardware=hardware, keep_recovery=keep_rec,
                                                progress=lambda w, n, t: emit(("progress", n, t)),
                                                stage=lambda s: emit(("stage", s)), cancel=cancel),
             self._converted, self._convert_failed, event=self._event)
@@ -398,7 +407,7 @@ def release_needs_hardware(rel: catalog.Release) -> bool:
 
 
 def convert_download(path: Path, make_folder: bool, make_zip: bool, progress=None, stage=None, cancel=None,
-                     hardware: str = "") -> dict:
+                     hardware: str = "", keep_recovery: bool = False) -> dict:
     """Convert a downloaded full OTA next to it. `hardware` ("cn" / "global") for a recovery zip that depends
     on it (OnePlus 13, Android 17+); without it that zip isn't made here."""
     from opx import convert as cv
@@ -407,7 +416,7 @@ def convert_download(path: Path, make_folder: bool, make_zip: bool, progress=Non
     rom = open_rom(path)
     if make_zip and cv.hardware_needed(rom) and hardware:
         return cv.convert_or_reuse(rom, path.parent, make_zip=True, make_folder=make_folder, progress=progress,
-                                   stage=stage, cancel=cancel, hardware=hardware)
+                                   stage=stage, cancel=cancel, hardware=hardware, keep_recovery_zip=keep_recovery)
     if make_zip and cv.hardware_needed(rom):
         # the zip needs the China / Global hardware choice: made from Convert, where it's asked
         if stage:
@@ -418,7 +427,8 @@ def convert_download(path: Path, make_folder: bool, make_zip: bool, progress=Non
             raise cv.ConvertError("For this ROM the recovery zip depends on the phone's hardware (China or "
                                   "Global): make it from ROMs > Convert, where it's asked.")
     return cv.convert_or_reuse(rom, path.parent, make_zip=make_zip, make_folder=make_folder,
-                               progress=progress, stage=stage, cancel=cancel)
+                               progress=progress, stage=stage, cancel=cancel,
+                               keep_recovery_zip=keep_recovery and make_zip)
 
 
 def published_text(ms: int) -> str:

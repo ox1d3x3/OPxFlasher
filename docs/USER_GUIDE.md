@@ -530,7 +530,8 @@ holds the links. Command line: `opx ota snapshot --out <folder>`, `opx ota mirro
   - **Download and convert** also makes the full ROM you tick under *Convert for*:
     **OPxFlasher (image folder)** is ticked by default; tick **OrangeFox / AERA (recovery zip)**
     to get a recovery zip as well. If converting fails or is stopped, the download is kept.
-    Untick the image folder to get only the recovery zip. For an Android 17 OnePlus 13 ROM the
+    Untick the image folder to get only the recovery zip; tick **Keep my custom recovery** so the
+    zip leaves AERA / OrangeFox on the phone (its name gets `-keeprec`). For an Android 17 OnePlus 13 ROM the
     zip depends on the phone's hardware, so the window asks: **China hardware** (PJZ110, also
     converted to Global) leaves out the ROM's `abl` and `engineering_cdt`, so the phone keeps its
     own and fastboot keeps working (the zip's name ends in `-cnhw`). The choice is filled in from

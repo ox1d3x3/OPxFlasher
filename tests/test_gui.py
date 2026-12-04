@@ -1899,12 +1899,21 @@ def test_gui_official_roms_recovery_zip_for_china_hardware(window, monkeypatch, 
     assert not dlg.hw_cn.isVisibleTo(dlg)  # Android 16: the same zip for every phone
     dlg.table.selectRow(next(i for i, r in enumerate(dlg.releases) if r.id == "r17"))
 
+    assert dlg.keep_recovery.isEnabled() and not dlg.keep_recovery.isChecked()
+    dlg.keep_recovery.setChecked(True)
     dlg.download_and_convert()
     for _ in range(300):
         settle(app, 5)
         if dlg.converted:
             break
-    assert set(dlg.converted) == {"zip"} and dlg.converted["zip"].name.endswith("-cnhw.zip")
+    made = dlg.converted["zip"]
+    assert set(dlg.converted) == {"zip"} and made.name.endswith("-keeprec-cnhw.zip")
+    import zipfile
+
+    with zipfile.ZipFile(made) as z:  # AERA stays; abl / engineering_cdt stay the phone's own
+        images = {n.rsplit("/", 1)[-1].split(".")[0] for n in z.namelist() if "/images/" in n or n.startswith("images/")}
+    assert images and not images & {"recovery", "abl", "engineering_cdt"}
+    assert "keeping the custom recovery" in win.log.toPlainText()
     assert dlg.result_path == dlg.converted["zip"]
     assert "for China hardware" in win.log.toPlainText()
 
