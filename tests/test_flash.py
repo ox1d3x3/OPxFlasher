@@ -961,16 +961,119 @@ def test_super_is_not_rebuilt_when_it_would_empty_a_kept_partition(adb, fastboot
 
 def test_super_is_not_rebuilt_when_the_phone_has_partitions_the_firmware_lacks(adb, fastboot, phone, fb_state,
                                                                                tmp_path):
-    (phone / "mapper" / "my_company_a").write_bytes(b"c" * 4096)
+    (phone / "mapper" / "my_oem_a").write_bytes(b"c" * 4096)
     rom = _layout_rom(tmp_path)
     plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(**ALLOW, include_optional=["my_region"]), rom=rom)
     events, err = _run_collecting(runner)
     assert "wipe-super" not in fb_state.read()["log"]
-    assert any("the phone has my_company" in e.get("message", "") for e in events)
-    assert (phone / "mapper" / "my_company_a").exists()
+    assert any("the phone has my_oem" in e.get("message", "") for e in events)
+    assert (phone / "mapper" / "my_oem_a").exists()
+
+
+def test_rebuilt_super_gets_my_company_and_my_preload_stand_ins(adb, fastboot, phone, fb_state, tmp_path):
+    """Full OTA payloads leave my_company / my_preload out; the phone keeps them (empty factory images)."""
+    from opx import stubs
+
+    (phone / "mapper" / "my_company_a").write_bytes(b"c" * 4096)
+    rom = _layout_rom(tmp_path)
+    plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(**ALLOW, include_optional=["my_region"]), rom=rom)
+    events, err = _run_collecting(runner)
+    state = fb_state.read()
+    assert err is None and "wipe-super" in state["log"]
+    for name in ("my_company", "my_preload"):
+        for slot in ("a", "b"):
+            assert f"flash {name}_{slot}" in state["log"]
+            assert (phone / "mapper" / f"{name}_{slot}").read_bytes() == stubs.stub_image(name)
+        assert state["super_groups"][f"{name}_a"] == state["super_groups"]["system_a"]
+    assert state["log"].index("wipe-super") < state["log"].index("flash my_company_a")
+    assert any("empty factory stand-ins" in e.get("detail", "") + e.get("message", "") for e in events)
 
 
 def test_no_rebuild_when_every_partition_is_there(adb, fastboot, phone, fb_state, tmp_path):
     plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(**ALLOW, include_optional=["my_region"]))
     events, err = _run_collecting(runner)
     assert err is None and "wipe-super" not in fb_state.read()["log"]
+
+
+# --- the slot-switch route (opt-in): everything from fastbootd, into the other slot -------------------------------
+
+def _switch_rom(tmp_path):
+    parts = dict(ROM_PARTS, modem=b"M" * 4096)
+    payload = rf.build_payload(parts, groups={"main": ["system", "my_region"]})
+    return open_rom(rf.build_ota_zip(tmp_path / "rom-switch.zip", payload, rf.ota_metadata()))
+
+
+@pytest.fixture
+def switch_phone(phone, fb_state):
+    for slot in ("_a", "_b"):
+        put(phone, f"modem{slot}", b"m" * 8192)
+    fb_state(refuse_running=["modem"])  # fastbootd won't write the running slot's modem
+    return phone
+
+
+SWITCH = dict(ALLOW, slot_switch=True, include_optional=["my_region"])
+
+
+def test_slot_switch_plan_writes_everything_from_fastbootd(adb, fastboot, switch_phone, tmp_path):
+    plan, _ = setup(adb, fastboot, tmp_path, fl.FlashOptions(**SWITCH), rom=_switch_rom(tmp_path))
+    assert plan.ok, plan.problems
+    kinds = [st.kind for st in plan.steps]
+    assert kinds[:5] == ["to-bootloader", "preflight", "to-fastbootd", "snapshot", "switch-slot"]
+    assert kinds[-1] == "reboot-from-fastbootd"
+    assert all(st.mode == "fastbootd" for st in plan.steps[4:])  # nothing from the bootloader after the switch
+    firmware = [st for st in plan.steps if st.kind == "flash-sw"]
+    assert {st.partition for st in firmware} >= {"modem", "boot", "vbmeta"}
+    assert kinds.index("free-super") > max(kinds.index("flash-sw"), kinds.index("switch-slot"))
+    modem = next(st for st in firmware if st.partition == "modem")
+    assert "new active slot" in modem.label
+
+
+def test_slot_switch_flashes_the_other_slot(adb, fastboot, switch_phone, fb_state, tmp_path):
+    from opx import stubs
+
+    plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(**SWITCH), rom=_switch_rom(tmp_path))
+    events, err = _run_collecting(runner)
+    assert err is None, err
+    state = fb_state.read()
+    log = state["log"]
+    switch = log.index("set_active b")
+    assert not any(e.startswith("flash") for e in log[:switch])  # nothing written before the switch
+    assert "flash modem_b" in log and "flash modem_a" not in log  # the running slot's modem is left alone
+    assert "flash boot_b" in log and "flash boot_a" in log
+    assert state["slot"] == "b"
+    # slot b had nothing in super: rebuilt from the firmware's layout, system into b
+    assert "wipe-super" in log and log.index("wipe-super") > switch
+    assert (switch_phone / "mapper" / "system_b").read_bytes() == rf.pad(b"S" * 8192)
+    assert (switch_phone / "mapper" / "my_company_b").read_bytes() == stubs.stub_image("my_company")
+    assert (switch_phone / "by-name" / "modem_b").read_bytes()[:4096] == b"M" * 4096
+    assert (switch_phone / "by-name" / "modem_a").read_bytes() == b"m" * 8192
+    assert next(st for st in plan.steps if st.kind == "switch-slot").detail == "active slot a -> b"
+
+
+def test_slot_switch_resume_does_not_switch_back(adb, fastboot, switch_phone, fb_state, tmp_path):
+    plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(**SWITCH), rom=_switch_rom(tmp_path))
+    fb_state(fail_flash="system")
+    events, err = _run_collecting(runner)
+    assert err is not None and "active slot is now b" in str(err)
+    fb_state(fail_flash=None)
+    switch = next(st for st in plan.steps if st.kind == "switch-slot")
+    switch.status = "pending"  # even if the journal missed it, the recorded target stops a second switch
+    runner2 = fl.Runner(plan, runner.rom, runner.profile, adb, fastboot, tmp_path / "journal.json",
+                        tmp_path / "work", wait_timeout=5)
+    events, err = _run_collecting(runner2)
+    assert err is None, err
+    assert fb_state.read()["log"].count("set_active b") == 1 and fb_state.read()["slot"] == "b"
+    assert switch.detail == "already on slot b"
+
+
+def test_slot_switch_refusals(adb, fastboot, switch_phone, tmp_path):
+    rom = _switch_rom(tmp_path)
+    plan, _ = setup(adb, fastboot, tmp_path, fl.FlashOptions(**dict(SWITCH, include_optional=[])), rom=rom)
+    assert any("Include or restore my_region" in p for p in plan.problems)
+    plan, _ = setup(adb, fastboot, tmp_path, fl.FlashOptions(**dict(SWITCH, hardware="cn")), rom=rom)
+    assert any("isn't for China hardware" in p for p in plan.problems)
+    no_system = rf.build_ota_zip(tmp_path / "fw-only.zip", rf.build_payload(
+        {k: v for k, v in ROM_PARTS.items() if k not in ("system", "my_region")}), rf.ota_metadata())
+    no_system = open_rom(no_system)
+    plan, _ = setup(adb, fastboot, tmp_path, fl.FlashOptions(**SWITCH), rom=no_system)
+    assert any("needs the system in the same flash" in p for p in plan.problems)

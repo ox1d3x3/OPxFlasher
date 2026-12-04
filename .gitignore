@@ -14,3 +14,4 @@ backups/
 *.part
 src/opx/_build.py
 !tests/data/lp/*.img
+!src/opx/stubs/*.img

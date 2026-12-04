@@ -306,7 +306,8 @@ HEADER_FLAG_VIRTUAL_AB = 0x1
 
 
 def layout_from_groups(groups: list[tuple[str, int, list[str]]], virtual_ab: bool, device_size: int,
-                       sizes: dict[str, int] | None = None, super_name: str = "super") -> Metadata:
+                       sizes: dict[str, int] | None = None, super_name: str = "super",
+                       stubs: dict[str, int] | None = None) -> Metadata:
     """The empty super layout an A/B firmware describes (its payload's dynamic_partition_metadata):
     `default`, then each group as <group>_a ... and <group>_b ... with the payload's size (capped at
     super minus 4 MiB), every partition read-only in its group, no extents (fastbootd grows each one as
@@ -314,7 +315,10 @@ def layout_from_groups(groups: list[tuple[str, int, list[str]]], virtual_ab: boo
 
     Same layout as LibreFastbootFirmwareFlasher's super_layout.rs (GPL-3.0, mrFrok), which was checked
     byte for byte against lpmake and a factory OnePlus 15; tests here compare against that code's output.
-    `sizes` (partition -> image bytes) checks that the images fit their group before super is wiped."""
+    `sizes` (partition -> image bytes) checks that the images fit their group before super is wiped.
+    `stubs` (name -> stand-in image bytes, see opx.stubs) adds partitions the firmware leaves out to each
+    slot's first group, read-only, where the factory keeps them (lpdump of a OnePlus 15)."""
+    stubs = stubs or {}
     if not groups:
         raise LpError("the firmware lists no partition groups")
     usable = max(0, device_size - GROUP_HEADROOM)
@@ -332,12 +336,20 @@ def layout_from_groups(groups: list[tuple[str, int, list[str]]], virtual_ab: boo
                     raise LpError(f"partition listed twice: {full}")
                 seen.add(full)
                 parts.append(Partition(full, ATTR_READONLY, len(md_groups) - 1))
+        first = next(i for i, g in enumerate(md_groups) if g.name == f"{groups[0][0]}_{slot}")
+        for p in stubs:
+            full = f"{p}_{slot}"
+            if full in seen:
+                raise LpError(f"partition listed twice: {full}")
+            seen.add(full)
+            parts.append(Partition(full, ATTR_READONLY, first))
     if sizes is not None:
-        for name, size, members in groups:
+        for i, (name, size, members) in enumerate(groups):
             missing = [p for p in members if p not in sizes]
             if missing:
                 raise LpError(f"the firmware lists {missing[0]} but has no image size for it")
             total, limit = sum(sizes[p] for p in members), min(size, usable)
+            total += sum(stubs.values()) if i == 0 else 0
             if limit and total > limit:
                 raise LpError(f"the firmware's partitions need {total} bytes, more than the {limit} bytes "
                               f"group {name} can hold on this phone")

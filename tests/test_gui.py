@@ -320,6 +320,12 @@ def test_flash_dialog_asks_for_the_hardware_with_android_17(adb_env, fb_state, m
     assert "abl" not in [st.partition for st in d.plan.steps]
     d.hw_global.setChecked(True)
     assert d.options().hardware == "global" and "abl" in [st.partition for st in d.plan.steps]
+    # the slot-switch route is opt-in, off by default
+    assert not d.slot_switch_box.isChecked() and not d.options().slot_switch
+    d.slot_switch_box.setChecked(True)
+    assert d.options().slot_switch and "switch-slot" in [st.kind for st in d.plan.steps]
+    d.hw_cn.setChecked(True)
+    assert any("isn't for China hardware" in p for p in d.plan.problems)
 
 
 def test_flash_dialog_offers_the_recovery_route(adb_env, fb_state, monkeypatch, tmp_path):

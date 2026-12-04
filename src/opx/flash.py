@@ -83,6 +83,9 @@ class FlashOptions:
     no_backup: bool = False  # the user typed NO BACKUP: a backup is recommended, not required
     network_backup: str = ""  # where restore_from_backup comes from, if not the main backup (Network essentials)
     hardware: str = ""  # "cn" / "global": asked for ROMs where China hardware needs its own way (OnePlus 13, 17)
+    # everything from fastbootd, into the other slot after switching to it (LibreFastbootFirmwareFlasher's
+    # Android 17 route): opt-in, the normal routes stay the default
+    slot_switch: bool = False
 
 
 def override_key(check) -> str | None:
@@ -251,7 +254,8 @@ class Step:
             return f"Flash {Path(self.image).name} to {self.partition} ({where}){extra}"
         if self.source == "backup":
             where = {"flash": "both slots", "flash-any": "both slots", "flash-bl": "both slots",
-                     "flash-fw": "both slots, in fastbootd"}.get(self.kind, "logical, in fastbootd")
+                     "flash-fw": "both slots, in fastbootd", "flash-sw": "both slots, in fastbootd"}.get(
+                self.kind, "logical, in fastbootd")
             return f"Restore {self.partition} from your backup ({where})"
         return {
             "to-bootloader": "Reboot to bootloader",
@@ -261,6 +265,9 @@ class Step:
             "flash-any": f"Flash {self.partition} (both slots)",
             "flash-bl": f"Flash {self.partition} (both slots)",
             "free-super": "Make room in super (remove the other slot's copies)",
+            "switch-slot": "Switch the active slot to the other slot (in fastbootd)",
+            "flash-sw": (f"Flash {self.partition} (new active slot, in fastbootd)" if self.partition in SLOT_SWITCH_TARGET_ONLY
+                         else f"Flash {self.partition} (both slots, in fastbootd)"),
             "to-fastbootd": "Reboot to fastbootd",
             "snapshot": "Cancel any pending OTA snapshot",
             "flash-logical": f"Flash {self.partition} (logical, in fastbootd)",
@@ -280,7 +287,7 @@ class Step:
                          "wipe", "reboot"):
             return "bootloader"
         if self.kind in ("snapshot", "flash-fw", "free-super", "flash-logical", "back-to-bootloader",
-                         "reboot-from-fastbootd"):
+                         "reboot-from-fastbootd", "switch-slot", "flash-sw"):
             return "fastbootd"
         return None
 
@@ -360,6 +367,9 @@ def prepare(
         else:
             physical = [n for n in physical if n not in profile.cn_hardware_keep]
             warnings.append(CN_HARDWARE_NOTE.format(kept=", ".join(profile.cn_hardware_keep)))
+    if options.slot_switch:
+        problems += slot_switch_problems(items, chosen, set(options.restore_from_backup), cn, has_super_image,
+                                         logical, blocked)
     kept_recovery = options.keep_recovery and "recovery" in physical
     if kept_recovery:
         physical = [n for n in physical if n != "recovery"]
@@ -472,6 +482,19 @@ def _assemble(rom_physical, rom_logical, super_image, restore_physical, restore_
                 + [Step(kind_for(n), n, source="backup") for n in restore_physical])
     physical.sort(key=lambda st: (AVB_ORDER_LAST.index(st.partition) + 1) if st.partition in AVB_ORDER_LAST else 0)
     steps = [Step("to-bootloader"), Step("preflight")]
+    if options.slot_switch:
+        # everything from fastbootd: fastbootd can't write the modem of the slot it runs from, so the other
+        # slot is made active first; firmware goes to both slots (the modem to the new one), the system into
+        # the new slot (super rebuilt from the firmware's layout if that slot has none)
+        for st in physical:
+            st.kind = "flash-sw"
+        logical = ([Step("flash-logical", n) for n in rom_logical]
+                   + [Step("flash-logical", n, source="backup") for n in restore_logical])
+        steps += [Step("wipe")] if options.wipe_data else []
+        steps += [Step("to-fastbootd"), Step("snapshot"), Step("switch-slot"), *physical,
+                  Step("free-super", flags=[st.partition for st in logical]), *logical,
+                  Step("reboot-from-fastbootd" if options.reboot_after else "back-to-bootloader")]
+        return steps
     # The wipe runs first, while the bootloader is still the phone's own. A region conversion writes a
     # new abl, and a ColorOS / OxygenOS 17 abl is reported to leave bootloader fastboot within a second
     # on Chinese OnePlus 13 hardware, so a wipe planned after it might never run. Every later step
@@ -586,7 +609,7 @@ def load_journal(path: Path) -> FlashPlan:
 
 
 def _image_names(plan: FlashPlan) -> list[str]:
-    return [s.partition for s in plan.steps if s.kind in ("flash", "flash-fw", "flash-any", "flash-bl", "flash-logical", "flash-super")
+    return [s.partition for s in plan.steps if s.kind in ("flash", "flash-fw", "flash-any", "flash-bl", "flash-sw", "flash-logical", "flash-super")
             and s.source == "rom"]
 
 
@@ -924,6 +947,35 @@ class Runner:
                 return "restored " + self._flash_both_slots(fb, step.partition,
                                                             lambda t: self._backup_image(step.partition, t))
             return "wrote " + self._flash_both_slots(fb, step.partition, lambda t: files[step.partition])
+        if step.kind == "switch-slot":
+            current = fb.getvar("current-slot")
+            if current not in ("a", "b"):
+                raise FlashError("fastbootd didn't report its current slot; nothing was switched")
+            if step.slot in ("a", "b") and current == step.slot:
+                return f"already on slot {current}"  # resumed after the switch
+            target = "b" if current == "a" else "a"
+            fb.set_active(target)
+            if fb.getvar("current-slot") != target:
+                raise FlashError(f"fastbootd didn't switch to slot {target}; nothing was written")
+            step.slot = target
+            return f"active slot {current} -> {target}"
+        if step.kind == "flash-sw":
+            def image_for(t):
+                return self._backup_image(step.partition, t) if step.source == "backup" else files[step.partition]
+            verb = "restored " if step.source == "backup" else "wrote "
+            if not (fb.has_slot(step.partition) or fb.partition_size(f"{step.partition}_a") is not None):
+                fb.flash(step.partition, image_for(step.partition))
+                return verb + step.partition
+            new = fb.getvar("current-slot")
+            if new not in ("a", "b"):
+                raise FlashError("fastbootd didn't report its current slot; nothing was written")
+            old = "b" if new == "a" else "a"
+            targets = [f"{step.partition}_{new}"]
+            if step.partition not in SLOT_SWITCH_TARGET_ONLY:
+                targets.append(f"{step.partition}_{old}")
+            for target in targets:
+                fb.flash(target, image_for(target))
+            return verb + " + ".join(targets)
         if step.kind in ("flash", "flash-fw"):
             if step.source == "backup":
                 return "restored " + self._flash_physical(fb, step.partition, lambda t: self._backup_image(step.partition, t))
@@ -1011,7 +1063,7 @@ class Runner:
         Only when nothing is lost: every partition of the new layout for this slot is flashed by this plan
         (none kept from the phone, like a region file), and every logical partition on the phone is in the
         layout. Otherwise the slot is left as it is and the reason is logged. "" = not rebuilt."""
-        from opx import lp
+        from opx import lp, stubs
 
         def note(text: str) -> str:
             self.emit({"type": "log", "message": f"    super layout: {text}"})
@@ -1032,12 +1084,23 @@ class Runner:
         if not size:
             return note("couldn't read the size of super; kept as it is")
         sizes = {img.name: img.size for img in self.rom.images}
+
+        def plain(n: str) -> str:
+            return n[:-2] if n.endswith(("_a", "_b")) else n
+
+        # my_company / my_preload: OPlus phones have them, full OTA payloads leave them out. They get their
+        # empty factory stand-ins, in both slots, rather than being lost (as LibreFastbootFirmwareFlasher does)
+        members = {p for g in layout["groups"] for p in g[2]}
+        on_phone = {plain(n) for n in device}
+        stub_names = [n for n in stubs.NAMES if n not in members
+                      and (n in on_phone or stubs.is_oplus_firmware(members))]
+        stub_files = {n: stubs.stub_image(n) for n in stub_names}
         try:
             md = lp.layout_from_groups([tuple(g) for g in layout["groups"]], bool(layout.get("virtual_ab")),
-                                       size, sizes=sizes)
+                                       size, sizes=sizes, stubs={n: len(b) for n, b in stub_files.items()})
         except lp.LpError as e:
             return note(f"{e}; kept as it is")
-        wanted = set(lp.layout_names(md, suffix))
+        wanted = set(lp.layout_names(md, suffix)) - set(stub_names)
         flashed = set(names)
         not_flashed = sorted(wanted - flashed)
         if not_flashed:
@@ -1047,11 +1110,8 @@ class Runner:
         if outside:
             return note(f"this flash writes {', '.join(outside)}, which the firmware's layout doesn't list; "
                         "kept as it is")
-        def plain(n: str) -> str:
-            return n[:-2] if n.endswith(("_a", "_b")) else n
-
         cow = ("-cow", "_cow", "-cow-img")
-        lost = sorted({plain(n) for n in device if not n.endswith(cow) and plain(n) not in wanted})
+        lost = sorted({plain(n) for n in device if not n.endswith(cow)} - wanted - set(stub_names))
         if lost:
             return note(f"the phone has {', '.join(lost)}, which this firmware doesn't: rebuilding super would "
                         "delete them. Kept as it is")
@@ -1061,9 +1121,15 @@ class Runner:
         if lp.write_image(lp.read_image(image.read_bytes())) != image.read_bytes():
             raise FlashError("the new super layout doesn't read back as written; nothing was changed")
         fb.wipe_super(image)
+        for name, data in stub_files.items():
+            stub = self.workdir / f"{name}-stand-in.img"
+            stub.write_bytes(data)
+            for target in (f"{name}_a", f"{name}_b"):
+                fb.flash(target, stub)
+        extra = f"; {', '.join(stub_names)} written as empty factory stand-ins (both slots)" if stub_names else ""
         groups = ", ".join(f"{g[0]} ({int(g[1]) / 2**30:.2f} GiB)" for g in layout["groups"])
         return (f"rebuilt super from the firmware's layout ({groups}); this slot had no "
-                f"{', '.join(missing)}")
+                f"{', '.join(missing)}{extra}")
 
     def run(self) -> FlashPlan:
         from opx.tools import exclusive_fastboot
@@ -1171,6 +1237,9 @@ class Runner:
         step.detail = str(exc)
         save_journal(self.plan, self.journal)
         self.emit({"type": "step_done", "index": index, "label": step.label, "status": "failed", "detail": step.detail})
+        switched = next((st.slot for st in self.plan.steps if st.kind == "switch-slot" and st.status == "done"), "")
+        if switched:
+            exc = FlashError(f"{exc}\n{SWITCHED_SLOT.format(slot=switched)}")
         if lost:
             raise FlashError(f"Step {index} ({step.label}) failed: {exc}\n{USB_LOST}\nJournal: {self.journal}") from exc
         raise FlashError(
@@ -1196,6 +1265,41 @@ FASTBOOTD_DIDNT_START_CN = (
     "Android 16 one. Put the phone in the bootloader, flash the newest Android 16 ROM first (Keep my custom "
     "recovery unticked), let it start, then flash this ROM again with China hardware chosen."
 )
+
+
+# fastbootd can't write these for the slot it runs from: after the switch, only the new active slot gets them
+SLOT_SWITCH_TARGET_ONLY = ("modem",)
+
+SWITCHED_SLOT = (
+    "The phone's active slot is now {slot} and that slot isn't finished: don't start Android. Resume finishes "
+    "the flash (the slot isn't switched again)."
+)
+
+
+def slot_switch_problems(items, chosen: set[str], restored: set[str], cn: bool, super_image: bool,
+                         logical: list[str], blocked) -> list[str]:
+    """Why the slot-switch route can't take this flash. The phone starts from the other slot afterwards, so
+    that slot needs everything: nothing may be left as the phone has it, because the other slot's old copy
+    is what it would get."""
+    problems = []
+    if cn:
+        problems.append("The slot switch isn't for China hardware: its own route keeps abl and engineering_cdt.")
+    if super_image:
+        problems.append("The slot switch writes the system partition by partition from fastbootd; this ROM has a "
+                        "super.img. Use a payload-based ROM (OTA zip or one converted by OPxFlasher).")
+    if not logical:
+        problems.append("The slot switch needs the system in the same flash (the phone starts from the other "
+                        "slot), and this ROM has no partitions inside super.")
+    if "fastbootd" in blocked:
+        problems.append("The slot switch runs from fastbootd, which is known to be broken on this firmware.")
+    # a region file inside super, kept from the phone, would be missing or old in the new slot (one outside super
+    # stays as both slots have it, as with the normal routes)
+    left = sorted(i.partition for i in items if i.action == "conditional" and i.logical
+                  and i.partition not in chosen and i.partition not in restored)
+    if left:
+        problems.append("With the slot switch, every partition inside super must be written: the new slot has "
+                        f"no copy of the phone's own. Include or restore {', '.join(left)}.")
+    return problems
 
 
 def needs_hardware_choice(profile, android: int | None) -> bool:

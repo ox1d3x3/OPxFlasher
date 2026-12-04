@@ -7,6 +7,7 @@ folder as fake_adb.py plus a state file:
     fastbootd_broken  rebooting to fastbootd bricks the phone (ColorOS 17 CN)
     fail_flash        partition name whose flash fails
     refuse            {"bootloader": [...], "fastbootd": [...]}: partitions a mode won't write
+    refuse_running    partitions fastbootd won't write for the slot it booted from (booted_slot): the modem
                       (real OnePlus 13: the bootloader refuses xbl, fastbootd refuses modem)
     silent            listed in `fastboot devices` but answers nothing (a stuck bootloader / dead USB link)
     drop_once         partition whose first flash loses the USB link; the phone stays where it is (a replug)
@@ -154,6 +155,11 @@ def main(argv: list[str]) -> int:
         if base in state.get("refuse", {}).get(state.get("mode", ""), []):
             err(f"Sending '{part}' OKAY\nWriting '{part}' FAILED (remote: 'Flashing is not allowed for {part}')")
             return 1
+        booted = state.get("booted_slot", slot)
+        if mode == "fastbootd" and base in state.get("refuse_running", []) and (
+                part == f"{base}_{booted}" or (part == base and slot == booted)):
+            err(f"Sending '{part}' OKAY\nWriting '{part}' FAILED (remote: 'Operation not permitted')")
+            return 1
         if part == "super":
             if len(data) > state["super_size"]:
                 err("Writing 'super' FAILED (remote: 'image too large')")
@@ -166,8 +172,8 @@ def main(argv: list[str]) -> int:
             target = ROOT / "by-name" / part
             current = target.read_bytes()
             target.write_bytes(data + current[len(data):])
-        elif mode == "fastbootd" and f"{part}_{slot}" in logi:
-            (ROOT / "mapper" / f"{part}_{slot}").write_bytes(data)
+        elif mode == "fastbootd" and (part in logi or f"{part}_{slot}" in logi):
+            (ROOT / "mapper" / (part if part in logi else f"{part}_{slot}")).write_bytes(data)
         else:
             err(f"Writing '{part}' FAILED (remote: 'partition does not exist')")
             return 1
@@ -180,6 +186,7 @@ def main(argv: list[str]) -> int:
         target = args[1] if len(args) > 1 else {"reboot-bootloader": "bootloader", "reboot-fastboot": "fastboot"}.get(args[0], "")
         if target == "fastboot":
             state["mode"] = "brick" if state.get("fastbootd_broken") else "fastbootd"
+            state["booted_slot"] = slot
         elif target == "bootloader":
             state["mode"] = "bootloader"
         elif target == "recovery":

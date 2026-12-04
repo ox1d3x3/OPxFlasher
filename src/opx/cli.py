@@ -614,6 +614,7 @@ def cmd_flash(args) -> int:
         hardware=getattr(args, "hardware", "") or "",
         reboot_after=not args.no_reboot,
         allow_fastbootd=args.allow_fastbootd,
+        slot_switch=args.slot_switch,
         overrides=overrides,
         no_backup=args.no_backup,
     )
@@ -1540,6 +1541,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "keeps the phone's 16 abl / engineering_cdt; global = factory Global hardware")
     f.add_argument("--no-reboot", action="store_true", help="stay in the bootloader when done")
     f.add_argument("--allow-fastbootd", action="store_true", help="allow fastbootd for logical partitions")
+    f.add_argument("--slot-switch", action="store_true",
+                   help="advanced: write everything from fastbootd, switching to the other slot first (the Android 17 "
+                        "route of LibreFastbootFirmwareFlasher); the modem goes to the new slot only")
     f.add_argument("--accept-variant-change", action="store_true",
                    help="flash a ROM for another variant (region) of the same phone; you'll be asked to confirm")
     f.add_argument("--accept-unvalidated-arb", action="store_true",

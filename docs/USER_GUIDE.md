@@ -179,7 +179,17 @@ How it flashes:
   the firmware's own partition groups, the same way the factory lays it out, and writes every logical
   partition into it. It only does this when the firmware brings every partition of the new layout and
   the phone has nothing that the layout would drop; otherwise it keeps the old behaviour and says why
-  in the log (`super layout: ...`). The layout format follows LibreFastbootFirmwareFlasher (GPL-3.0).
+  in the log (`super layout: ...`). `my_company` and `my_preload`, which full OTA packages leave out,
+  get their empty factory stand-ins in both slots. The layout and the stand-ins come from
+  LibreFastbootFirmwareFlasher (GPL-3.0).
+- **Advanced: switch to the other slot** (off by default; CLI `--slot-switch`) is LibreFastbootFirmwareFlasher's
+  Android 17 route. Everything is written from fastbootd: fastbootd can't write the modem of the slot it
+  runs from, so the other slot is made active first; firmware goes to both slots (the modem to the new one
+  only) and the system into the new slot, with `super` rebuilt if that slot has none. The phone then
+  starts from the new slot. Not for China hardware, ROMs with a `super.img`, or ROMs without the system;
+  a region file inside `super` must be included or restored, since the new slot has no copy of the
+  phone's own. If it stops after the switch, don't start Android: Resume finishes it without switching
+  again. The usual route stays the default because it's the one tested on these phones.
 - A factory reset (`--wipe`, required for a region conversion) runs **first**, right after the
   bootloader check, while the bootloader is still the phone's own. With fastbootd, the flash ends
   there with a plain reboot instead of going back to the bootloader: a ColorOS / OxygenOS 17

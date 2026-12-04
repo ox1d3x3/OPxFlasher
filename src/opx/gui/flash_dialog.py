@@ -124,10 +124,17 @@ class FlashDialog(QDialog):
         self.fastbootd_box = QCheckBox(tr("Use fastbootd for logical partitions (system, my_region ...)"))
         self.fastbootd_box.setChecked(has_logical and not fastbootd_blocked)
         self.fastbootd_box.setEnabled(has_logical and not fastbootd_blocked)
-        for w in (self.wipe_box, self.reboot_box, self.fastbootd_box, self.keep_recovery_box):
+        self.slot_switch_box = QCheckBox(tr("Advanced: write everything from fastbootd and switch to the other slot"))
+        self.slot_switch_box.setToolTip(tr(
+            "The Android 17 route of LibreFastbootFirmwareFlasher: fastbootd can't write the modem of the slot it "
+            "runs from, so the other slot is made active first. Firmware goes to both slots (the modem to the new "
+            "one), the system into the new slot. Off = the usual route, tested on these phones."))
+        self.slot_switch_box.setEnabled(has_logical and not fastbootd_blocked)
+        for w in (self.wipe_box, self.reboot_box, self.fastbootd_box, self.keep_recovery_box, self.slot_switch_box):
             o_layout.addWidget(w)
         layout.addWidget(o_box)
-        self.pc_only = [self.wipe_box, self.fastbootd_box, self.keep_recovery_box, *self.optional_boxes.values()]
+        self.pc_only = [self.wipe_box, self.fastbootd_box, self.keep_recovery_box, self.slot_switch_box,
+                        *self.optional_boxes.values()]
 
         # China hardware: from Android 17 the ROM's own fastboot breaks on it (OnePlus 13 PJZ110)
         self.hw_cn: QRadioButton | None = None
@@ -311,7 +318,7 @@ class FlashDialog(QDialog):
         extra = [b for b in (self.keep_region_box, self.variant_box, self.not_updated_box, self.hw_cn,
                              self.hw_global, self.route_rec) if b is not None]
         for cb in [*self.optional_boxes.values(), self.wipe_box, self.reboot_box, self.fastbootd_box,
-                   self.keep_recovery_box, self.no_backup, *extra]:
+                   self.keep_recovery_box, self.slot_switch_box, self.no_backup, *extra]:
             cb.toggled.connect(self.refresh)
         for edit in (self.backup_edit, self.confirm_edit, self.net_edit):
             if edit is not None:
@@ -436,6 +443,7 @@ class FlashDialog(QDialog):
             wipe_data=self.wipe_box.isChecked(),
             reboot_after=self.reboot_box.isChecked(),
             allow_fastbootd=self.fastbootd_box.isChecked(),
+            slot_switch=self.slot_switch_box.isChecked() and self.slot_switch_box.isEnabled(),
             overrides=(list(fl.RISK_OVERRIDES) if arb_ok else [])
             + ([fl.OVERRIDE_VARIANT] if self.variant_box is not None and self.variant_box.isChecked() else [])
             + ([fl.OVERRIDE_UNKNOWN_FIRMWARE]
@@ -465,7 +473,7 @@ class FlashDialog(QDialog):
             self.keep_region_box.setEnabled(self.route == ROUTE_PC)
         if self.route == ROUTE_RECOVERY:
             # nothing hidden may still change what's written: no wipe, none of the ROM's region files
-            for w in (self.wipe_box, *self.optional_boxes.values(),
+            for w in (self.wipe_box, self.slot_switch_box, *self.optional_boxes.values(),
                       *([self.keep_region_box] if self.keep_region_box is not None else [])):
                 if w.isChecked():
                     w.blockSignals(True)

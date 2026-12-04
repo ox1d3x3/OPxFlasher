@@ -1,0 +1,1 @@
+{"groups": [["qti_dynamic_partitions", 15032385536, ["system", "system_ext", "product", "vendor", "vendor_dlkm", "system_dlkm", "odm", "my_product", "my_engineering", "my_stock", "my_heytap", "my_carrier", "my_region", "my_bigball", "my_manifest"]]], "virtual_ab": true, "device_size": 16106127360, "stubs": ["my_company", "my_preload"]}
