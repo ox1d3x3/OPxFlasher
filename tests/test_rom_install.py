@@ -168,7 +168,7 @@ def test_damaged_zip_is_refused(rom_zip, tmp_path):
         for info in src.infolist():
             data = src.read(info)
             if info.filename == "images/system.img.001":
-                data = data[:-1] + b"\x00"
+                data = data[:-1] + bytes([data[-1] ^ 0xFF])  # always a different byte
             dst.writestr(info, data)
     phone = Phone(tmp_path, parts)
     before = phone.snapshot()

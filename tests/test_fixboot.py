@@ -139,7 +139,7 @@ def test_images_from_a_backup(tmp_path):
     fix = fx.from_backup(folder)
     assert fix.files["abl"].name == "abl_a.img" and fix.version == (16, 0, 10, 501)  # the running slot's
     assert fx.check_images(fix) == []
-    (folder / "abl_a.img").write_bytes(ABL16[:-1] + b"X")
+    (folder / "abl_a.img").write_bytes(ABL16[:-1] + bytes([ABL16[-1] ^ 0xFF]))  # always a different byte
     with pytest.raises(fx.FixBootError, match="damaged"):
         fx.from_backup(folder)
 
