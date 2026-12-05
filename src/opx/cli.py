@@ -551,10 +551,10 @@ def cmd_fixboot(args) -> int:
             fix = fx.from_files(args.abl, args.engineering_cdt, args.android16)
         else:
             model = props.get("ro.product.model", "")
-            rel = fx.pick_release(catalog.for_phone(model))
+            rel = fx.find_release(model, catalog.for_phone)
             if rel is None:
-                print(f"The catalog has no Android 16 build (16.0.3.501 or newer) for {model}: use --backup, --rom "
-                      "or --abl / --engineering-cdt.", file=sys.stderr)
+                print("The catalog doesn't list 16.0.10.501 (China) or 16.0.10.600 (Global). " + fx.MANUAL_HINT,
+                      file=sys.stderr)
                 return 3
             print(f"Taking abl and engineering_cdt from {rel.version} on the official server...")
             fix = fx.from_release(rel, work)
@@ -1628,11 +1628,11 @@ def build_parser() -> argparse.ArgumentParser:
                                          "(Android 16's abl / engineering_cdt, both slots)")
     src = fx_.add_mutually_exclusive_group()
     src.add_argument("--backup", help="your OPxFlasher backup taken on Android 16")
-    src.add_argument("--rom", help="an Android 16 ROM (16.0.3.501 or newer, CN or Global)")
+    src.add_argument("--rom", help="the 16.0.10.501 (China) or 16.0.10.600 (Global) ROM")
     src.add_argument("--abl", help="abl.img (with --engineering-cdt)")
     fx_.add_argument("--engineering-cdt", help="engineering_cdt.img (with --abl)")
     fx_.add_argument("--android16", action="store_true",
-                     help="with --abl: confirm the files are from Android 16, 16.0.3.501 or newer")
+                     help="with --abl: confirm the files are from 16.0.10.501 (China) or 16.0.10.600 (Global)")
     fx_.add_argument("--via", choices=("fastbootd", "root"), default="fastbootd",
                      help="fastbootd from the PC (unlocked bootloader) or root over adb")
     fx_.add_argument("-s", "--serial")

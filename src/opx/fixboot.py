@@ -5,8 +5,10 @@ also after a conversion to Global); fastbootd and Android still work. Writing An
 brings fastboot back. This is the community fix (yashaswee-exe's AndroidGuides wiki, "Fixing bootloader on
 ColorOS17"), done with checks:
 
-- the images come from Android 16, 16.0.3.501 or newer (CN or Global: both work), read from the backup /
-  ROM / catalog build they come from, or confirmed by the owner for loose .img files;
+- the images come from the last Android 16 build: PJZ110_16.0.10.501(CN01), or the last Global one,
+  16.0.10.600(EX01). Owners found that earlier 16 builds' abl / engineering_cdt don't bring fastboot back.
+  The build is read from the backup / ROM / catalog release they come from, or confirmed by the owner
+  for loose .img files;
 - abl must be a signed ELF and both must fit their partitions;
 - both slots are written, the inactive one first, so a fall-back to the other slot doesn't break fastboot
   again;
@@ -32,7 +34,18 @@ from opx.profile import Profile
 from opx.tools import Tool
 
 IMAGES = ("abl", "engineering_cdt")
-FLOOR = (16, 0, 3, 501)
+# the last Android 16 builds: the only ones confirmed to bring fastboot back
+CONFIRMED = {
+    (16, 0, 10, 501): "PJZ110_16.0.10.501(CN01), the last China 16 build",
+    (16, 0, 10, 600): "16.0.10.600(EX01), the last Global 16 build",
+}
+CN_MODEL = "PJZ110"
+CONFIRMED_TEXT = "16.0.10.501 (China, PJZ110) or 16.0.10.600 (Global)"
+MANUAL_HINT = (
+    "To add the images yourself: download abl.img and engineering_cdt.img of PJZ110_16.0.10.501(CN01) (or the "
+    "Global 16.0.10.600) - for example from the OTA catalog at roms.danielspringer.at, which offers a build's "
+    "single images - or take them from that full ROM, then choose them under 'abl.img and engineering_cdt.img "
+    "files'.")
 ELF = b"\x7fELF"
 TMP = "/data/local/tmp"
 _VERSION = re.compile(r"(?<![\d.])(\d{2})\.(\d+)\.(\d+)\.(\d+)")
@@ -74,7 +87,7 @@ class FixImages:
     files: dict[str, Path]
     source: str  # where they came from, for the log
     version: tuple[int, ...] | None = None  # the Android build they're from; None = not known
-    confirmed: bool = False  # loose files: the owner confirmed Android 16.0.3.501 or newer
+    confirmed: bool = False  # loose files: the owner confirmed they're from 16.0.10.501 / 16.0.10.600
     notes: list[str] = field(default_factory=list)
 
     def sha(self, name: str) -> str:
@@ -154,28 +167,45 @@ def from_release(release, workdir: Path, opener=None) -> FixImages:
 
 
 def pick_release(releases) -> object | None:
-    """The newest Android 16 build (16.0.3.501 or newer) in a catalog list."""
+    """A confirmed build in a catalog list: the China 16.0.10.501 first, else the Global 16.0.10.600."""
     good = [(v, r) for r in releases if (v := parse_version(r.version or r.ota_version)) and version_ok(v)]
-    return max(good, key=lambda vr: vr[0])[1] if good else None
+    return min(good, key=lambda vr: vr[0])[1] if good else None
+
+
+def find_release(model: str, fetch=None):
+    """The confirmed build: PJZ110_16.0.10.501 from the catalog, else the phone's own model's 16.0.10.600."""
+    from opx import catalog
+
+    fetch = fetch or catalog.for_phone
+    for m in dict.fromkeys([CN_MODEL, model]):
+        if not m:
+            continue
+        try:
+            rel = pick_release(fetch(m))
+        except catalog.CatalogError:
+            continue
+        if rel is not None:
+            return rel
+    return None
 
 
 # --- checks -------------------------------------------------------------------------------------------------
 
 
 def version_ok(v: tuple[int, ...] | None) -> bool:
-    return bool(v) and v[0] == 16 and v >= FLOOR
+    return bool(v) and tuple(v) in CONFIRMED
 
 
 def check_images(fix: FixImages, sizes: dict[str, int | None] | None = None) -> list[str]:
     problems = []
     if fix.version is not None:
         if not version_ok(fix.version):
-            problems.append(f"These images are from {version_text(fix.version)}: the fix needs Android 16, "
-                            f"{version_text(FLOOR)} or newer (CN or Global). An older one can be below the "
-                            "phone's anti-rollback level and leave it without a bootloader.")
+            problems.append(f"These images are from {version_text(fix.version)}: only the last Android 16 "
+                            f"builds are confirmed to bring fastboot back, {CONFIRMED_TEXT}. Earlier 16 builds' "
+                            "images don't work, and older ones can be below the phone's anti-rollback level.")
     elif not fix.confirmed:
-        problems.append("The build these images come from isn't known: confirm they're from Android 16, "
-                        f"{version_text(FLOOR)} or newer.")
+        problems.append("The build these images come from isn't known: confirm they're from "
+                        f"{CONFIRMED_TEXT}.")
     data = {}
     for name in IMAGES:
         f = fix.files.get(name)

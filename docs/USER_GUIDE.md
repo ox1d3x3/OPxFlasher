@@ -502,13 +502,18 @@ checks. **Flash image > Fix bootloader fastboot (China hardware, 17)...** (CLI: 
 - **Only for China hardware.** A converted phone reports a Global model, so OPxFlasher can't tell
   from the model: it warns, and uses the hardware set for the phone. Factory-Global phones don't
   need it.
-- **Images:** Android 16, **16.0.3.501 or newer**, CN or Global (both work). They come from:
-  - the newest Android 16 build on the official server: only `abl` and `engineering_cdt` are
-    read out of the package (a few MB, not 9 GB);
-  - your OPxFlasher backup taken on Android 16 (`--backup`);
-  - an Android 16 ROM (`--rom`);
-  - or `abl.img` / `engineering_cdt.img` files (`--abl`, `--engineering-cdt`): their build isn't
-    known, so you confirm they're from 16.0.3.501 or newer (`--android16`).
+- **Images:** from the last Android 16 build only: **PJZ110_16.0.10.501(CN01)**, or the last
+  Global one, **16.0.10.600(EX01)**. Owners found that earlier 16 builds' images don't bring
+  fastboot back. They come from:
+  - the official server: OPxFlasher finds PJZ110_16.0.10.501 in the catalog (else 16.0.10.600
+    for your model) and reads only `abl` and `engineering_cdt` out of the package (a few MB,
+    not 9 GB);
+  - your OPxFlasher backup taken on that build (`--backup`);
+  - that build's ROM (`--rom`);
+  - or `abl.img` / `engineering_cdt.img` files you downloaded yourself (`--abl`,
+    `--engineering-cdt`), for example a build's single images from the OTA catalog at
+    roms.danielspringer.at: their build isn't known, so you confirm they're from 16.0.10.501 /
+    16.0.10.600 (`--android16`).
   `abl` must be a signed bootloader image and both must fit their partitions.
 - **Two ways to write** (`--via`):
   - **fastbootd from the PC** (default): `adb reboot fastboot`, then both slots are written.

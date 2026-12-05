@@ -35,7 +35,8 @@ def images(tmp_path, abl=ABL16, cdt=CDT16, name="PJZ110_16.0.10.501(CN01)"):
 
 def test_versions():
     assert fx.parse_version("CPH2653_16.0.7.201(EX01)") == (16, 0, 7, 201)
-    assert fx.version_ok((16, 0, 3, 501)) and fx.version_ok((16, 0, 10, 600))
+    assert fx.version_ok((16, 0, 10, 501)) and fx.version_ok((16, 0, 10, 600))  # the last China / Global 16
+    assert not fx.version_ok((16, 0, 9, 402)) and not fx.version_ok((16, 0, 3, 501))  # earlier 16: doesn't work
     assert not fx.version_ok((16, 0, 2, 400)) and not fx.version_ok((17, 0, 0, 102))
     assert not fx.version_ok((15, 0, 0, 900)) and not fx.version_ok(None)
 
@@ -43,9 +44,9 @@ def test_versions():
 def test_checks(tmp_path):
     assert fx.check_images(images(tmp_path)) == []
     assert fx.check_images(images(tmp_path, name="CPH2653_16.0.10.600(EX01)")) == []  # Global 16 works too
-    old = fx.check_images(images(tmp_path, name="PJZ110_16.0.2.400(CN01)"))
-    assert any("16.0.3.501 or newer" in p for p in old)
-    assert any("16.0.3.501" in p for p in fx.check_images(images(tmp_path, name="PJZ110_17.0.1.202(CN01)")))
+    old = fx.check_images(images(tmp_path, name="PJZ110_16.0.9.402(CN01)"))
+    assert any("16.0.10.501 (China, PJZ110) or 16.0.10.600 (Global)" in p for p in old)
+    assert any("16.0.10.501" in p for p in fx.check_images(images(tmp_path, name="PJZ110_17.0.1.202(CN01)")))
     assert any("isn't a signed bootloader" in p for p in fx.check_images(images(tmp_path, abl=os.urandom(9000))))
     assert any("empty or blank" in p for p in fx.check_images(images(tmp_path, cdt=b"\0" * 8192)))
     assert any("bigger than abl" in p for p in fx.check_images(images(tmp_path), {"abl": 1000}))
@@ -163,7 +164,19 @@ def test_pick_the_newest_android_16_build():
     rels = [catalog.Release(i, "", "CN", "PJZ110", v) for i, v in enumerate(
         ["PJZ110_17.0.1.202(CN01)", "PJZ110_16.0.10.501(CN01)", "PJZ110_16.0.9.402(CN01)", "PJZ110_16.0.2.400(CN01)"])]
     assert fx.pick_release(rels).version == "PJZ110_16.0.10.501(CN01)"
-    assert fx.pick_release(rels[-1:]) is None
+    assert fx.pick_release(rels[2:]) is None  # 16.0.9.402 and older: not confirmed
+
+    glo = [catalog.Release("g1", "", "GLO", "CPH2653", "CPH2653_16.0.10.600(EX01)"),
+           catalog.Release("g2", "", "GLO", "CPH2653", "CPH2653_17.0.1.202(EX01)")]
+    seen = []
+
+    def fetch(model):
+        seen.append(model)
+        return rels if model == "PJZ110" else glo
+
+    assert fx.find_release("CPH2653", fetch).version == "PJZ110_16.0.10.501(CN01)" and seen == ["PJZ110"]
+    assert fx.find_release("CPH2653", lambda m: [] if m == "PJZ110" else glo).version == "CPH2653_16.0.10.600(EX01)"
+    assert fx.find_release("CPH2653", lambda m: []) is None
 
 
 def test_images_from_the_official_server_without_the_whole_package(tmp_path):

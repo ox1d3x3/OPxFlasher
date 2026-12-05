@@ -53,13 +53,13 @@ class FixBootDialog(QDialog):
         warn.setStyleSheet("color:#ff6b63" if problems else "color:#f0c24b")
         layout.addWidget(warn)
 
-        src = QGroupBox(tr("Android 16 images (16.0.3.501 or newer, CN or Global)"))
+        src = QGroupBox(tr("Images from the last Android 16: 16.0.10.501 (China) or 16.0.10.600 (Global)"))
         sl = QVBoxLayout(src)
         self.src_group = QButtonGroup(self)
-        self.src_catalog = QRadioButton(tr("Newest Android 16 build from the official server (only these two "
+        self.src_catalog = QRadioButton(tr("PJZ110_16.0.10.501(CN01) from the official server (only these two "
                                            "images are downloaded)"))
-        self.src_backup = QRadioButton(tr("My backup from Android 16"))
-        self.src_rom = QRadioButton(tr("An Android 16 ROM (full OTA zip or OPxFlasher full ROM)"))
+        self.src_backup = QRadioButton(tr("My backup taken on 16.0.10.501 / 16.0.10.600"))
+        self.src_rom = QRadioButton(tr("The 16.0.10.501 / 16.0.10.600 ROM (full OTA zip or OPxFlasher full ROM)"))
         self.src_files = QRadioButton(tr("abl.img and engineering_cdt.img files"))
         self.src_catalog.setChecked(True)
         self.path_edit = QLineEdit()
@@ -68,7 +68,10 @@ class FixBootDialog(QDialog):
         browse.clicked.connect(self._browse)
         self.cdt_edit = QLineEdit()
         self.cdt_edit.setPlaceholderText(tr("engineering_cdt.img (abl.img goes above)"))
-        self.confirm16 = QCheckBox(tr("These files are from Android 16, 16.0.3.501 or newer"))
+        self.confirm16 = QCheckBox(tr("These files are from 16.0.10.501 (China) or 16.0.10.600 (Global)"))
+        self.manual_hint = QLabel(tr(fx.MANUAL_HINT))
+        self.manual_hint.setWordWrap(True)
+        self.manual_hint.setStyleSheet("color:#9aa3b5")
         for b in (self.src_catalog, self.src_backup, self.src_rom, self.src_files):
             self.src_group.addButton(b)
             sl.addWidget(b)
@@ -79,6 +82,7 @@ class FixBootDialog(QDialog):
         sl.addLayout(row)
         sl.addWidget(self.cdt_edit)
         sl.addWidget(self.confirm16)
+        sl.addWidget(self.manual_hint)
         self.get_btn = QPushButton(tr("Get and check the images"))
         self.get_btn.clicked.connect(self.get_images)
         sl.addWidget(self.get_btn)
@@ -180,11 +184,11 @@ class FixBootDialog(QDialog):
             def fn(emit=None):
                 from opx import catalog
 
-                emit("Looking for the newest Android 16 build for " + self.model + "...")
-                rel = fx.pick_release(catalog.for_phone(self.model))
+                emit("Looking for PJZ110_16.0.10.501(CN01) in the catalog...")
+                rel = fx.find_release(self.model, catalog.for_phone)
                 if rel is None:
-                    raise fx.FixBootError("The catalog has no Android 16 build (16.0.3.501 or newer) for this "
-                                          "phone. Use a backup, a ROM or image files.")
+                    raise fx.FixBootError("The catalog doesn't list 16.0.10.501 (China) or 16.0.10.600 (Global). "
+                                          + fx.MANUAL_HINT)
                 emit(f"Taking abl and engineering_cdt from {rel.version} on the official server...")
                 return fx.from_release(rel, work)
         elif self.src_backup.isChecked():
