@@ -528,6 +528,31 @@ checks. **Flash image > Fix bootloader fastboot (China hardware, 17)...** (CLI: 
   stock first (no root, custom kernel or recovery, stock vbmeta): relocking with anything
   modified bricks it.
 
+#### Relocking China hardware on ColorOS 17 (community report)
+
+> **Not tested by OPxFlasher, and not supported. You relock at your own risk: OPxFlasher and its
+> authors aren't responsible for any damage.** This section only passes on one community
+> member's report.
+
+What was reported (OnePlus 13 / 13R / 13S / 13T Telegram group, December 2026):
+
+- Phone: OnePlus 13 China hardware on ColorOS **17.0.1.202 (CN)**, otherwise completely stock.
+- For the fastboot fix, only **`abl_a` from CN 16.0.10.501** was flashed. The ColorOS 17
+  `engineering_cdt` was kept.
+- The bootloader was then relocked. The phone booted normally, Verified Boot showed green, and it
+  passed strong integrity.
+- An older `abl` *and* an older `engineering_cdt` together, relocked, was **not** tested.
+
+What this is good for: relocking a phone you're about to sell or hand on, so it's back to a locked,
+stock state.
+
+What it isn't: a way to keep fastboot working long term. The next official update writes its
+own ColorOS 17 `abl` again, and fastboot breaks again. With the bootloader locked, you'd then
+need to unlock (which erases the phone) before fixing it again.
+
+Before relocking, everything must be stock: no root, custom kernel or custom recovery, and the
+ROM's own `vbmeta`. Relocking with anything modified bricks the phone.
+
 ## Official ROMs
 
 OPxFlasher can find and download official OTA packages for your phone, using the
