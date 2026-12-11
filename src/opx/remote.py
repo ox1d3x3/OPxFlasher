@@ -19,7 +19,8 @@ from dataclasses import dataclass
 from opx.tools import Result, Tool
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$")
-PATH_RE = re.compile(r"^/dev/block/[A-Za-z0-9_./\-]+$")
+# block devices, plus the one folder that says whether an OTA update is still in progress
+PATH_RE = re.compile(r"^(/dev/block/[A-Za-z0-9_./\-]+|/metadata/ota/snapshots)$")
 
 BY_NAME_DIRS = ("/dev/block/by-name", "/dev/block/bootdevice/by-name")
 MAPPER_DIR = "/dev/block/mapper"

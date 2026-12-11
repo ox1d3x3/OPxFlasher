@@ -263,11 +263,37 @@ def test_full_backup_refused_while_an_update_merges(adb, tmp_path):
 
     phone = Path(os.environ["FAKE_DEVICE_DIR"])
     (phone / "mapper" / "system_a-cow").write_bytes(b"\0" * 512)
+    (phone / "mapper" / "system_a-base").write_bytes(b"\0" * 512)
     s = session(adb)
     with pytest.raises(bk.BackupError, match="update is still being applied"):
         bk.build_plan(s.shell, s.profile, "full", s.props)
     # Critical backups read logical partitions through the snapshot view and stay allowed
     assert bk.build_plan(s.shell, s.profile, "critical", s.props).items
+
+
+def test_full_backup_refused_when_the_update_has_snapshot_records(adb, tmp_path):
+    import os
+
+    phone = Path(os.environ["FAKE_DEVICE_DIR"])
+    (phone / "metadata" / "ota" / "snapshots").mkdir(parents=True)
+    (phone / "metadata" / "ota" / "snapshots" / "system_a").write_bytes(b"x")
+    s = session(adb)
+    with pytest.raises(bk.BackupError, match="update is still being applied"):
+        bk.build_plan(s.shell, s.profile, "full", s.props)
+
+
+def test_leftover_cow_partitions_dont_block_a_full_backup(adb, tmp_path):
+    """A finished update whose -cow partitions were never removed (OnePlus 13, update state none)."""
+    import os
+
+    phone = Path(os.environ["FAKE_DEVICE_DIR"])
+    for n in ("my_product_b-cow", "my_stock_b-cow"):
+        (phone / "mapper" / n).write_bytes(b"\0" * 512)
+    (phone / "metadata" / "ota" / "snapshots").mkdir(parents=True)  # empty: nothing in progress
+    s = session(adb)
+    plan = bk.build_plan(s.shell, s.profile, "full", s.props)
+    assert not any(i.name.endswith("-cow") for i in plan.items)
+    assert any("Leftover update partitions in super (my_product_b-cow, my_stock_b-cow)" in w for w in plan.warnings)
 
 
 def test_backup_that_cannot_write_stops_cleanly(adb, tmp_path, monkeypatch):
@@ -307,3 +333,12 @@ def test_backup_that_cannot_write_stops_cleanly(adb, tmp_path, monkeypatch):
     folder = next((tmp_path / "backups").iterdir())
     assert not list(folder.glob("*.part"))
     assert json.loads((folder / "manifest.json").read_text())["finished"] is False
+
+
+def test_only_the_snapshot_records_folder_is_readable_outside_dev_block():
+    from opx import remote
+
+    assert remote.check_path("/metadata/ota/snapshots")
+    for bad in ("/metadata/ota", "/metadata/ota/snapshots/x", "/metadata/vold", "/metadata/ota/snapshots/../x"):
+        with pytest.raises(remote.UnsafeCommand):
+            remote.check_path(bad)

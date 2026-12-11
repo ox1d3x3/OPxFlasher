@@ -384,6 +384,46 @@ explain() { # name device
   command -v dmsetup >/dev/null 2>&1 && note "  $(dmsetup table 2>&1 | tr '\n' ';')"
   grep -i " $1\|$real\|$2" "${OPX_MOUNTS:-/proc/mounts}" 2>/dev/null | while read -r ln; do note "  mounted: $ln"; done
 }
+# --- room inside super, before anything is written ---------------------------------------
+# Firmware is written before the partitions inside super are resized, so a super without room would
+# leave new firmware with old system. A finished update can leave its temporary "<name>-cow"
+# partitions behind (seen on a OnePlus 13: 4.5 GiB, super completely full). No update is in
+# progress (no snapshot records, checked above, and no "-base" / "-src" devices), so they hold
+# nothing: remove them. Then every partition's growth must fit in what's free.
+for d in "$MAPPER"/*-base "$MAPPER"/*-src "$MAPPER"/*-cow-img; do
+  [ -e "$d" ] && abort "A system update is still being applied ($(basename "$d")). Boot Android, let it finish, then try again."
+done
+removed=""
+for n in $(awk '$1 != "physical" {print $2}' "$TMP/all_targets"); do
+  for s in "$slot" "$oslot"; do
+    cow="$n$s-cow"
+    "$LPTOOLS" unmap "$cow" >/dev/null 2>&1
+    if out=$("$LPTOOLS" remove "$cow" 2>&1); then
+      note "lptools remove $cow: ok $out"
+      removed="$removed $cow"
+    fi
+  done
+done
+[ -n "$removed" ] && ui "- Removed leftover update partitions from super:$removed"
+need=0
+while read -r kind name dev size; do
+  [ "$kind" = physical ] && continue
+  have=0
+  [ -e "$dev" ] && have=$(devsectors "$dev")
+  want=$(sectors_of "$name" "$size")
+  need=$(awk -v n="$need" -v w="$want" -v h="${have:-0}" 'BEGIN { d = w - h; if (d < 0) d = 0; printf "%.0f", n + d }')
+done < "$TMP/all_targets"
+free=$("$LPTOOLS" free 2>/dev/null | sed -n 's/[^0-9]*\([0-9][0-9]*\).*/\1/p' | head -n 1)
+if [ -n "$free" ]; then
+  note "super: $free bytes free, the new images need $need more sectors"
+  if ! awk -v f="$free" -v n="$need" 'BEGIN { exit !(n * 512 <= f) }'; then
+    abort "Not enough room inside super: the new system needs $(awk -v n="$need" 'BEGIN { printf "%.0f", n / 2048 }') MiB more, $(awk -v f="$free" 'BEGIN { printf "%.0f", f / 1048576 }') MiB is free. Flash from the PC with OPxFlasher instead (it makes room first)."
+  fi
+  ui "- Room inside super: enough"
+else
+  note "super: lptools didn't say how much is free; not checked"
+fi
+
 for m in /system_root /system /vendor /product /odm /system_ext /vendor/odm /mnt/vendor/odm; do
   umount "$m" >/dev/null 2>&1
 done

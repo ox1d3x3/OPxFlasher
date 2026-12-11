@@ -60,6 +60,8 @@ case "$1" in
   resize) [ -e "{self.mapper}/$2" ] || exit 1; truncate -s "$3" "{self.mapper}/$2" ;;
   create) [ -e "{self.mapper}/$2" ] && exit 1; truncate -s "$3" "{self.mapper}/$2" ;;
   map|unmap) ;;
+  remove) [ -e "{self.mapper}/$2" ] || exit 1; rm "{self.mapper}/$2" ;;
+  free) [ -n "$OPX_FAKE_FREE" ] || exit 1; echo "Free space: $OPX_FAKE_FREE" ;;
   *) exit 1 ;;
 esac
 """)
@@ -588,3 +590,39 @@ def test_ready_zip_from_a_pjz_backup_is_always_china_hardware(tmp_path):
     assert z.name.endswith("-ready-PJZ110-cnhw.zip")
     with zipfile.ZipFile(z) as zf:
         assert "images/abl.img" not in zf.namelist()
+
+
+def test_leftover_update_partitions_are_removed_before_writing(rom_zip, tmp_path):
+    """A finished update left its -cow partitions in super (OnePlus 13: 4.5 GiB, super full)."""
+    z, parts = rom_zip
+    phone = Phone(tmp_path, parts)
+    for n in ("system_a-cow", "odm_b-cow"):
+        (phone.mapper / n).write_bytes(b"c" * 4096)
+    code, out = phone.install(z, {"OPX_FAKE_FREE": str(1 << 40)})
+    assert code == 0, out
+    removed = next(line for line in out.splitlines() if "Removed leftover update partitions" in line)
+    assert "system_a-cow" in removed and "odm_b-cow" in removed
+    assert not (phone.mapper / "system_a-cow").exists() and not (phone.mapper / "odm_b-cow").exists()
+    assert "Room inside super: enough" in out
+    log = phone.log.read_text()
+    assert log.index("remove system_a-cow") < log.index("resize system_a")  # before anything inside super
+
+
+def test_not_enough_room_in_super_stops_before_writing(rom_zip, tmp_path):
+    z, parts = rom_zip
+    phone = Phone(tmp_path, parts)
+    before = phone.snapshot()
+    code, out = phone.install(z, {"OPX_FAKE_FREE": "4096"})
+    assert code != 0
+    assert "Not enough room inside super" in out and "Nothing was written." in out
+    assert phone.snapshot() == before
+
+
+def test_an_update_in_progress_stops_before_writing(rom_zip, tmp_path):
+    z, parts = rom_zip
+    phone = Phone(tmp_path, parts)
+    (phone.mapper / "system_a-base").write_bytes(b"b" * 4096)
+    before = phone.snapshot()
+    code, out = phone.install(z)
+    assert code != 0 and "still being applied (system_a-base)" in out
+    assert phone.snapshot() == before

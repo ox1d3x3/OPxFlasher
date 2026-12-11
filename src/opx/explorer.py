@@ -38,7 +38,7 @@ def role_of(name: str, kind: str, slot: str, running: str, profile: Profile) -> 
 def explore(shell: RemoteShell, profile: Profile, props: dict[str, str]) -> list[PartitionRow]:
     if not shell.access.usable:
         raise ExplorerError("Listing partitions needs root (Magisk / KernelSU / APatch) or a recovery.")
-    by_name, physical, logical, _ = _partition_tables(shell)
+    by_name, physical, logical, _, _ = _partition_tables(shell)
     if not by_name:
         raise ExplorerError("Could not read the partition list (/dev/block/by-name).")
     running = props.get("ro.boot.slot_suffix", "").lstrip("_")

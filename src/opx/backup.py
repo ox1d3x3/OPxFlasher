@@ -133,8 +133,11 @@ def device_facts(props: dict[str, str]) -> dict[str, str]:
     return {k: props.get(v, "") for k, v in PROP_KEYS.items()}
 
 
-def _partition_tables(shell: RemoteShell) -> tuple[str | None, list[str], list[str], bool]:
-    """(by-name dir, physical names, logical names, OTA snapshot active)."""
+SNAPSHOT_RECORDS = "/metadata/ota/snapshots"
+
+
+def _partition_tables(shell: RemoteShell) -> tuple[str | None, list[str], list[str], bool, list[str]]:
+    """(by-name dir, physical names, logical names, OTA snapshot active, leftover COW partitions)."""
     by_name_dir, physical = None, []
     for d in BY_NAME_DIRS:
         names = shell.list_dir(d)
@@ -142,12 +145,16 @@ def _partition_tables(shell: RemoteShell) -> tuple[str | None, list[str], list[s
             by_name_dir, physical = d, names
             break
     raw = shell.list_dir(MAPPER_DIR)
-    # Virtual A/B: while an update is applied or merging, partitions are dm snapshots
-    # with "-cow" / "-base" / "-src" helper devices next to them.
-    snapshot = any(n.endswith(("-cow", "-base", "-src")) or "-cow-" in n for n in raw)
+    # Virtual A/B: while an update is applied or merging, partitions are snapshots with "-base" /
+    # "-src" (and "-cow-img" in /data) helper devices, and the update has records in
+    # /metadata/ota/snapshots. A plain "-cow" partition alone is a leftover from an update that
+    # finished but was never cleaned up (seen on a OnePlus 13: eight my_*_b-cow, update state none).
+    records = shell.list_dir(SNAPSHOT_RECORDS)
+    snapshot = bool(records) or any(n.endswith(("-base", "-src")) or "-cow-" in n for n in raw)
+    leftover = sorted(n for n in raw if n.endswith("-cow"))
     mapper = [n for n in raw if n != "control" and not n.endswith(("-cow", "-verity", "-base", "-src"))
               and "-cow-" not in n]
-    return by_name_dir, physical, mapper, snapshot
+    return by_name_dir, physical, mapper, snapshot, leftover
 
 
 def build_plan(shell: RemoteShell, profile: Profile, mode: str, props: dict[str, str]) -> Plan:
@@ -160,7 +167,7 @@ def build_plan(shell: RemoteShell, profile: Profile, mode: str, props: dict[str,
     for issue in profile.issues_for(props):
         plan.warnings.append(f"[{issue.severity}] {issue.message}")
 
-    by_name_dir, physical, mapper, snapshot = _partition_tables(shell)
+    by_name_dir, physical, mapper, snapshot, leftover = _partition_tables(shell)
     if not by_name_dir:
         raise BackupError("Could not read the partition list (/dev/block/by-name).")
 
@@ -176,6 +183,11 @@ def build_plan(shell: RemoteShell, profile: Profile, mode: str, props: dict[str,
             "An OTA update is still being applied or merged on this phone, so 'super' is half old, "
             "half new. Reboot and wait until the update has finished (Settings shows no pending "
             "update), then take the Full backup.")
+    if leftover:
+        plan.warnings.append(
+            "[info] Leftover update partitions in super (" + ", ".join(leftover) + "): the last update "
+            "finished but they were never removed. They hold nothing and aren't backed up. They take space "
+            "inside super; flashing removes them first.")
 
     if mode == "full":
         excluded = [PartitionRule(p, False) for p in profile.full_exclude]

@@ -65,6 +65,8 @@ def local(path: str) -> Path | None:
         return ROOT / "by-name"
     if path == "/dev/block/mapper":
         return ROOT / "mapper"
+    if path.startswith("/metadata/"):
+        return ROOT / "metadata" / path[len("/metadata/"):]
     return None
 
 
