@@ -110,3 +110,11 @@ def test_global_and_eu_are_told_apart_by_product():
     assert p.region_of("CPH2649IN") == "India" and p.region_of("PJZ110") == "China" and p.region_of("X") == ""
     assert p.phone_variant({"model": "CPH2653", "product": "CPH2653EEA"}) == "OnePlus 13 EU (CPH2653EEA)"
     assert p.phone_variant({"model": "CPH2653", "product": "OnePlus13"}) == "OnePlus 13 Global (CPH2653)"
+
+
+def test_13t_and_13s_codenames_are_one_phone():
+    """A 13T (PKX110) cross-flashed to 13s India firmware reports OP612BL1; PKX110 ROMs say OP60F5L1."""
+    p = profiles.load("oneplus-13t")
+    assert p.same_phone("OP60F5L1", "OP612BL1") and p.same_phone("op612bl1", "OP60F5L1")
+    assert not p.same_phone("OP60F5L1", "OP5D0DL1")
+    assert not profiles.load("oneplus-13").same_phone("OP60F5L1", "OP612BL1")
