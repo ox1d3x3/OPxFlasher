@@ -18,6 +18,11 @@ def styled(window):  # noqa: F811
     from opx.gui import theme
 
     app, win = window
+    for _ in range(12):  # a busy CI machine: the fake phone can take more than one round to connect
+        if win.session is not None and not win.busy:
+            break
+        settle(app)
+    assert win.session is not None, win.log.toPlainText()
     app.setStyle("Fusion")
     theme.apply(app, "dark")
     yield app, win

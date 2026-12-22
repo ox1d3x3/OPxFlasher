@@ -259,6 +259,7 @@ def apply(app, choice: str | None = None) -> None:
     """Style the whole app; `choice` None = the saved appearance."""
     global _dark
     choice = choice or appearance()
+    app.setStyleSheet("")  # the steps below would each restyle every widget with the old sheet
     hints = app.styleHints()
     if hasattr(hints, "setColorScheme"):  # the window's own title bar follows too (Qt 6.8+)
         hints.setColorScheme({"dark": Qt.ColorScheme.Dark, "light": Qt.ColorScheme.Light}.get(
