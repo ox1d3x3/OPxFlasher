@@ -6,6 +6,8 @@ itself. The panel lies over the window instead of being a window of its own, so 
 
 from __future__ import annotations
 
+import re
+
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -37,7 +39,7 @@ from opx.gui.downloads import (
     left_text,
     progress_text,
 )
-from opx.gui.shell import FlowLayout, button_row
+from opx.gui.shell import ElidedLabel, FlowLayout, button_row
 from opx.gui.terminal import mono_font
 from opx.i18n import tr
 
@@ -48,6 +50,11 @@ RING = 20
 def state_text(d: Download) -> str:
     return {WAITING: tr("Waiting"), DOWNLOADING: tr("Downloading"), CHECKING: tr("Checking"),
             BUILDING: tr("Building"), PAUSED: tr("Paused"), FAILED: tr("Stopped"), DONE: tr("Done")}[d.state]
+
+
+def breakable(text: str) -> str:
+    """A very long word (a folder, a link in an error) may break too; else it would widen the card."""
+    return re.sub(r"([^\s/\\-]{20})(?=[^\s/\\-])", "\\1\u200b", text)
 
 
 class DownloadsButton(QPushButton):
@@ -166,9 +173,9 @@ class DownloadCard(QFrame):
         lay.setContentsMargins(12, 10, 12, 10)
         lay.setSpacing(5)
         head = QHBoxLayout()
-        self.title = QLabel(d.title)
+        self.title = ElidedLabel()  # a version is one long word: it can't wrap, and would widen the card
         self.title.setObjectName("tileTitle")
-        self.title.setWordWrap(True)
+        self.title.set_full(d.title)
         self.state = QLabel()
         head.addWidget(self.title, 1)
         head.addWidget(self.state, 0, Qt.AlignmentFlag.AlignTop)
@@ -254,7 +261,7 @@ class DownloadCard(QFrame):
             text = tr("Starts when the one before it is ready.")
         else:
             text = progress_text(d) or d.note
-        self.line.setText(text)
+        self.line.setText(breakable(text))
         self.line.setVisible(bool(text))
         self.use_btn.setVisible(d.state == DONE)
         self.folder_btn.setVisible(d.state == DONE)

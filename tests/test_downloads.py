@@ -298,6 +298,30 @@ def test_use_this_rom_waits_for_the_phone_and_only_an_update_goes_on_to_flashing
     assert not win._flash_after_check  # a failed check doesn't open the flash window for a later ROM
 
 
+@pytest.mark.parametrize("points", [10, 14])
+def test_no_download_is_wider_than_the_panel(page, monkeypatch, points):
+    """Large text, and on Windows' CI a much wider font than ours."""
+    from test_look import bigger, cut_off
+
+    app, win, p = page
+    Server(monkeypatch)
+    before = app.styleSheet()
+    bigger(app, points)
+    try:
+        win.resize(900, 620)
+        win.show()
+        p.download()
+        until(app, lambda: win.downloads.active.fraction == 0.25)
+        win.downloads.items.append(dl.Download(ROMS[0], p.folder / ("a_long_folder_name" * 5), state=dl.DONE))
+        win.downloads.changed.emit(None)
+        win.downloads_panel.open()
+        settle(app, 5)
+        assert not cut_off(win.downloads_panel), cut_off(win.downloads_panel)
+        assert win.rect().contains(win.downloads_panel.geometry())
+    finally:
+        app.setStyleSheet(before)
+
+
 def test_the_panel_stays_inside_the_window_and_closes_on_a_click_elsewhere(page, monkeypatch):
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
