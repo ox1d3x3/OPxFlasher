@@ -81,6 +81,7 @@ class CatalogPage(QWidget):
         self.manager = win.downloads
         self.model = self.region = self.android = self.build = ""
         self.select_id = self.headline = ""  # Check for update: the build it found
+        self.start_it = False  # ... and its download starts as soon as the list is there
         self.all: list[catalog.Release] = []  # what the catalog answered
         self.releases: list[catalog.Release] = []  # what the table shows, row by row
         self.sort: tuple[int, bool] | None = None  # (column, descending); None: smart_order
@@ -206,7 +207,7 @@ class CatalogPage(QWidget):
     def open(self, model: str = "", android: str = "", build: str = "", region: str = "", hardware: str = "",
              select_id: str = "", headline: str = "") -> None:
         """Show the ROMs for this phone; without a model, for the one looked up last."""
-        self.select_id, self.headline = select_id, headline
+        self.select_id, self.headline, self.start_it = select_id, headline, bool(select_id)
         known = bool(model)
         model = (model or self.model or settings.get("catalog_model") or "").upper()
         if model != self.model:
@@ -294,9 +295,13 @@ class CatalogPage(QWidget):
         self._fill()
         if self.select_id and wanted is not None:
             self._select(self.select_id)
-            self.status.setText(f"<b>{self.headline}</b><br>" + tr(
-                "Selected below. It downloads in the background; then press Check and install in Downloads "
-                "(top right)."))
+            if self.start_it:
+                self.start_it = False
+                self.download()
+            started = self.manager.find(wanted, self.folder) is not None
+            self.status.setText(f"<b>{self.headline}</b><br>" + (tr(
+                "It downloads in the background: see the top right. When it's ready, press Check and install there.")
+                if started else tr("Selected below. Press Download only to get it.")))
             return
         own = sum(r.model.upper() == self.model.upper() for r in releases)
         if not releases:
@@ -486,9 +491,15 @@ class CatalogPage(QWidget):
             if answer != QMessageBox.StandardButton.Yes:
                 return
         folder = self.folder
-        problem = self._folder_problem(folder, rel)
-        if problem:
+        problem, certain = self._folder_problem(
+            folder, rel, bool(options.get("make_folder")) + bool(options.get("make_zip")))
+        if problem and certain:
             QMessageBox.warning(self, tr("Official ROMs"), problem)
+            return
+        if problem and QMessageBox.question(
+                self, tr("Official ROMs"), problem + "\n\n" + tr("Start anyway?"),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
             return
         settings.put("download_folder", str(folder))
         self.manager.add(Download(rel, folder, android=self.android if own else "", build=self.build if own else "",
@@ -496,15 +507,20 @@ class CatalogPage(QWidget):
         self._update_buttons()
 
     @staticmethod
-    def _folder_problem(folder: Path, rel: catalog.Release) -> str:
-        """Better said now than after an hour: can the folder be used, and does the package fit?"""
+    def _folder_problem(folder: Path, rel: catalog.Release, copies: int) -> tuple[str, bool]:
+        """Better said now than after an hour: can the folder be used, does it all fit? (problem, certain): what
+        building `copies` full ROMs needs is only known roughly."""
         try:
             folder.mkdir(parents=True, exist_ok=True)
             free = shutil.disk_usage(folder).free
         except OSError as e:
-            return tr("Can't save there:") + f" {e}"
+            return tr("Can't save there:") + f" {e}", True
         there = catalog.finished_download(folder, rel) or catalog.partial_download(folder, rel)
-        if there is None and rel.size and free < rel.size:
-            return (tr("Not enough space in") + f" {folder}: {rel.size_text} " + tr("needed,")
-                    + f" {free / 1e9:.1f} GB " + tr("free."))
-        return ""
+        package = 0 if there is not None else rel.size
+        have = f" {free / 1e9:.1f} GB " + tr("free in") + f" {folder}."
+        if free < package:
+            return tr("Not enough space:") + f" {rel.size_text} " + tr("needed,") + have, True
+        if free < package + copies * rel.size:  # each about as big as the package, or bigger
+            return (tr("Downloading and building may not fit: about") + f" {(package + copies * rel.size) / 1e9:.0f} GB "
+                    + tr("needed,") + have), False
+        return "", False

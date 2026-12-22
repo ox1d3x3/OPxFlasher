@@ -296,7 +296,9 @@ class DownloadManager(QObject):
         elif kind == "stage":
             d.note = ev[1]
             self._tell(d, ev[1])
-            if ev[1].startswith(("Checking", "Already downloaded")):
+            if d.downloaded is not None:
+                pass  # building: its own checks are part of it
+            elif ev[1].startswith(("Checking", "Already downloaded")):
                 d.state = CHECKING
                 d.restart_count()  # the check counts from zero
             elif d.state == CHECKING and "again" in ev[1]:

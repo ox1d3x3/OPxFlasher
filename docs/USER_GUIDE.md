@@ -254,8 +254,9 @@ for the phone's **own variant** and installs it the OPxFlasher way:
 2. The OTA catalog is asked once (cached; nothing checks in the background). Only builds of the
    same model and region, and only **newer** than the installed one, are offered: never an older
    build (anti-rollback) and never another region.
-3. **Download and install...** opens Official ROMs with that build selected. After the download,
-   the ROM is checked against the phone and the flash window opens; when OPxFlasher knows AERA is on
+3. **Download and install...** starts the download in the background (top right of the window; it goes
+   to the folder set on the Official ROMs page). When it's ready, press **Check and install...** there:
+   the ROM is checked against the phone and the flash window opens. When OPxFlasher knows AERA is on
    the phone (it installed it, or saw the phone running it), route B (inside AERA) is preselected.
 
 Why not the phone's own updater: it writes everything in the package. On a China phone converted

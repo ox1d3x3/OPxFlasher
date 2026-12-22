@@ -23,7 +23,7 @@ def settle(app, cycles=200):
         app.processEvents()
 
 
-def until(app, true, seconds=20):
+def until(app, true, seconds=60):
     """Downloads run in their own thread, not in the pool `settle` waits for."""
     end = time.monotonic() + seconds
     while not true() and time.monotonic() < end:
@@ -55,6 +55,7 @@ def window(adb_env, monkeypatch):
     yield app, win
     # finish background jobs and free the window while Python is still running
     QThreadPool.globalInstance().waitForDone(10000)
+    win.downloads.shutdown()  # else a test that failed halfway leaves the "quit?" question open for ever
     win.close()
     win.deleteLater()
     settle(app, 5)
