@@ -248,9 +248,17 @@ class Pages(QTabWidget):
         super().setCurrentWidget(self._holder.get(page, page))
 
     def show_widget(self, page: QWidget, widget: QWidget) -> None:
-        """Scroll the page so that this part of it is in view (once it has its new size)."""
+        """Scroll the page so that this part of it is in view. A text that just changed gets its new height a moment
+        later, and the page with it: so again whenever the page's length changes in the next moments."""
         area = self._holder[page].findChild(QScrollArea)
-        QTimer.singleShot(0, lambda: area.ensureWidgetVisible(widget, 0, 12))
+        bar = area.verticalScrollBar()
+
+        def show(*_):
+            area.ensureWidgetVisible(widget, 0, 12)
+
+        bar.rangeChanged.connect(show)
+        QTimer.singleShot(0, self, show)  # `self`: not after the window is gone
+        QTimer.singleShot(250, self, lambda: (show(), bar.rangeChanged.disconnect(show)))
 
     def current_page(self) -> QWidget | None:
         return next((p for p, h in self._holder.items() if h is self.currentWidget()), None)
