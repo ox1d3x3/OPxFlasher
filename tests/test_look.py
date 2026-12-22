@@ -225,9 +225,9 @@ def test_the_result_of_a_check_scrolls_into_view(styled, tmp_path):
     settle(app, 3)
     t.image_edit.setText(str(tmp_path / "missing.img"))
     t.check_btn.click()
-    settle(app, 5)
     view = win.tabs.currentWidget().findChild(QScrollArea).viewport()
-    assert t.summary.text() and view.rect().contains(t.summary.mapTo(view, QPoint(2, t.summary.height() - 2)))
+    until(app, lambda: "not found" in t.summary.text() and view.rect().contains(
+        t.summary.mapTo(view, QPoint(2, t.summary.height() - 2))), 5)
 
 
 def test_the_terminals_size_and_choice_are_remembered(styled, monkeypatch):
