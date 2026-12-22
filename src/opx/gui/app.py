@@ -144,7 +144,8 @@ class MainWindow(QMainWindow):
         self.poll_timer = QTimer(self)
         self.poll_timer.setInterval(self.POLL_MS)
         self.poll_timer.timeout.connect(self.poll_devices)
-        self.writing = False  # a flash or restore runs: never quit now
+        # A flash or restore runs. Only its own end clears this: `busy` is also cleared by other jobs' ends
+        self.writing = False
         self.unfinished_rom: Path | None = None  # what a stopped flash still has to be resumed from
         self.notifier = Notifier(self)
         self.downloads = DownloadManager(self, say=self.say, whisper=feed().console.note,
@@ -855,8 +856,6 @@ class MainWindow(QMainWindow):
         self.busy = busy
         self.cancellable = busy and cancellable
         self._update_buttons()
-        if not busy:
-            self.writing = False
         if not busy and hasattr(self, "downloads"):
             self.downloads.go_on()  # a build may have waited for the phone
 
@@ -1757,10 +1756,9 @@ class MainWindow(QMainWindow):
         self.build_page.open(rom_path, hardware)
         self.tabs.setCurrentWidget(self.build_page)
 
-    def _files_in_use(self, folder: Path) -> bool:
-        """May a flash still need the files in this folder? One that's running, or one that stopped halfway."""
-        rom = self.unfinished_rom
-        return self.busy or (rom is not None and (folder == rom or folder in rom.parents))
+    def _files_in_use(self, build) -> bool:
+        """May a flash still need the files this build deletes? One that's running, or one that stopped halfway."""
+        return self.writing or self.busy or (self.unfinished_rom is not None and build.touches(self.unfinished_rom))
 
     def _being_replaced(self, path) -> bool:
         """Flash from `path`? Not while a build deletes and rewrites files there."""
@@ -2100,6 +2098,7 @@ class MainWindow(QMainWindow):
 
     def _recovery_install_done(self, outcome) -> None:
         label, bar, stop, what = self._active
+        self.writing = False
         self._set_busy(False)
         stop.setEnabled(False)
         label.setText(tr("Done: installed in the recovery"))
@@ -2255,6 +2254,7 @@ class MainWindow(QMainWindow):
     def _flash_done(self, plan) -> None:
         self._note_recovery(plan)
         label, _bar, stop, what = self._active
+        self.writing = False
         self.unfinished_rom = None
         self._set_busy(False)
         self.notifier.tell(f"{what}: " + tr("done"), tr("The phone is rebooting.") if plan.options.reboot_after else "")
@@ -2289,6 +2289,7 @@ class MainWindow(QMainWindow):
 
     def _flash_failed(self, exc: BaseException) -> None:
         label, _bar, stop, what = self._active
+        self.writing = False
         self.unfinished_rom = self._rom_of(getattr(self, "flash_journal", ""))
         self._set_busy(False)
         self.notifier.tell(f"{what}: " + tr("stopped"), str(exc), good=False)

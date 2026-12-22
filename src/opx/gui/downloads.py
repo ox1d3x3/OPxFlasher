@@ -151,7 +151,8 @@ class Build(Item):
     rom: object  # opx.rom.RomInfo
     folder: Path  # where it goes
     options: dict = field(default_factory=dict)  # for opx.convert
-    replaces: bool = False  # deletes what's there first: never while the phone is in use
+    replaces: tuple[Path, ...] = ()  # deleted first and written again: never while a flash may need them
+    fresh: bool = False  # made anew, whatever is there; else an earlier result is verified and used
     converted: dict[str, Path] = field(default_factory=dict)
 
     @property
@@ -162,6 +163,11 @@ class Build(Item):
     def headline(self) -> str:
         return tr("The full ROM is built")
 
+    def touches(self, path: Path) -> bool:
+        """Is `path` one of the files it deletes, or in there?"""
+        path = Path(path)
+        return any(t == path or t in path.parents for t in self.replaces)
+
     @property
     def result_path(self) -> Path | None:
         return self.converted.get("folder") or self.converted.get("zip")
@@ -170,8 +176,8 @@ class Build(Item):
         from opx import convert as cv
 
         with one_build(self.cancel, stage):
-            make = cv.convert if self.replaces else cv.convert_or_reuse
-            return make(self.rom, self.folder, **self.options, **({"replace": True} if self.replaces else {}),
+            make = cv.convert if self.fresh else cv.convert_or_reuse
+            return make(self.rom, self.folder, **self.options, **({"replace": True} if self.fresh else {}),
                         progress=lambda _what, n, t: progress(n, t), stage=stage, cancel=self.cancel.is_set)
 
 
@@ -256,14 +262,14 @@ class DownloadManager(QObject):
     _event = Signal(object, object)  # from the worker thread
 
     def __init__(self, parent=None, say=None, whisper=None, files_in_use=None):
-        """`say`: the app's log and terminal; `whisper`: the terminal only. `files_in_use(folder)`: while it's
-        true, no build starts that deletes an older one there (a flash may need it); call `go_on` when that changes."""
+        """`say`: the app's log and terminal; `whisper`: the terminal only. `files_in_use(build)`: while it's
+        true, a build that deletes an older one doesn't start (a flash may need it); call `go_on` when that changes."""
         super().__init__(parent)
         self.items: list[Item] = []
         self.lanes: dict[str, Item] = {}  # what runs in each
         self.say = say or (lambda text: None)
         self.whisper = whisper or (lambda text: None)
-        self.files_in_use = files_in_use or (lambda folder: False)
+        self.files_in_use = files_in_use or (lambda build: False)
         self._threads: dict[str, threading.Thread] = {}
         self._closing = False
         self._event.connect(self._on_event)
@@ -288,9 +294,7 @@ class DownloadManager(QObject):
 
     def replacing(self, path: Path) -> Build | None:
         """A build that deletes and rewrites files where `path` is: don't flash from there now."""
-        path = Path(path)
-        return next((b for b in self.running if isinstance(b, Build) and b.replaces
-                     and (b.folder == path or b.folder in path.parents)), None)
+        return next((b for b in self.running if isinstance(b, Build) and b.touches(path)), None)
 
     def find(self, release: catalog.Release, folder: Path | None = None) -> Download | None:
         return next((d for d in reversed(self.items) if isinstance(d, Download) and d.release.id == release.id
@@ -400,7 +404,7 @@ class DownloadManager(QObject):
     # --- the work ----------------------------------------------------------------
 
     def held(self, d: Item) -> bool:
-        return isinstance(d, Build) and d.replaces and self.files_in_use(d.folder)
+        return isinstance(d, Build) and bool(d.replaces) and self.files_in_use(d)
 
     def go_on(self) -> None:
         """Start what can start."""

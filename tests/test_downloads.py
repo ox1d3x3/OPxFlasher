@@ -509,8 +509,10 @@ def test_a_build_never_replaces_files_a_flash_may_need(page, monkeypatch, tmp_pa
 
     app, win, p = page
     disk = Disk(monkeypatch)
-    win._set_busy(True)  # a flash
-    build = win.downloads.start(a_build(tmp_path, replaces=True))
+    old = tmp_path / "rom-fullrom-CN"
+    win.writing = True  # a flash
+    win._set_busy(True)
+    build = win.downloads.start(a_build(tmp_path, replaces=(old,), fresh=True))
     settle(app, 5)
     assert build.state == "waiting" and "a flash may still need" in win.downloads_panel.cards[build].line.text()
     other = win.downloads.start(a_build(tmp_path))  # deletes nothing: goes on
@@ -518,7 +520,12 @@ def test_a_build_never_replaces_files_a_flash_may_need(page, monkeypatch, tmp_pa
     until(app, lambda: other.state == "done")
     assert build.state == "waiting" and disk.order == ["build"]
 
-    win.unfinished_rom = tmp_path / "rom-fullrom-CN"  # the flash stopped halfway: Resume needs these files
+    win._set_busy(False)  # another job ended (verifying a backup, say): the flash still runs
+    settle(app, 5)
+    assert build.state == "waiting"
+
+    win.writing = False
+    win.unfinished_rom = old / "images"  # the flash stopped halfway: Resume needs these files
     win._set_busy(False)
     settle(app, 5)
     assert build.state == "waiting"
@@ -530,11 +537,75 @@ def test_a_build_never_replaces_files_a_flash_may_need(page, monkeypatch, tmp_pa
 
     said = []  # and the other way round: no flash from a folder that's being rewritten
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: said.append(a[2]))
-    assert win._being_replaced(tmp_path / "rom-fullrom-CN") and "built again" in said[0]
-    assert not win._being_replaced(tmp_path.parent / "elsewhere")
+    assert win._being_replaced(old) and win._being_replaced(old / "boot.img") and "built again" in said[0]
+    assert not win._being_replaced(tmp_path / "another-rom.zip")
     disk.go.set()
     until(app, lambda: build.state == "done")
-    assert not win._being_replaced(tmp_path / "rom-fullrom-CN")
+    assert not win._being_replaced(old)
+
+
+def test_replacing_what_a_stopped_flash_needs_asks_first(page, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QMessageBox
+    from test_convert import make_ota
+    from test_gui import build_page
+
+    app, win, p = page
+    ota, _ = make_ota(tmp_path)
+    b = build_page(app, win, ota)
+    b.start()
+    until(app, lambda: bool(b.made))
+    made, first = b.made["folder"], b.job
+    win.unfinished_rom = made
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(QMessageBox, "clickedButton",
+                        lambda self: next(x for x in self.buttons() if x.text() == "Replace"))
+    answers = [QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Yes]
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: answers.pop(0))
+    b.start()
+    assert b.job is first and first in win.downloads.items and win.unfinished_rom == made and made.is_dir()
+    b.start()
+    assert win.unfinished_rom is None and b.job is not first and b.job.touches(made / "boot.img")
+    until(app, lambda: bool(b.made))
+    assert made.is_dir() and win.downloads.items == [b.job]
+
+
+@pytest.mark.parametrize("points", [10, 14])
+def test_the_verify_and_build_pages_fit_with_results_in_them(page, monkeypatch, tmp_path, points):
+    from test_convert import make_ota
+    from test_look import bigger, cut_off
+
+    from opx.gui import theme
+
+    app, win, p = page
+    ota, _ = make_ota(tmp_path)
+    ota = ota.rename(tmp_path / ("PJZ110_11.F.07_2070_202610080010-17-0-1-202" + "_a_very_long_name" * 6 + ".zip"))
+    before = app.styleSheet()
+    theme.apply(app, "dark")
+    bigger(app, points)
+    try:
+        win.resize(900, 620)
+        win.show()
+        win.rom_edit.setText(str(ota))
+        win.open_verify()
+        until(app, lambda: win.verify_page.report is not None)
+        settle(app, 3)
+        assert not cut_off(win), cut_off(win)
+        win.open_convert()
+        until(app, lambda: win.build_page.detection is not None)
+        win.build_page.want_zip.setChecked(True)
+        win.build_page.start()
+        until(app, lambda: bool(win.build_page.made))
+        settle(app, 3)
+        assert not cut_off(win), cut_off(win)
+        for page_, job in ((win.verify_page, win.verify_page.job), (win.build_page, win.build_page.job)):
+            job.state = dl.FAILED
+            job.note = r"No space left: C:\Users\somebody\AppData\Local\Temp\folders\in\folders\in\folders\Downloads\rom.part"
+            win.downloads.changed.emit(job)
+            win.tabs.setCurrentWidget(page_)
+            settle(app, 3)
+            assert not cut_off(win), cut_off(win)
+    finally:
+        app.setStyleSheet(before)
 
 
 def test_a_failed_build_can_be_started_again_and_isnt_remembered(page, monkeypatch, tmp_path):
@@ -559,8 +630,10 @@ def test_never_quit_while_the_phone_is_written(page, monkeypatch):
     win.show()
     win.writing = True
     assert not win.close() and "being written" in said[0]
-    win._set_busy(False)
-    assert not win.writing and win.close()
+    win._set_busy(False)  # some other job's end
+    assert not win.close()
+    win.writing = False
+    assert win.close()
 
 
 # --- notifications ---------------------------------------------------------------------------------
@@ -578,8 +651,11 @@ def test_notifications_come_only_when_the_window_isnt_in_use(page, monkeypatch, 
 
     monkeypatch.setattr(Tray, "isSystemTrayAvailable", staticmethod(lambda: True))
     monkeypatch.setattr(notify, "QSystemTrayIcon", Tray)
+    from PySide6.QtCore import Qt
+
     active = [True]
-    monkeypatch.setattr(win, "isActiveWindow", lambda: active[0])
+    monkeypatch.setattr(notify.QApplication, "applicationState", staticmethod(
+        lambda: Qt.ApplicationState.ApplicationActive if active[0] else Qt.ApplicationState.ApplicationInactive))
     Server(monkeypatch).go.set()
     p.download()
     until(app, lambda: win.downloads.items[-1].state == "done")

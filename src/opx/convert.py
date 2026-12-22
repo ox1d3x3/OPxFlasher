@@ -533,6 +533,7 @@ def convert(rom: RomInfo, out_dir: Path, make_zip: bool = True, make_folder: boo
         building_folder = out_dir / f".{folder_out.name}.part"
         building_zip = zip_out.with_name(zip_out.name + ".part")
         try:
+            shutil.rmtree(building_folder, ignore_errors=True)  # left by a build that was killed
             src_dir = building_folder if make_folder else work
             src_dir.mkdir(exist_ok=True)
             records = []

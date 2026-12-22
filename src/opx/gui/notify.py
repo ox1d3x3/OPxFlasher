@@ -4,7 +4,7 @@ The icon next to the clock is there only as long as the notification: OPxFlasher
 
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from opx import settings
@@ -26,9 +26,9 @@ class Notifier(QObject):
         return settings.get("notify", True) is not False
 
     def tell(self, title: str, text: str = "", good: bool = True, then=None) -> bool:
-        """Only when the window isn't the one in use: there you see it anyway. A click on it brings the window to
+        """Only when OPxFlasher isn't the app in use: there you see it anyway. A click on it brings the window to
         the front and calls `then`. True if a notification was shown."""
-        if self.window.isActiveWindow() and not self.window.isMinimized():
+        if QApplication.applicationState() == Qt.ApplicationState.ApplicationActive and not self.window.isMinimized():
             return False
         QApplication.alert(self.window)
         if not self.enabled or not QSystemTrayIcon.isSystemTrayAvailable():

@@ -254,6 +254,7 @@ class BuildPage(QWidget):
             self.status.setText(tr("Choose China or Global hardware for the recovery zip."))
             return
         replace = ready is not None  # a convert ready zip carries backup files: always made fresh
+        old = tuple(out.glob("*-ready-*.zip")) if replace else ()
         have = {} if replace else cv.existing_outputs(d.rom, out, make_zip, make_folder, keep_rec, hardware, keep_logo)
         if have:
             box = QMessageBox(self)
@@ -267,17 +268,29 @@ class BuildPage(QWidget):
             box.setDefaultButton(use)
             box.exec()
             if box.clickedButton() is again:
-                replace = True
+                replace, old = True, tuple(have.values())
             elif box.clickedButton() is not use:
                 return
-        if self.job in self.manager.items:
-            self.manager.remove(self.job)  # an earlier build of this ROM: off the list, its files stay
+        self.job, before = Build(d.rom, out, {}, replaces=old, fresh=replace), self.job
+        rom = self.win.unfinished_rom
+        if rom is not None and self.job.touches(rom):
+            if QMessageBox.question(
+                    self, tr("A stopped flash needs these files"),
+                    tr("A flash from this ROM stopped before it was finished, and resuming it needs these files. "
+                       "If you replace them now, you can't resume it until they're built again. Replace them?"),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
+                self.job = before
+                return
+            self.win.unfinished_rom = None
+        if before in self.manager.items:
+            self.manager.remove(before)  # an earlier build of this ROM: off the list, its files stay
         options = {"make_zip": make_zip, "make_folder": make_folder, "keep_recovery_zip": keep_rec,
                    "keep_splash": keep_logo, "hardware": hardware}
         if ready is not None:
             options["ready_backup"] = ready
         self.status.setText("")
-        self.job = Build(d.rom, out, options, replaces=replace)
+        self.job.options = options
         self.manager.start(self.job)
         self._update_buttons()
 

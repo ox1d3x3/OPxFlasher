@@ -177,9 +177,9 @@ class VerifyPage(QWidget):
         else:
             text = job.note or tr("Stopped.")
             fill = "bad" if job.state == FAILED else ""
-        self.verdict.setText(text)
+        self.verdict.setText(breakable(text))
         theme.fill(self.verdict, fill)
-        self.status.setText(status)
+        self.status.setText(breakable(status))
         self.status.setVisible(bool(status))
         self._show_report(rep)
         self.verify_btn.setVisible(not self.busy)
