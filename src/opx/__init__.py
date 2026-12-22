@@ -1,6 +1,6 @@
 """OPxFlasher: AIO tool for OnePlus / OPPO devices."""
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 # Portable builds write opx/_build.py with the exact release label (for example
 # "0.7.0-rc.3") so the app shows which build it is. Not in git.

@@ -70,7 +70,7 @@ firmware fits **your** phone, and it recommends a verified backup to return to.
 | **Root assistant** | Magisk, KernelSU or APatch: matching stock image, patch on the phone, checked flash, unroot. |
 | **Debloat, with AI if you like** | Remove apps for your user (reversible, no root). Export the phone's apps for any AI, import its recommendations (safe / recommended / aggressive) and apply them in one run, or let **Claude Desktop** do it through OPxFlasher's MCP server. Protected apps are never removed. |
 | **One-click presets** | Flashing a ROM: *Update*, *Update, keep my recovery*, *Clean install*, *Full stock* or *Convert, keep my signal* set the options for you. Flash image: patched init_boot, custom kernel, recovery, vbmeta with checks off, vendor_boot, dtbo, boot logo and more fill in the partition and slot. Every check still runs. |
-| **Live terminal** | Every adb and fastboot command and its output as it happens, in the main window and in the windows that verify or build a ROM. It goes into the exported log too (serials hidden). |
+| **Live terminal** | Every adb and fastboot command and its output as it happens, in the main window, also for the ROM jobs that run in the background. It goes into the exported log too (serials hidden). |
 | **Keep what's yours** | Your custom recovery and your own boot logo (`splash`) can stay when you flash or build a ROM. |
 | **Everyday tools** | Reboot buttons, single-image flashing, official ROM downloads in the background (download only, or download and build the full ROM; pause, resume and queue), logs with problem hints, partition explorer. |
 | **Rescue** | *Phone won't start?* works out the phone's state (fastboot, recovery, boot loop, 9008 ...) and walks you through what to try. |
@@ -183,13 +183,13 @@ small JSON profiles; to add yours, see **[Adding a device](docs/ADDING_A_DEVICE.
 
 ## Project status
 
-OPxFlasher is in the **0.7.0 release-candidate** phase: every update is published as a
-pre-release (`v0.7.0-rc.N`) with signed builds, and the app's title shows the exact build.
-All features are covered by an automated test suite of about 590 tests, run on Windows,
+OPxFlasher is in the **0.8.0 release-candidate** phase: every update is published as a
+pre-release (`v0.8.0-rc.N`) with signed builds, and the app's title shows the exact build.
+All features are covered by an automated test suite of about 780 tests, run on Windows,
 Linux and macOS against a simulated phone and synthetic firmware that reproduces the real
 OnePlus 13's quirks. On a real OnePlus 13 (Nov 2026): region conversion, full PC flashes
 (Android 16, and Global 17 on China hardware) and recovery-zip installs in AERA are done;
-backup, root, signal restore and debloat on 17 come before the final 0.7.0.
+backup, root, signal restore and debloat on 17 come before the final 0.8.0.
 
 ## Documentation
 

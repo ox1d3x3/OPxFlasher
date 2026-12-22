@@ -293,6 +293,14 @@ def table(widget) -> None:
     widget.horizontalHeader().setHighlightSections(False)
 
 
+def role(button, name: str = "") -> None:
+    """Make a button the main one ("primary") or an ordinary one ("")."""
+    if button.objectName() != name:
+        button.setObjectName(name)
+        button.style().unpolish(button)
+        button.style().polish(button)
+
+
 def tone(widget, name: str = "") -> None:
     """What a text means: "", muted, soft, good, warn, bad, info."""
     _set(widget, "tone", name)

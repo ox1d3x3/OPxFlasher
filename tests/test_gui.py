@@ -33,6 +33,13 @@ def until(app, true, seconds=60):
     assert true()
 
 
+def build_page(app, win, rom):
+    win.open_convert(str(rom))
+    until(app, lambda: win.build_page.detection is not None)
+    assert win.tabs.current_page() is win.build_page
+    return win.build_page
+
+
 def rom_page(app, win, folder, model="PJZ110", android="", build="", **more):
     page = win.catalog_page
     page.folder_edit.setText(str(folder))
@@ -1210,29 +1217,23 @@ def test_gui_official_roms_pause_and_resume(window, monkeypatch, tmp_path):
 def test_gui_convert_to_full_rom(window, tmp_path, monkeypatch):
     from test_convert import make_ota
 
-    from opx.gui import convert_dialog as cdlg
-
     app, win = window
     ota, _ = make_ota(tmp_path)
     win.rom_edit.setText(str(ota))
     out = tmp_path / "converted"
     out.mkdir()
-    dlg = cdlg.ConvertDialog(win, win._dialog_job, str(ota))
-    settle(app)
+    dlg = build_page(app, win, ota)
     text = dlg.report.toPlainText()
     assert "Full OTA zip" in text and "PJZ110" in text and dlg.convert_btn.isEnabled()
     dlg.out_edit.setText(str(out))
     assert dlg.want_folder.isChecked() and not dlg.want_zip.isChecked()  # OPxFlasher first; recovery zip opt-in
     dlg.want_zip.setChecked(True)
     dlg.start()
-    for _ in range(200):
-        settle(app, 5)
-        if dlg.made:
-            break
+    assert not win.busy  # in the background
+    until(app, lambda: bool(dlg.made))
     assert set(dlg.made) == {"zip", "folder"} and dlg.made["zip"].exists()
     assert "Recovery zip:" in dlg.status.text() and dlg.use_btn.isVisibleTo(dlg)
-    assert not dlg.convert_btn.isEnabled()  # done; no second run into the same names
-    assert dlg.result_path == dlg.made["folder"]
+    assert dlg.job.result_path == dlg.made["folder"]
     log = win.log.toPlainText()
     assert "Convert: Full OTA zip" in log and "Recovery zip:" in log
 
@@ -1251,12 +1252,9 @@ def test_gui_convert_to_full_rom(window, tmp_path, monkeypatch):
 def test_gui_convert_android_17_zip_asks_the_hardware(window, tmp_path):
     from test_rom_install import _ota17
 
-    from opx.gui import convert_dialog as cdlg
-
     app, win = window
     ota, _ = _ota17(tmp_path)
-    dlg = cdlg.ConvertDialog(win, win._dialog_job, str(ota))
-    settle(app)
+    dlg = build_page(app, win, ota)
     dlg.out_edit.setText(str(tmp_path / "o"))
     assert not dlg.hw_cn.isVisibleTo(dlg)  # image folder only: asked when flashing
     dlg.want_zip.setChecked(True)
@@ -1266,22 +1264,17 @@ def test_gui_convert_android_17_zip_asks_the_hardware(window, tmp_path):
     dlg.want_folder.setChecked(False)
     dlg.hw_cn.setChecked(True)
     dlg.start()
-    for _ in range(200):
-        settle(app, 5)
-        if dlg.made:
-            break
+    assert not win.busy  # in the background
+    until(app, lambda: bool(dlg.made))
     assert dlg.made["zip"].name.endswith("-cnhw.zip")
 
 
 def test_gui_convert_refuses_incremental(window, tmp_path):
     from test_convert import make_ota
 
-    from opx.gui import convert_dialog as cdlg
-
     app, win = window
     ota, _ = make_ota(tmp_path, incremental=True)
-    dlg = cdlg.ConvertDialog(win, win._dialog_job, str(ota))
-    settle(app)
+    dlg = build_page(app, win, ota)
     assert not dlg.convert_btn.isEnabled() and "incremental" in dlg.status.text()
 
 
@@ -1338,23 +1331,22 @@ def test_gui_verify_rom_then_offer_conversion(window, tmp_path, monkeypatch):
     from test_convert import LOGICAL, make_ota
     from test_verify import boot_set
 
-    from opx.gui import verify_dialog as vd
-
     app, win = window
     ota, _ = make_ota(tmp_path, parts={**boot_set(), **{n: os.urandom(8192) for n in LOGICAL}})
-    asked = []
-    monkeypatch.setattr(vd.QMessageBox, "question",
-                        lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No)
-    dlg = vd.VerifyDialog(win, win._dialog_job, str(ota))
-    dlg.start()
-    for _ in range(200):
-        settle(app, 5)
-        if dlg.report is not None:
-            break
+    win.rom_edit.setText(str(ota))
+    win.open_verify()  # starts right away
+    dlg = win.verify_page
+    assert win.tabs.current_page() is dlg and not win.busy
+    until(app, lambda: dlg.report is not None)
     assert dlg.report.verdict.startswith("VERIFIED") and dlg.verdict.text().startswith("VERIFIED")
     assert dlg.table.rowCount() > 3 and "OrangeFox / AERA: After converting" in dlg.targets.text()
-    assert asked and "Convert now?" in asked[0] and "boot" in asked[0]  # found files listed
-    assert dlg.convert_btn.isEnabled() and not dlg.convert_requested
+    assert "Build a full ROM from it" in dlg.status.text() and dlg.build_btn.isVisibleTo(dlg)
+    first = dlg.job
+    win.open_verify()  # the result is still there: not checked again unless you ask
+    assert dlg.job is first
+    dlg.build_btn.click()
+    assert win.tabs.current_page() is win.build_page and win.build_page.rom_path == ota
+    settle(app)
     assert "Verify: VERIFIED" in win.log.toPlainText()
 
 
@@ -1418,23 +1410,6 @@ def test_gui_download_and_convert(window, monkeypatch, tmp_path):
     assert set(d.converted) == {"folder"} and d.converted["folder"].is_dir()
     assert d.result_path == d.converted["folder"] and d.downloaded.exists()
     assert "Convert: Image folder:" in win.log.toPlainText()
-
-
-def test_gui_closing_a_busy_dialog_stops_the_job_instead(window, tmp_path):
-    from opx.gui import verify_dialog as vd
-
-    app, win = window
-    f = tmp_path / "x.zip"
-    f.write_bytes(b"not a rom")
-    dlg = vd.VerifyDialog(win, lambda *a, **k: None, str(f))  # a job that never finishes
-    dlg.show()
-    dlg.start()
-    assert dlg.busy
-    dlg.reject()  # Esc / window X
-    assert dlg.isVisible() and dlg.cancel.is_set() and "Stopping" in dlg.status.text()
-    dlg._failed(vd.vf.VerifyCancelled())
-    dlg.reject()
-    assert not dlg.isVisible()
 
 
 def test_gui_rom_box_shows_what_the_rom_is_as_soon_as_it_is_chosen(window, tmp_path):
@@ -1534,10 +1509,10 @@ def test_gui_is_organised_by_task(window):
     app, win = window
     names = [win.tabs.tabText(i) for i in range(win.tabs.count())]
     assert names == ["Phone", "Backup", "ROMs", "Flash ROM", "Root", "Flash image", "Signal / region", "Apps", "Diagnostics",
-                     "Official ROMs"]
+                     "Official ROMs", "Verify ROM", "Build a full ROM"]
     assert all(win.tabs.tabToolTip(i) for i in range(win.tabs.count()))
     nav = [win.sidebar.nav.item(i).text() for i in range(win.sidebar.nav.count())]
-    assert nav == names[1:-1]  # the phone's own page opens from its card, Official ROMs from the ROMs page
+    assert nav == names[1:-3]  # the phone's own page opens from its card, the last ones from the ROMs page
     win.tabs.setCurrentWidget(win.catalog_page)
     assert win.sidebar.nav.currentItem().text() == "ROMs"  # it belongs there
     win.sidebar.nav.itemClicked.emit(win.sidebar.nav.currentItem())

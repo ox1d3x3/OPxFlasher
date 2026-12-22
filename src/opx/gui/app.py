@@ -48,17 +48,20 @@ from opx import root as rootmod
 from opx.gui import theme
 from opx.gui.apps_tab import AppsTab
 from opx.gui.boxes import QCheckBox, QRadioButton
+from opx.gui.build_page import BuildPage
 from opx.gui.catalog_page import CatalogPage
 from opx.gui.diag_tab import DiagTab
-from opx.gui.downloads import BUILDING, DownloadManager
+from opx.gui.downloads import BUILDING, Download, DownloadManager, Verify
 from opx.gui.downloads_panel import DownloadsButton, DownloadsPanel
 from opx.gui.flash_dialog import FlashDialog
 from opx.gui.icon import app_icon, set_windows_app_id
 from opx.gui.image_tab import ImageTab
+from opx.gui.notify import Notifier
 from opx.gui.phone_view import PhoneView, state_for
 from opx.gui.root_tab import RootTab
 from opx.gui.shell import FlowLayout, LogDrawer, Pages, Sidebar, Tile, button_row
 from opx.gui.terminal import feed
+from opx.gui.verify_page import VerifyPage
 from opx.i18n import tr
 from opx.profile import MODE_TEXT, MODES
 from opx.rom.ota import open_rom
@@ -141,7 +144,12 @@ class MainWindow(QMainWindow):
         self.poll_timer = QTimer(self)
         self.poll_timer.setInterval(self.POLL_MS)
         self.poll_timer.timeout.connect(self.poll_devices)
-        self.downloads = DownloadManager(self, say=self.say)
+        # A flash or restore runs. Only its own end clears this: `busy` is also cleared by other jobs' ends
+        self.writing = False
+        self.unfinished_rom: Path | None = None  # what a stopped flash still has to be resumed from
+        self.notifier = Notifier(self)
+        self.downloads = DownloadManager(self, say=self.say, whisper=feed().console.note,
+                                         files_in_use=self._files_in_use)
         self.downloads.finished.connect(self._download_finished)
         self._build_ui()
         self._update_buttons()
@@ -362,13 +370,13 @@ class MainWindow(QMainWindow):
                                checkable=False)
         self.verify_btn.setToolTip(tr("Is this ROM complete and undamaged, and can OPxFlasher / OrangeFox / AERA "
                                       "install it? No phone needed."))
-        self.verify_btn.clicked.connect(self.open_verify)
+        self.verify_btn.clicked.connect(lambda: self.open_verify())
         self.convert_btn = Tile("layers", tr("Build a full ROM..."),
                                 tr("An image folder to flash from here, or a recovery zip that keeps what's yours"),
                                 checkable=False)
         self.convert_btn.setToolTip(tr("Make a recovery zip (OrangeFox / TWRP / AERA) or an image folder "
                                        "from this ROM"))
-        self.convert_btn.clicked.connect(self.open_convert)
+        self.convert_btn.clicked.connect(lambda: self.open_convert())
         self.build_rom_info = QLabel("")
         self.build_rom_info.setObjectName("romInfo")
         self.build_rom_info.setWordWrap(True)
@@ -540,7 +548,16 @@ class MainWindow(QMainWindow):
         self.catalog_page.back_btn.clicked.connect(lambda: self.tabs.setCurrentWidget(self.build_tab))
         self.tabs.add_page(self.catalog_page, tr("Official ROMs"),
                            tr("Downloads run in the background: go on using OPxFlasher meanwhile"))
-        under = {self.tabs.count() - 1: 2}
+        self.verify_page = VerifyPage(self)
+        self.verify_page.build.connect(self.open_convert)
+        self.tabs.add_page(self.verify_page, tr("Verify ROM"), tr("Is it complete and undamaged, and what can install it?"))
+        self.build_page = BuildPage(self)
+        self.build_page.use.connect(self.use_download)
+        self.tabs.add_page(self.build_page, tr("Build a full ROM"),
+                           tr("An image folder to flash from here, or a recovery zip that keeps what's yours"))
+        for page in (self.verify_page, self.build_page):
+            page.back_btn.clicked.connect(lambda: self.tabs.setCurrentWidget(self.build_tab))
+        under = dict.fromkeys(range(self.tabs.count() - 3, self.tabs.count()), 2)
 
         self.version_label = QLabel()
         self.version_label.setObjectName("fine")
@@ -646,8 +663,9 @@ class MainWindow(QMainWindow):
 
         roms = bar.addMenu(tr("&ROMs"))
         act(roms, tr("Official ROMs..."), self.open_catalog)
-        act(roms, tr("Downloads"), self.downloads_panel.open, "Ctrl+J")
         act(roms, tr("Verify ROM..."), self.open_verify)
+        act(roms, tr("Build a full ROM..."), self.open_convert)
+        act(roms, tr("Activity"), self.downloads_panel.open, "Ctrl+J")
         roms.addSeparator()
         catalog = self.catalog_menu = roms.addMenu(tr("ROM catalog"))
         act(catalog, tr("Save ROM catalog snapshot..."), self.save_catalog_snapshot,
@@ -671,6 +689,10 @@ class MainWindow(QMainWindow):
             self.look_group.addAction(a)
             look.addAction(a)
             self.look_acts[code] = a
+        self.notify_act = QAction(tr("Notify me when a job is done"), self, checkable=True)
+        self.notify_act.setChecked(self.notifier.enabled)
+        self.notify_act.toggled.connect(lambda on: settings.put("notify", on))
+        tools.addAction(self.notify_act)
         lang = tools.addMenu(tr("Language"))
         self.lang_group = QActionGroup(self)
         self.lang_actions: dict[str, QAction] = {}
@@ -834,6 +856,8 @@ class MainWindow(QMainWindow):
         self.busy = busy
         self.cancellable = busy and cancellable
         self._update_buttons()
+        if not busy and hasattr(self, "downloads"):
+            self.downloads.go_on()  # a build may have waited for the phone
 
     def _update_buttons(self) -> None:
         if hasattr(self, "hw_combo"):
@@ -853,8 +877,6 @@ class MainWindow(QMainWindow):
         self.cancel_btn.setEnabled(self.cancellable)
         self.open_btn.setEnabled(self.last_folder is not None)
         self.check_btn.setEnabled(not self.busy)
-        self.convert_btn.setEnabled(not self.busy)
-        self.verify_btn.setEnabled(not self.busy)
         self.use_backup_btn.setEnabled(not self.busy)
         if hasattr(self, "flash_btn"):
             self.flash_btn.setEnabled(not self.busy and self._can_offer_flash())
@@ -1435,6 +1457,7 @@ class MainWindow(QMainWindow):
         self.finish_bar(self.item_bar)
         self.finish_bar(self.overall_bar, "Done")
         self.say(f"Done: backup saved to {folder}")
+        self.notifier.tell(tr("The backup is done"), Path(folder).name)
         self._update_buttons()
 
     def _backup_failed(self, exc: BaseException) -> None:
@@ -1443,6 +1466,7 @@ class MainWindow(QMainWindow):
             self.item_label.setText("Cancelled")
             self.say("Backup cancelled. Finished images and the manifest were kept.")
             return
+        self.notifier.tell(tr("The backup stopped"), str(exc), good=False)
         self._job_failed(exc)
 
     def _browse(self) -> None:
@@ -1616,35 +1640,52 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentWidget(self.catalog_page)
 
     def _download_finished(self, d) -> None:
-        """In the background, whatever the user is doing: only the button changes and the taskbar tells it."""
-        QApplication.alert(self)
+        """In the background, whatever the user is doing: only the button changes, and a notification says it."""
+        good = d.state == "done" and d.outcome[1] != "bad"
+        title = d.headline if d.state == "done" else {
+            True: tr("The download stopped"), False: tr("The job stopped")}[isinstance(d, Download)]
+        self.notifier.tell(title, d.title if d.state == "done" else f"{d.title}\n{d.note}", good,
+                           self.downloads_panel.open)
 
     def use_download(self, d) -> None:
-        """Downloads > Use this ROM: choose it and check it against the phone."""
+        """Activity > Use this ROM: choose it and check it against the phone. Show result: the check's page."""
+        if isinstance(d, Verify):
+            self.downloads_panel.close_panel()
+            self.verify_page.show_job(d)
+            self.tabs.setCurrentWidget(self.verify_page)
+            return
         if self.busy:
-            QMessageBox.information(self, tr("Downloads"), tr("The phone is in use. Try again when that's finished."))
+            QMessageBox.information(self, tr("Activity"), tr("The phone is in use. Try again when that's finished."))
             return
         path = d.result_path
         if path is None or not path.exists():
-            QMessageBox.warning(self, tr("Downloads"), tr("It isn't there any more:") + f" {path}")
+            QMessageBox.warning(self, tr("Activity"), tr("It isn't there any more:") + f" {path}")
             return
         self.downloads_panel.close_panel()
         self.tabs.setCurrentWidget(self.rom_tab)
         self.rom_edit.setText(str(path))
-        self._flash_after_check = d.is_update
+        self._flash_after_check = getattr(d, "is_update", False)
         self.check_rom()
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt)
-        d = self.downloads.active
-        if d is not None and not d.cancel.is_set():  # not one that's stopping already
-            text = (tr("A full ROM is being built. If you quit, the download is kept and building starts again next time.")
-                    if d.state == BUILDING else
+        if self.writing:
+            QMessageBox.warning(self, tr("Not now"), tr(
+                "The phone is being written. Closing OPxFlasher now could leave it unable to start.\n\n"
+                "Wait until it's finished, or press Stop after this step."))
+            event.ignore()
+            return
+        running = [d for d in self.downloads.running if not d.cancel.is_set()]  # not one that's stopping already
+        if running:
+            d = running[0]
+            text = (tr("A ROM is being verified. If you quit, the check stops.") if isinstance(d, Verify) else
+                    tr("A full ROM is being built. If you quit, it stops; a download is kept.") if d.state == BUILDING else
                     tr("A ROM is downloading. If you quit, it pauses, and you can resume it next time."))
-            if QMessageBox.question(self, tr("Quit OPxFlasher?"), text + f"\n\n{d.title}",
+            if QMessageBox.question(self, tr("Quit OPxFlasher?"), text + "\n\n" + "\n".join(d.title for d in running),
                                     QMessageBox.StandardButton.Close | QMessageBox.StandardButton.Cancel,
                                     QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Close:
                 event.ignore()
                 return
+        self.notifier.close()
         self.downloads.shutdown()
         super().closeEvent(event)
 
@@ -1694,30 +1735,39 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(3000, self.refresh_devices)
 
     def open_verify(self) -> None:
-        from opx.gui.verify_dialog import VerifyDialog
-
         rom_path = self.rom_edit.text().strip()
         if not rom_path:
             QMessageBox.information(self, tr("Verify ROM"), tr("Choose a ROM file or folder first."))
             return
-        dlg = VerifyDialog(self, self._dialog_job, rom_path)
-        self.verify_dialog = dlg
-        dlg.start()
-        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.convert_requested:
-            self.open_convert()
+        self.verify_page.open(rom_path)
+        self.tabs.setCurrentWidget(self.verify_page)
+        if self.verify_page.report is None:
+            self.verify_page.start()
 
-    def open_convert(self) -> None:
-        from opx.gui.convert_dialog import ConvertDialog
-
-        rom_path = self.rom_edit.text().strip()
+    def open_convert(self, rom_path: str = "") -> None:
+        rom_path = rom_path or self.rom_edit.text().strip()
         if not rom_path:
             QMessageBox.information(self, tr("Build a full ROM"), tr("Choose a ROM file or folder first."))
             return
-        dlg = ConvertDialog(self, self._dialog_job, rom_path)
-        self.convert_dialog = dlg
-        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.result_path:
-            self.rom_edit.setText(str(dlg.result_path))
-            self.check_rom()
+        try:
+            hardware = hwm.flash_mode(self.current_hardware())
+        except Exception:  # noqa: BLE001 - a guess only; the owner can still choose
+            hardware = ""
+        self.build_page.open(rom_path, hardware)
+        self.tabs.setCurrentWidget(self.build_page)
+
+    def _files_in_use(self, build) -> bool:
+        """May a flash still need the files this build deletes? One that's running, or one that stopped halfway."""
+        return self.writing or self.busy or (self.unfinished_rom is not None and build.touches(self.unfinished_rom))
+
+    def _being_replaced(self, path) -> bool:
+        """Flash from `path`? Not while a build deletes and rewrites files there."""
+        b = self.downloads.replacing(Path(path))
+        if b is not None:
+            QMessageBox.information(self, tr("Not now"), tr(
+                "A full ROM is being built again in that folder, so its files change right now. Flash when it's done.")
+                + f"\n\n{b.title}")
+        return b is not None
 
     def _show_rom_info(self, html: str | None) -> None:
         """What the chosen ROM is, on both the ROMs and the Flash ROM page (None hides it)."""
@@ -1888,7 +1938,7 @@ class MainWindow(QMainWindow):
         return not fl.hard_blocks(self.report, list(fl.CONFIRMABLE))
 
     def start_flash(self, prefer_recovery: bool = False) -> None:
-        if not self._can_offer_flash():
+        if not self._can_offer_flash() or self._being_replaced(self.check_rom_obj.path):
             return
         hint = str(self.last_folder) if self.last_folder else self.cmp_backup_edit.text().strip()
         from opx.gui import flash_dialog as fdm
@@ -1904,6 +1954,8 @@ class MainWindow(QMainWindow):
             return
         if answer != QDialog.DialogCode.Accepted or not dialog.plan or not dialog.plan.ok:
             self.say("Flash cancelled. Nothing was written.")
+            return
+        if self._being_replaced(self.check_rom_obj.path):  # one that had to wait may have started meanwhile
             return
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         work = Path(self.out_edit.text()).expanduser() / f"flash-{stamp}"
@@ -2046,6 +2098,7 @@ class MainWindow(QMainWindow):
 
     def _recovery_install_done(self, outcome) -> None:
         label, bar, stop, what = self._active
+        self.writing = False
         self._set_busy(False)
         stop.setEnabled(False)
         label.setText(tr("Done: installed in the recovery"))
@@ -2055,12 +2108,14 @@ class MainWindow(QMainWindow):
         if outcome.log:
             text += "\n\n" + tr("Install log:") + f" {outcome.log}"
         self.say(text)
+        self.notifier.tell(tr("The ROM is installed."), good=True)
         QMessageBox.information(self, what, text)
 
     def _launch(self, runner, journal, label, bar, stop_btn, what: str, done=None) -> None:
         """Run a flash/restore Runner off the UI thread, showing progress in the given widgets."""
         self.flash_journal = journal or ""
         self._active = (label, bar, stop_btn, what)
+        self.writing = True
         self._set_busy(True)
         stop_btn.setEnabled(True)
         bar.setValue(0)
@@ -2108,6 +2163,8 @@ class MainWindow(QMainWindow):
         if not rest:
             QMessageBox.information(self, tr("Resume a stopped flash"), tr("Every step of that flash is done."))
             return
+        if self._being_replaced(plan.rom_path):
+            return
         answer = QMessageBox.question(
             self, tr("Resume a stopped flash"),
             f"{Path(plan.rom_path).name}\n" + tr("Done:") + f" {done} " + tr("steps. Next:") + f" {rest[0].label}\n\n"
@@ -2153,7 +2210,7 @@ class MainWindow(QMainWindow):
         elif t == "replug":
             # Windows misses the switch to fastbootd (or loses it): the one thing the user has to do
             self._show_banner(tr("Unplug the USB cable and plug it back in.") + " " + e["message"], "warning")
-            QApplication.alert(self)
+            self.notifier.tell(tr("Unplug the USB cable and plug it back in."), e["message"], good=False)
         elif t == "replug_done":
             self._show_banner("", "info")
         elif t == "transfer":
@@ -2164,7 +2221,7 @@ class MainWindow(QMainWindow):
             # the next thing happens on the phone's screen (route B: unlock, press Install)
             if e["message"]:
                 self._show_banner(e["message"], "warning")
-                QApplication.alert(self)
+                self.notifier.tell(tr("Look at your phone"), e["message"])
             else:
                 self._show_banner("", "info")
         elif t == "finished":
@@ -2184,7 +2241,7 @@ class MainWindow(QMainWindow):
                                           lambda cmd: runner.wait_command(cmd) if runner is not None else None)
             self.wait_dialog.setModal(True)
             self.wait_dialog.show()
-            QApplication.alert(self)
+            self.notifier.tell(tr("The flash waits for the phone"), e.get("why", ""), good=False)
         elif t == "wait_status" and dlg is not None:
             dlg.update_status(e["state"], e["ok"], e["elapsed"])
         elif t == "wait_done" and dlg is not None:
@@ -2197,7 +2254,10 @@ class MainWindow(QMainWindow):
     def _flash_done(self, plan) -> None:
         self._note_recovery(plan)
         label, _bar, stop, what = self._active
+        self.writing = False
+        self.unfinished_rom = None
         self._set_busy(False)
+        self.notifier.tell(f"{what}: " + tr("done"), tr("The phone is rebooting.") if plan.options.reboot_after else "")
         stop.setEnabled(False)
         label.setText(f"Done: {what.lower()} complete")
         self.finish_bar(_bar)
@@ -2229,7 +2289,10 @@ class MainWindow(QMainWindow):
 
     def _flash_failed(self, exc: BaseException) -> None:
         label, _bar, stop, what = self._active
+        self.writing = False
+        self.unfinished_rom = self._rom_of(getattr(self, "flash_journal", ""))
         self._set_busy(False)
+        self.notifier.tell(f"{what}: " + tr("stopped"), str(exc), good=False)
         stop.setEnabled(False)
         label.setText(f"{what} stopped")
         self.say(str(exc))
@@ -2249,6 +2312,15 @@ class MainWindow(QMainWindow):
         box.exec()
         if resume is not None and box.clickedButton() is resume:
             self.resume_flash(Path(journal))
+
+    @staticmethod
+    def _rom_of(journal) -> Path | None:
+        """The ROM a stopped flash continues from."""
+        try:
+            path = fl.load_journal(Path(journal)).rom_path if journal else ""
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return Path(path) if path else None
 
     # --- signal / region tab ------------------------------------------------
 

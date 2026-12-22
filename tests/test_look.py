@@ -256,7 +256,7 @@ def _own_settings(monkeypatch, tmp_path):
     QApplication.instance() or QApplication([])
 
 
-DIALOGS = ("about", "arb", "convert", "fixboot", "mirrors", "recovery", "rescue", "unlock", "verify", "wait")
+DIALOGS = ("about", "arb", "fixboot", "mirrors", "recovery", "rescue", "unlock", "wait")
 
 
 def open_dialog(name, win, tmp_path):
@@ -270,13 +270,11 @@ def open_dialog(name, win, tmp_path):
         "about": lambda: mod.AboutDialog(win),
         "arb": lambda: mod.ArbRiskDialog(win, ["Qualcomm ARB abl: the phone's value can't be read without root."],
                                          validate=lambda: None, compare=lambda b: None),
-        "convert": lambda: mod.ConvertDialog(win, job, str(rom)),
         "fixboot": lambda: mod.FixBootDialog(win, win.session.profile, "17", "PJZ110", "cn", win.session.adb),
         "mirrors": lambda: mod.MirrorsDialog(win, job),
         "recovery": lambda: mod.RecoveryDialog(win, [("OnePlus 13", {"name": "AERA", "url": "https://aera-recovery.com/devices/dodge"})], tmp_path),
         "rescue": lambda: mod.RescueDialog(win),
         "unlock": lambda: mod.UnlockDialog(win),
-        "verify": lambda: mod.VerifyDialog(win, job, str(rom)),
         "wait": lambda: mod.WaitDialog(win, "fastbootd", "restarting from the bootloader to fastbootd", lambda c: None),
     }[name]()
 

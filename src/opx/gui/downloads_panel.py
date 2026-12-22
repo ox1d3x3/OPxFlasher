@@ -1,12 +1,10 @@
-"""The downloads button at the top right of the window, and the panel it opens.
+"""The Activity button at the top right of the window, and the panel it opens: downloads, builds and checks.
 
-The button's ring fills as the download does. It's redrawn only when there is progress to show: nothing moves by
+The button's ring fills as the job goes on. It's redrawn only when there is progress to show: nothing moves by
 itself. The panel lies over the window instead of being a window of its own, so the rest of the app stays usable.
 """
 
 from __future__ import annotations
-
-import re
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen
@@ -34,12 +32,15 @@ from opx.gui.downloads import (
     FAILED,
     PAUSED,
     WAITING,
+    Build,
     Download,
     DownloadManager,
+    Item,
+    Verify,
     left_text,
     progress_text,
 )
-from opx.gui.shell import ElidedLabel, FlowLayout, button_row
+from opx.gui.shell import ElidedLabel, FlowLayout, breakable, button_row
 from opx.gui.terminal import mono_font
 from opx.i18n import tr
 
@@ -47,16 +48,13 @@ PANEL_WIDTH = 470
 RING = 20
 
 
-def state_text(d: Download) -> str:
+def state_text(d: Item) -> str:
+    if d.state == DONE:
+        return d.outcome[0]
+    if d.state == PAUSED and not isinstance(d, Download):
+        return tr("Stopped")
     return {WAITING: tr("Waiting"), DOWNLOADING: tr("Downloading"), CHECKING: tr("Checking"),
-            BUILDING: tr("Building"), PAUSED: tr("Paused"), FAILED: tr("Stopped"), DONE: tr("Done")}[d.state]
-
-
-def breakable(text: str) -> str:
-    """Lets a Windows path wrap (Qt doesn't break after a backslash), and a very long word too: either would widen
-    the card past the panel."""
-    text = text.replace("\\", "\\\u200b")
-    return re.sub(r"([^\s/\\\u200b-]{20})(?=[^\s/\\\u200b-])", "\\1\u200b", text)
+            BUILDING: tr("Building"), PAUSED: tr("Paused"), FAILED: tr("Stopped")}[d.state]
 
 
 class DownloadsButton(QPushButton):
@@ -76,10 +74,12 @@ class DownloadsButton(QPushButton):
         theme.notifier.changed.connect(self.update)
         self.refresh()
 
-    def _subject(self) -> Download | None:
-        """What the button is about: the one running, else the newest that stopped or finished unseen."""
-        if self.manager.active is not None:
-            return self.manager.active
+    def _subject(self) -> Item | None:
+        """What the button is about: the one running (a download first), else the newest that stopped or finished
+        unseen."""
+        running = self.manager.running
+        if running:
+            return self.manager.active or running[0]
         rest = [d for d in self.manager.items if d.state in (DONE, FAILED) and not d.seen]
         return rest[-1] if rest else next((d for d in reversed(self.manager.items) if d.state == PAUSED), None)
 
@@ -95,15 +95,19 @@ class DownloadsButton(QPushButton):
                     words = percent + (f"  {left_text(d.seconds_left)}" if d.seconds_left is not None else "")
                 else:
                     words = f"{state_text(d)} {percent}"
+                if len(self.manager.running) > 1:
+                    words += "  +1"
+            elif d.state == DONE:
+                look = {"good": "done", "warn": "warn"}.get(d.outcome[1], "bad")
+                words = d.outcome[0] if isinstance(d, Verify) else tr("Ready")
             else:
-                look = {DONE: "done", FAILED: "bad"}.get(d.state, "paused")
-                words = {"done": tr("Ready"), "bad": tr("Stopped")}.get(look, tr("Paused"))
+                look, words = "bad" if d.state == FAILED else "paused", state_text(d)
         new = (words, look, round(fraction, 3))
         if new == (self._words, self._look, self._fraction):
             return
         width = self.sizeHint().width()
         self._words, self._look, self._fraction = new
-        tip = tr("Downloads") + (f": {d.title}, {words}" if d is not None else "")
+        tip = tr("Activity") + (f": {d.title}, {words}" if d is not None else "")
         self.setToolTip(tip)
         self.setAccessibleName(tip)
         if self.sizeHint().width() != width:
@@ -129,7 +133,7 @@ class DownloadsButton(QPushButton):
         ring = QRectF(7, (self.height() - RING) / 2, RING, RING).adjusted(1.5, 1.5, -1.5, -1.5)
         mid = ring.center()
         idle = self._look == "idle"
-        colour = QColor(theme.colour({"run": "focus", "done": "good", "bad": "bad", "paused": "warn"}.get(
+        colour = QColor(theme.colour({"run": "focus", "done": "good", "bad": "bad", "warn": "warn", "paused": "warn"}.get(
             self._look, "soft")))
         p.setBrush(Qt.BrushStyle.NoBrush)
         pen = QPen(QColor(theme.colour("soft" if idle else "line_strong")), 1.6 if idle else 2.4)
@@ -139,7 +143,7 @@ class DownloadsButton(QPushButton):
         p.setPen(line)
         if self._look in ("run", "paused") and self._fraction:
             p.drawArc(ring, 90 * 16, -round(self._fraction * 360 * 16))
-        elif self._look in ("done", "bad"):
+        elif self._look in ("done", "bad", "warn"):
             p.drawEllipse(ring)
         line.setWidthF(1.7)
         p.setPen(line)
@@ -149,7 +153,7 @@ class DownloadsButton(QPushButton):
 
         if self._look == "done":
             path((-3.4, 0.3), (-0.9, 2.8), (3.6, -2.5))
-        elif self._look == "bad":
+        elif self._look in ("bad", "warn"):
             path((0, -3.8), (0, 0.8))
             path((0, 3.6), (0, 3.7))
         elif self._look == "paused":
@@ -165,9 +169,9 @@ class DownloadsButton(QPushButton):
 
 
 class DownloadCard(QFrame):
-    """One download: what it is, how far it is, what can be done with it, and its own log."""
+    """One job: what it is, how far it is, what can be done with it, and its own log."""
 
-    def __init__(self, d: Download, panel: DownloadsPanel):
+    def __init__(self, d: Item, panel: DownloadsPanel):
         super().__init__()
         self.d, self.panel = d, panel
         self.setObjectName("downloadCard")
@@ -182,8 +186,7 @@ class DownloadCard(QFrame):
         head.addWidget(self.title, 1)
         head.addWidget(self.state, 0, Qt.AlignmentFlag.AlignTop)
         lay.addLayout(head)
-        want = [n for on, n in ((d.make_folder, tr("image folder")), (d.make_zip, tr("recovery zip"))) if on]
-        about = QLabel(d.release.size_text + (", " + tr("then builds:") + " " + " + ".join(want) if want else ""))
+        about = QLabel(self._about())
         about.setObjectName("fine")
         about.setWordWrap(True)
         theme.tone(about, "muted")
@@ -199,9 +202,12 @@ class DownloadCard(QFrame):
         lay.addWidget(self.line)
 
         m = panel.manager
-        self.use_btn = QPushButton(tr("Check and install...") if d.is_update else tr("Use this ROM"))
+        verify = isinstance(d, Verify)
+        self.use_btn = QPushButton(tr("Show result") if verify else
+                                   tr("Check and install...") if getattr(d, "is_update", False) else tr("Use this ROM"))
         self.use_btn.setObjectName("primary")
-        self.use_btn.setToolTip(tr("Checks it against your phone. Nothing is flashed before you confirm it."))
+        if not verify:
+            self.use_btn.setToolTip(tr("Checks it against your phone. Nothing is flashed before you confirm it."))
         self.use_btn.clicked.connect(lambda: panel.use.emit(d))
         self.folder_btn = QPushButton(tr("Open folder"))
         self.folder_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(d.folder))))
@@ -228,9 +234,20 @@ class DownloadCard(QFrame):
         lay.addWidget(self.log)
         self.refresh()
 
+    def _about(self) -> str:
+        d = self.d
+        if isinstance(d, Verify):
+            return tr("Verify ROM") + ("" if d.deep else " " + tr("(quick check)"))
+        have = (d.make_folder, d.make_zip) if isinstance(d, Download) else (d.options.get("make_folder"),
+                                                                            d.options.get("make_zip"))
+        want = " + ".join(n for on, n in zip(have, (tr("image folder"), tr("recovery zip")), strict=True) if on)
+        if isinstance(d, Build):
+            return tr("Build a full ROM:") + " " + want
+        return d.release.size_text + (", " + tr("then builds:") + " " + want if want else "")
+
     def _remove(self) -> None:
         d = self.d
-        if d.downloaded is None and d.done and QMessageBox.question(
+        if isinstance(d, Download) and d.downloaded is None and d.done and QMessageBox.question(
                 self, tr("Cancel the download?"),
                 tr("Delete the part that's already downloaded?") + f"\n\n{d.title}, {d.done / 1e6:,.0f} MB",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
@@ -251,27 +268,31 @@ class DownloadCard(QFrame):
         stopping = d.running and d.cancel.is_set()
         self.state.setText(state_text(d) + (f" {int(d.fraction * 100)}%" if d.running or d.state == PAUSED and d.done
                                             else ""))
-        theme.tone(self.state, {DONE: "good", FAILED: "bad", PAUSED: "warn"}.get(d.state, "info" if d.running else "muted"))
-        self.bar.setVisible(d.running or (d.state in (PAUSED, FAILED) and d.done > 0 and d.downloaded is None))
+        theme.tone(self.state, {DONE: d.outcome[1], FAILED: "bad", PAUSED: "warn"}.get(d.state, "info" if d.running else "muted"))
+        half = isinstance(d, Download) and d.downloaded is None and d.done > 0  # a part that's kept
+        self.bar.setVisible(d.running or (d.state in (PAUSED, FAILED) and half))
         self.bar.setValue(int(d.fraction * 1000))
         if stopping or (d.state in (PAUSED, FAILED) and d.note):
             text = d.note
         elif d.state == DONE:
-            text = tr("Saved in") + f" {d.folder}"
+            text = d.headline if isinstance(d, Verify) else tr("Saved in") + f" {d.folder}"
         elif d.state == WAITING:
-            text = tr("Starts when the one before it is ready.")
+            text = (tr("Waits: it replaces files that a flash may still need.")
+                    if self.panel.manager.held(d) else tr("Starts when the one before it is ready."))
         else:
             text = progress_text(d) or d.note
         self.line.setText(breakable(text))
         self.line.setVisible(bool(text))
         self.use_btn.setVisible(d.state == DONE)
-        self.folder_btn.setVisible(d.state == DONE)
-        self.pause_btn.setVisible(d.running or d.state == WAITING)
+        self.folder_btn.setVisible(d.state == DONE and not isinstance(d, Verify))
+        # a build or a check can't go on halfway: there's only Cancel
+        self.pause_btn.setVisible(isinstance(d, Download) and (d.running or d.state == WAITING))
         self.pause_btn.setText(tr("Stop") if d.state == BUILDING else tr("Pause"))
         self.pause_btn.setEnabled(not stopping)
         self.resume_btn.setVisible(d.state in (PAUSED, FAILED))
-        self.resume_btn.setText(tr("Try again") if d.state == FAILED else tr("Resume"))
-        self.remove_btn.setText(tr("Remove") if d.state in (DONE, FAILED) else tr("Cancel"))
+        self.resume_btn.setText(tr("Try again") if d.state == FAILED or not isinstance(d, Download) else tr("Resume"))
+        self.remove_btn.setText(tr("Cancel") if d.running or d.state == WAITING or (d.state == PAUSED and half)
+                                else tr("Remove"))
         self.remove_btn.setEnabled(not d.removing)
         if self.log.isVisibleTo(self) and len(d.log) != self._lines:
             for text in d.log[self._lines:]:
@@ -280,28 +301,28 @@ class DownloadCard(QFrame):
 
 
 class DownloadsPanel(QFrame):
-    use = Signal(object)  # a finished Download
+    use = Signal(object)  # a finished Item
     browse = Signal()
 
     def __init__(self, window: QWidget, manager: DownloadManager, button: DownloadsButton):
         super().__init__(window)
         self.manager, self.button = manager, button
-        self.cards: dict[Download, DownloadCard] = {}
+        self.cards: dict[Item, DownloadCard] = {}
         self.setObjectName("downloadsPanel")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 10, 14, 14)
         lay.setSpacing(8)
         head = QHBoxLayout()
-        title = QLabel(tr("Downloads"))
+        title = QLabel(tr("Activity"))
         title.setObjectName("heading")
         self.clear_btn = QPushButton(tr("Clear finished"))
         self.clear_btn.setObjectName("link")
-        self.clear_btn.setToolTip(tr("Takes finished downloads off this list. The files stay."))
+        self.clear_btn.setToolTip(tr("Takes finished jobs off this list. The files stay."))
         self.clear_btn.clicked.connect(manager.clear_finished)
         head.addWidget(title, 1)
         head.addWidget(self.clear_btn)
         lay.addLayout(head)
-        self.empty = QLabel(tr("Official ROMs you download show up here. You can go on using OPxFlasher meanwhile."))
+        self.empty = QLabel(tr("ROMs you download, build or verify show up here. You can go on using OPxFlasher meanwhile."))
         self.empty.setWordWrap(True)
         theme.tone(self.empty, "muted")
         lay.addWidget(self.empty)
@@ -331,7 +352,7 @@ class DownloadsPanel(QFrame):
     def close_panel(self) -> None:
         self.button.setChecked(False)
 
-    def _changed(self, d: Download | None) -> None:
+    def _changed(self, d: Item | None) -> None:
         if d is None or d not in self.cards:
             self._rebuild()
         else:

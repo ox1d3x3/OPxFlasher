@@ -1,4 +1,4 @@
-"""ROM downloads in the background: the manager, the button and panel, and the Official ROMs page around them."""
+"""Jobs in the background (downloads, builds, checks): the manager, the button and panel, the pages around them."""
 
 import threading
 from pathlib import Path
@@ -395,6 +395,281 @@ def test_the_terminal_opens_at_its_newest_line_and_gives_its_room_back(window): 
     win.log_drawer.toggle.setChecked(False)
     settle(app, 3)
     assert split.sizes()[1] <= win.log_drawer.bar.sizeHint().height()
+
+
+# --- builds and checks -------------------------------------------------------------------------------
+
+
+class Disk:
+    """opx.convert and opx.rom.verify, holding each job until it's let go."""
+
+    def __init__(self, monkeypatch):
+        from opx import convert as cv
+        from opx.rom import verify as vf
+
+        self.go = threading.Event()
+        self.order, self.together, self.now = [], 0, 0
+        monkeypatch.setattr(cv, "convert", lambda rom, out, **k: self.run("replace", out, **k))
+        monkeypatch.setattr(cv, "convert_or_reuse", lambda rom, out, **k: self.run("build", out, **k))
+        monkeypatch.setattr(dl, "convert_download", lambda path, *a, **k: self.run("after download", path.parent, **k))
+        monkeypatch.setattr(vf, "verify", self.verify)
+
+    def run(self, name, out, progress=None, cancel=None, **k):
+        self.order.append(name)
+        self.now += 1
+        self.together = max(self.together, self.now)
+        try:
+            progress("boot", 1, 4)
+            while not self.go.wait(0.01):
+                if cancel():
+                    raise RuntimeError("Cancelled; nothing was kept.")
+            return {"folder": out}
+        finally:
+            self.now -= 1
+
+    def verify(self, path, deep=True, progress=None, cancel=None):
+        from types import SimpleNamespace as NS
+
+        from opx.rom import verify as vf
+
+        self.order.append("verify")
+        progress("boot", 1, 4)
+        while not self.go.wait(0.01):
+            if cancel():
+                raise vf.VerifyCancelled()
+        bad = vf.Finding(vf.FAIL, "Integrity", "boot is damaged")
+        d = NS(ok=True, convertible=(True, ""), label="Full OTA zip", total_size=1)
+        return NS(verdict="FAILED", deep=deep, sorted_findings=lambda: [bad], targets=[], needs_conversion=False,
+                  detection=d, failed=True, images=[], lines=lambda: ["FAIL Integrity: boot is damaged"])
+
+
+def a_build(folder, **more):
+    from types import SimpleNamespace as NS
+
+    return dl.Build(NS(path=folder / "rom.zip"), folder, {"make_folder": True}, **more)
+
+
+def test_a_check_runs_next_to_a_download_and_shows_its_result(page, monkeypatch, tmp_path):
+    app, win, p = page
+    Server(monkeypatch)
+    disk = Disk(monkeypatch)
+    p.download()
+    rom = tmp_path / "C_rom.zip"
+    rom.write_bytes(b"PK")
+    win.rom_edit.setText(str(rom))
+    win.open_verify()
+    job = win.verify_page.job
+    until(app, lambda: job.fraction == 0.25 and win.downloads.active.fraction == 0.25)
+    assert len(win.downloads.running) == 2 and "+1" in win.downloads_btn.toolTip() and not win.busy
+    assert "Checking boot" in job.note
+    win.tabs.setCurrentIndex(1)  # off to another page
+    disk.go.set()
+    until(app, lambda: job.state == "done")
+    card = win.downloads_panel.cards[job]
+    assert card.state.text() == "Damaged" and "Don't flash" in card.line.text() and not card.folder_btn.isVisibleTo(card)
+    assert "FAIL Integrity: boot is damaged" in win.log.toPlainText()
+    card.use_btn.click()  # Show result
+    assert win.tabs.current_page() is win.verify_page and "don't flash" in win.verify_page.verdict.text()
+    assert win.verify_page.table.rowCount() == 1 and not win.verify_page.build_btn.isVisibleTo(win.verify_page)
+
+
+def test_a_check_can_be_stopped_from_its_page(page, monkeypatch, tmp_path):
+    app, win, p = page
+    Disk(monkeypatch)
+    rom = tmp_path / "rom.zip"
+    rom.write_bytes(b"PK")
+    win.rom_edit.setText(str(rom))
+    win.open_verify()
+    v = win.verify_page
+    until(app, lambda: v.job.fraction == 0.25)
+    assert v.stop_btn.isVisibleTo(v) and not v.verify_btn.isVisibleTo(v)
+    v.stop_btn.click()
+    until(app, lambda: not win.downloads.items)
+    assert v.verify_btn.isVisibleTo(v) and "Stopped" in v.verdict.text()
+
+
+def test_only_one_build_at_a_time_also_after_a_download(page, monkeypatch, tmp_path):
+    app, win, p = page
+    Server(monkeypatch).go.set()
+    disk = Disk(monkeypatch)
+    build = win.downloads.start(a_build(tmp_path))
+    until(app, lambda: build.fraction == 0.25)
+    p.download_and_convert()
+    d = win.downloads.active
+    until(app, lambda: "Waiting for the other build" in d.note)
+    assert disk.order == ["build"]
+    disk.go.set()
+    until(app, lambda: d.state == "done" and build.state == "done")
+    assert disk.order == ["build", "after download"] and disk.together == 1
+
+
+def test_a_build_never_replaces_files_a_flash_may_need(page, monkeypatch, tmp_path):
+    """Replacing deletes the old image folder: the window that used to block everything is gone, so this must hold."""
+    from PySide6.QtWidgets import QMessageBox
+
+    app, win, p = page
+    disk = Disk(monkeypatch)
+    old = tmp_path / "rom-fullrom-CN"
+    win.writing = True  # a flash
+    win._set_busy(True)
+    build = win.downloads.start(a_build(tmp_path, replaces=(old,), fresh=True))
+    settle(app, 5)
+    assert build.state == "waiting" and "a flash may still need" in win.downloads_panel.cards[build].line.text()
+    other = win.downloads.start(a_build(tmp_path))  # deletes nothing: goes on
+    disk.go.set()
+    until(app, lambda: other.state == "done")
+    assert build.state == "waiting" and disk.order == ["build"]
+
+    win._set_busy(False)  # another job ended (verifying a backup, say): the flash still runs
+    settle(app, 5)
+    assert build.state == "waiting"
+
+    win.writing = False
+    win.unfinished_rom = old / "images"  # the flash stopped halfway: Resume needs these files
+    win._set_busy(False)
+    settle(app, 5)
+    assert build.state == "waiting"
+    disk.go.clear()
+    win.unfinished_rom = None
+    win._set_busy(False)
+    until(app, lambda: build.fraction == 0.25)
+    assert disk.order[-1] == "replace"
+
+    said = []  # and the other way round: no flash from a folder that's being rewritten
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: said.append(a[2]))
+    assert win._being_replaced(old) and win._being_replaced(old / "boot.img") and "built again" in said[0]
+    assert not win._being_replaced(tmp_path / "another-rom.zip")
+    disk.go.set()
+    until(app, lambda: build.state == "done")
+    assert not win._being_replaced(old)
+
+
+def test_replacing_what_a_stopped_flash_needs_asks_first(page, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QMessageBox
+    from test_convert import make_ota
+    from test_gui import build_page
+
+    app, win, p = page
+    ota, _ = make_ota(tmp_path)
+    b = build_page(app, win, ota)
+    b.start()
+    until(app, lambda: bool(b.made))
+    made, first = b.made["folder"], b.job
+    win.unfinished_rom = made
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(QMessageBox, "clickedButton",
+                        lambda self: next(x for x in self.buttons() if x.text() == "Replace"))
+    answers = [QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Yes]
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: answers.pop(0))
+    b.start()
+    assert b.job is first and first in win.downloads.items and win.unfinished_rom == made and made.is_dir()
+    b.start()
+    assert win.unfinished_rom is None and b.job is not first and b.job.touches(made / "boot.img")
+    until(app, lambda: bool(b.made))
+    assert made.is_dir() and win.downloads.items == [b.job]
+
+
+@pytest.mark.parametrize("points", [10, 14])
+def test_the_verify_and_build_pages_fit_with_results_in_them(page, monkeypatch, tmp_path, points):
+    from test_convert import make_ota
+    from test_look import bigger, cut_off
+
+    from opx.gui import theme
+
+    app, win, p = page
+    ota, _ = make_ota(tmp_path)
+    ota = ota.rename(tmp_path / ("PJZ110_11.F.07_2070_202610080010-17-0-1-202" + "_a_very_long_name" * 6 + ".zip"))
+    before = app.styleSheet()
+    theme.apply(app, "dark")
+    bigger(app, points)
+    try:
+        win.resize(900, 620)
+        win.show()
+        win.rom_edit.setText(str(ota))
+        win.open_verify()
+        until(app, lambda: win.verify_page.report is not None)
+        settle(app, 3)
+        assert not cut_off(win), cut_off(win)
+        win.open_convert()
+        until(app, lambda: win.build_page.detection is not None)
+        win.build_page.want_zip.setChecked(True)
+        win.build_page.start()
+        until(app, lambda: bool(win.build_page.made))
+        settle(app, 3)
+        assert not cut_off(win), cut_off(win)
+        for page_, job in ((win.verify_page, win.verify_page.job), (win.build_page, win.build_page.job)):
+            job.state = dl.FAILED
+            job.note = r"No space left: C:\Users\somebody\AppData\Local\Temp\folders\in\folders\in\folders\Downloads\rom.part"
+            win.downloads.changed.emit(job)
+            win.tabs.setCurrentWidget(page_)
+            settle(app, 3)
+            assert not cut_off(win), cut_off(win)
+    finally:
+        app.setStyleSheet(before)
+
+
+def test_a_failed_build_can_be_started_again_and_isnt_remembered(page, monkeypatch, tmp_path):
+    app, win, p = page
+    disk = Disk(monkeypatch)
+    disk.go.set()
+    monkeypatch.setattr(disk, "run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("disk full")))
+    build = win.downloads.start(a_build(tmp_path))
+    until(app, lambda: build.state == "failed")
+    card = win.downloads_panel.cards[build]
+    assert "disk full" in card.line.text() and card.resume_btn.text() == "Try again"
+    assert not settings.get("downloads")  # only downloads come back after a restart
+    monkeypatch.undo()
+
+
+def test_never_quit_while_the_phone_is_written(page, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    app, win, p = page
+    said = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: said.append(a[2]))
+    win.show()
+    win.writing = True
+    assert not win.close() and "being written" in said[0]
+    win._set_busy(False)  # some other job's end
+    assert not win.close()
+    win.writing = False
+    assert win.close()
+
+
+# --- notifications ---------------------------------------------------------------------------------
+
+
+def test_notifications_come_only_when_the_window_isnt_in_use(page, monkeypatch, tmp_path):
+    from opx.gui import notify
+
+    app, win, p = page
+    shown = []
+
+    class Tray(notify.QSystemTrayIcon):
+        def showMessage(self, title, text, *_a):  # noqa: N802 (Qt)
+            shown.append((title, text))
+
+    monkeypatch.setattr(Tray, "isSystemTrayAvailable", staticmethod(lambda: True))
+    monkeypatch.setattr(notify, "QSystemTrayIcon", Tray)
+    from PySide6.QtCore import Qt
+
+    active = [True]
+    monkeypatch.setattr(notify.QApplication, "applicationState", staticmethod(
+        lambda: Qt.ApplicationState.ApplicationActive if active[0] else Qt.ApplicationState.ApplicationInactive))
+    Server(monkeypatch).go.set()
+    p.download()
+    until(app, lambda: win.downloads.items[-1].state == "done")
+    assert not shown  # you're looking at it
+    active[0] = False
+    p._select("g2")
+    p.download()
+    until(app, lambda: bool(shown))
+    assert shown == [("The ROM is downloaded", "CPH2653_17.0.0.102(EX01)")]
+    win.notifier._clicked()
+    assert not win.downloads_panel.isHidden() and not win.notifier.tray.isVisible()  # no icon stays behind
+    win.notify_act.setChecked(False)
+    assert settings.get("notify") is False and not win.notifier.tell("x")
+    assert len(shown) == 1
 
 
 # --- the download engine --------------------------------------------------------------------------
