@@ -212,6 +212,62 @@ def test_the_terminal_never_covers_the_buttons(styled):
         assert not cut_off(win), cut_off(win)
 
 
+def test_closed_windows_leave_nothing_behind_that_crashes_a_restyle():
+    """In a process of its own: a crash in Qt takes the whole process with it."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = """
+import gc, pathlib, tempfile
+from PySide6.QtCore import QEvent
+from PySide6.QtWidgets import QApplication
+from opx import settings
+f = pathlib.Path(tempfile.mkdtemp()) / "settings.json"
+settings.path = lambda: f
+from opx.gui import shell, theme
+from opx.gui.app import MainWindow
+app = QApplication([])
+app.setStyle("Fusion")
+restyling = False
+fit = shell.LogDrawer._fit
+def _fit(self, *a):  # called while everything is restyled: the worst moment for the garbage collector to run
+    if restyling:
+        gc.collect()
+    return fit(self, *a)
+shell.LogDrawer._fit = _fit
+def window():
+    w = MainWindow()
+    w.poll_timer.stop()
+    w.show()
+    return w
+def close(w):
+    w.downloads.shutdown()
+    w.close()
+    w.deleteLater()
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+gc.disable()
+for _ in range(8):
+    w = window()
+    for _ in range(30):
+        app.processEvents()
+    close(w)
+    w = window()
+    restyling = True
+    theme.apply(app, "dark")
+    theme.apply(app, "light")
+    restyling = False
+    close(w)
+    del w
+    gc.collect()
+print("fine")
+"""
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    done = subprocess.run([sys.executable, "-X", "faulthandler", "-c", code], capture_output=True, text=True, timeout=120,
+                          env={**os.environ, "PYTHONPATH": src, "QT_QPA_PLATFORM": "offscreen"})
+    assert done.returncode == 0 and "fine" in done.stdout, done.stderr[-3000:]
+
+
 def test_the_result_of_a_check_scrolls_into_view(styled, tmp_path):
     """Flash is always in view, so what the check found has to be too."""
     from PySide6.QtCore import QPoint

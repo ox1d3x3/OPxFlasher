@@ -212,6 +212,9 @@ class Pages(QTabWidget):
         self.tabBar().hide()
         self.setDocumentMode(True)
         self._holder: dict[QWidget, QWidget] = {}
+        self._wanted: tuple[QScrollArea, QWidget] | None = None  # what show_widget keeps in view for a moment
+        self._wanted_until = QTimer(self, interval=250, singleShot=True)
+        self._wanted_until.timeout.connect(self._forget_wanted)
 
     def add_page(self, page: QWidget, name: str, about: str, header: bool = True) -> None:
         body = QWidget()
@@ -234,6 +237,7 @@ class Pages(QTabWidget):
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(body)
+        scroll.verticalScrollBar().rangeChanged.connect(self._show_wanted)
         holder = QWidget()
         column = QVBoxLayout(holder)
         column.setContentsMargins(0, 0, 0, 0)
@@ -250,15 +254,18 @@ class Pages(QTabWidget):
     def show_widget(self, page: QWidget, widget: QWidget) -> None:
         """Scroll the page so that this part of it is in view. A text that just changed gets its new height a moment
         later, and the page with it: so again whenever the page's length changes in the next moments."""
-        area = self._holder[page].findChild(QScrollArea)
-        bar = area.verticalScrollBar()
+        self._wanted = (self._holder[page].findChild(QScrollArea), widget)
+        self._wanted_until.start()
+        self._show_wanted()
 
-        def show(*_):
+    def _show_wanted(self, *_range) -> None:
+        if self._wanted is not None:
+            area, widget = self._wanted
             area.ensureWidgetVisible(widget, 0, 12)
 
-        bar.rangeChanged.connect(show)
-        QTimer.singleShot(0, self, show)  # `self`: not after the window is gone
-        QTimer.singleShot(250, self, lambda: (show(), bar.rangeChanged.disconnect(show)))
+    def _forget_wanted(self) -> None:
+        self._show_wanted()
+        self._wanted = None
 
     def current_page(self) -> QWidget | None:
         return next((p for p, h in self._holder.items() if h is self.currentWidget()), None)
