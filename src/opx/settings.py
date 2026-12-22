@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
+import threading
 from pathlib import Path
+
+_lock = threading.Lock()  # a flash or download thread and the window may save something at the same moment
 
 
 def path() -> Path:
@@ -25,10 +29,11 @@ def get(key: str, default=None):
 
 
 def put(key: str, value) -> None:
-    data = load()
-    data[key] = value
-    p = path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2), "utf-8")
-    tmp.replace(p)
+    with _lock:
+        data = load()
+        data[key] = value
+        p = path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data, indent=2), "utf-8")
+        tmp.replace(p)

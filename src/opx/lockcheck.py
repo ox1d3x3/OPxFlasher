@@ -193,7 +193,7 @@ def check(session, rom: RomInfo, hardware_code: str = "", recovery: str = "", re
     else:
         rep.add(INFO, "Root", "OPxFlasher has no root on this phone. If it is rooted and you refused the request, "
                               "this check can't see it.")
-        _from_record(rep, props, official, record)
+        _from_record(rep, rom, official, record)
         progress("kernel", 0, 1)
         _kernel(rep, session, rom)
         if cancel():
@@ -314,19 +314,19 @@ def _hash(shell, path: str, size: int) -> str | None:
     return h.hexdigest()
 
 
-def _from_record(rep: LockReport, props, official: dict[str, str], rec: dict | None) -> None:
+def _from_record(rep: LockReport, rom: RomInfo, official: dict[str, str], rec: dict | None) -> None:
     names = sorted(official)
+    if rec and rec.get("unfinished"):
+        rep.unproved = names
+        rep.add(UNKNOWN, "Partitions", "The last flash wasn't finished. Resume it, or flash the ROM again.")
+        return
     if not rec or not rec.get("images"):
         rep.unproved = names
         rep.add(UNKNOWN, "Partitions", "Without root a phone doesn't let anyone read them, and OPxFlasher has no "
                                        "record of a complete ROM flash on this phone.")
         return
-    if rec.get("unfinished"):
-        rep.unproved = names
-        rep.add(UNKNOWN, "Partitions", "The last flash wasn't finished. Resume it, or flash the ROM again.")
-        return
-    flashed, runs = pn.os_version(rec.get("version", "")), pn.os_version(props.get("ro.build.display.id", ""))
-    if flashed is None or flashed != runs:
+    # the ROM is the build the phone runs (checked before); was it also the one OPxFlasher flashed?
+    if not rec.get("stamp") or rec["stamp"] != rom.metadata.get("post-timestamp", ""):
         rep.unproved = names
         rep.add(UNKNOWN, "Partitions", f"OPxFlasher flashed {rec.get('version') or rec.get('rom')} last, but the phone "
                                        "runs another build now: it was updated some other way since.")

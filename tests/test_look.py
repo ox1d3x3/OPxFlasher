@@ -54,7 +54,8 @@ def bigger(app, points: int) -> None:
     app.setStyleSheet(app.styleSheet().replace("font-size: 10pt", f"font-size: {points}pt"))
 
 
-@pytest.mark.parametrize("size, points", [((1180, 800), 10), ((900, 620), 10), ((900, 620), 13)])
+@pytest.mark.parametrize("size, points", [((1180, 800), 10), ((900, 620), 10), ((900, 620), 13), ((1460, 800), 10),
+                                          ((1460, 800), 13)])
 def test_no_page_cuts_off_its_text(styled, size, points):
     app, win = styled
     if points != 10:

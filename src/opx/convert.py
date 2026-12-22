@@ -51,7 +51,7 @@ FORMAT = "opxflasher-fullrom"
 SCRIPT = Path(__file__).parent / "recovery" / "rom-install.sh"
 _SAFE = re.compile(r"^[A-Za-z0-9._()+-]+$")
 META_KEYS = ("ota-type", "pre-device", "post-build", "post-build-incremental", "post-security-patch-level",
-             "post-timestamp")
+             "post-timestamp", "post-display-id")
 
 Progress = Callable[[str, int, int], None]  # (what, done, total)
 

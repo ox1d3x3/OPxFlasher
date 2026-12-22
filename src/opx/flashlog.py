@@ -1,8 +1,9 @@
 """What OPxFlasher itself wrote to each phone last: the SHA-256 of every image of the newest complete ROM flash, and
 what was changed after it. Kept in the settings, per phone. Used by the lock check (lockcheck.py).
 
-Every way of writing to the phone goes through here: a write that isn't a ROM flash is added to the record, one whose
-result isn't known here (a recovery's own installer) removes it. A record never says more than what was written."""
+Every way of writing to the phone goes through here. A ROM flash replaces the record, and until it's complete there is
+only "unfinished". Any other write is added to it before it starts. One whose result isn't known here (a recovery's
+own installer) removes it. The hashes are those of the files that were written, not what a ROM says about itself."""
 
 from __future__ import annotations
 
@@ -14,12 +15,8 @@ KEY = "flashed"
 
 
 def rom_hashes(rom) -> dict[str, str]:
-    """{image: SHA-256} the ROM itself records ({} for the ones it has none for)."""
-    if rom is None:
-        return {}
-    if rom.payload is not None:
-        return {p.name: p.sha256.hex() for p in rom.payload.partitions if p.sha256}
-    return {i.name: i.sha256 for i in rom.images if getattr(i, "sha256", "")}
+    """{partition: SHA-256} a full OTA's payload records."""
+    return {p.name: p.sha256.hex() for p in rom.payload.partitions if p.sha256} if rom.payload is not None else {}
 
 
 def _all() -> dict:
@@ -58,50 +55,36 @@ def forget_all() -> None:
         settings.put(KEY, {})
 
 
-def began(serial: str | None) -> None:
-    """A write starts: until it's finished, the record isn't worth anything."""
-    if serial:
-        _put(serial, {**(get(serial) or {}), "unfinished": True})
-    else:
-        forget_all()
-
-
-def changed(serial: str | None, partitions) -> None:
-    """These partitions were written by something other than a ROM flash."""
-    rec = get(serial)
-    if rec is not None:
-        rec["changed"] = sorted({*rec.get("changed", []), *partitions})
-        rec.pop("unfinished", None)
-        _put(serial, rec)
-
-
-def finished(serial: str | None, plan, rom) -> None:
-    """A flash is complete: remember the ROM's images it wrote, or add what it changed to the ROM before it."""
+def began(serial: str | None, plan, resumed: bool = False) -> None:
+    """A write starts. A ROM flash: the phone is in between until it's finished. Anything else: those partitions
+    aren't the ROM's any more, whether it succeeds or not."""
     if not serial:
+        forget_all()
+        return
+    other = {s.partition for s in plan.steps if s.partition and s.source != "rom"}
+    rec = get(serial)
+    if any(s.partition and s.source == "rom" for s in plan.steps):
+        # what was written between a stopped flash and its resuming isn't undone by the steps that were done before
+        before = rec.get("changed", []) if resumed and rec else []
+        _put(serial, {"unfinished": True, "changed": sorted({*before})})
+    elif rec is not None and other:
+        _put(serial, {**rec, "changed": sorted({*rec.get("changed", []), *other})})
+
+
+def finished(serial: str | None, plan, rom, written: dict[str, str]) -> None:
+    """A ROM flash is complete: remember it. `written`: SHA-256 of each image file it wrote ({} when not known)."""
+    if not serial or rom is None:
         return
     done = [s for s in plan.steps if s.status == "done" and s.partition]
-    from_rom = {s.partition for s in done if s.source == "rom" and s.kind not in ("wipe",)}
-    other = {s.partition for s in done if s.source != "rom"}
-    hashes = rom_hashes(rom)
-    if not from_rom or not hashes:
-        if from_rom:
-            forget(serial)  # a ROM without hashes, or a backup: nothing to compare with later
-        elif other:
-            rec = get(serial)
-            if rec is not None and "images" not in rec:
-                forget(serial)
-            else:
-                changed(serial, other)
-        else:
-            rec = get(serial)
-            if rec is not None:
-                rec.pop("unfinished", None)
-                _put(serial, rec if "images" in rec else None)
+    images = {s.partition: written[s.partition] for s in done if s.source == "rom" and s.partition in written}
+    if not images:
+        if any(s.source == "rom" for s in done):
+            forget(serial)  # loose images or a backup: nothing to compare with later
         return
-    if "super" in from_rom:
-        from_rom |= {i.name for i in rom.images if i.logical}
+    other = {s.partition for s in done if s.source != "rom"}
+    before = (get(serial) or {}).get("changed", [])
     _put(serial, {
-        "rom": rom.path.name, "version": rom.metadata.get("post-display-id", ""), "patch": rom.security_patch,
-        "when": int(time.time()), "images": {n: h for n, h in hashes.items() if n in from_rom},
-        "changed": sorted(other),
+        "rom": rom.path.name, "version": rom.metadata.get("post-display-id", ""),
+        "stamp": rom.metadata.get("post-timestamp", ""), "when": int(time.time()), "images": images,
+        "changed": sorted({*before, *other}),
     })
