@@ -126,6 +126,17 @@ QListWidget#nav::item:hover { background: $hover; }
 QListWidget#nav::item:selected { background: $selected; color: $text; }
 QFrame#logBar { background: transparent; border: none; border-top: 1px solid $line; }
 
+QFrame#terminalBox { background: #0c0d10; border: 1px solid $line_strong; border-radius: 10px; }
+QFrame#terminalHead { background: #1b1c20; border: none; border-top-left-radius: 9px; border-top-right-radius: 9px; }
+QLabel#terminalTitle { color: #d0d0d6; font-weight: 600; font-size: 9pt; }
+QLabel#terminalState { color: #4cd471; font-size: 9pt; }
+QPushButton#terminalButton { background: transparent; border: none; color: #a0a0a8; padding: 2px 8px; font-size: 9pt; min-height: 16px; }
+QPushButton#terminalButton:hover { color: white; background: #2c2d32; }
+QPlainTextEdit#terminal { background: #0c0d10; color: #a9b1bd; border: none; border-radius: 9px; padding: 8px 10px; selection-background-color: #2f5fa8; }
+QPushButton#segment { background: transparent; border: none; color: $muted; padding: 3px 10px; min-height: 16px; }
+QPushButton#segment:hover { color: $text; }
+QPushButton#segment:checked { background: $selected; color: $text; font-weight: 600; }
+
 QPushButton#tile { background: $card; border: 1px solid $line; border-radius: 12px; padding: 0; text-align: left; }
 QPushButton#tile:hover { border-color: $line_strong; background: $hover; }
 QPushButton#tile:checked { border: 2px solid $focus; background: $highlight_soft; }

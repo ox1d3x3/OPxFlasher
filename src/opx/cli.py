@@ -418,7 +418,8 @@ def cmd_rom_convert(args) -> int:
     try:
         made = cv.convert(d.rom, Path(args.out), make_zip=not args.no_zip, make_folder=args.folder,
                           progress=show, stage=step, ready_backup=Path(args.ready_for) if args.ready_for else None,
-                          keep_recovery_zip=args.keep_recovery, hardware=args.hardware or "")
+                          keep_recovery_zip=args.keep_recovery, keep_splash=args.keep_logo,
+                          hardware=args.hardware or "")
     except (cv.ConvertError, OSError) as e:
         print(f"\n{e}")
         return 1
@@ -624,7 +625,7 @@ def cmd_install_in_recovery(args) -> int:
         return 1
     out = Path(args.out) if args.out else Path(args.rom).resolve().parent
     work = Path(args.work)
-    opts = ir.Options(hardware=args.hardware or "", reboot_after=not args.no_reboot, delete_after=not args.keep_zip)
+    opts = ir.Options(keep_splash=args.keep_logo, hardware=args.hardware or "", reboot_after=not args.no_reboot, delete_after=not args.keep_zip)
     try:
         done = ir.Runner(d.rom, Tool("adb"), serial, out, work, opts, on_event=_print_flash_event).run()
     except ir.InRecoveryError as e:
@@ -676,6 +677,7 @@ def cmd_flash(args) -> int:
         include_optional=[p for p in (args.include or "").split(",") if p],
         wipe_data=args.wipe,
         keep_recovery=args.keep_recovery,
+        keep_splash=args.keep_logo,
         hardware=getattr(args, "hardware", "") or "",
         reboot_after=not args.no_reboot,
         allow_fastbootd=args.allow_fastbootd,
@@ -1530,6 +1532,8 @@ def build_parser() -> argparse.ArgumentParser:
     rc.add_argument("--ready-for", metavar="BACKUP",
                     help="convert ready zip: pack this phone's own network files from its backup, so one flash in "
                          "recovery changes region (only installs on that phone; formats data)")
+    rc.add_argument("--keep-logo", action="store_true",
+                    help="recovery zip: leave the ROM's boot logo (splash) out, so yours stays on the phone")
     rc.add_argument("--keep-recovery", action="store_true",
                     help="leave the ROM's recovery out of the zip: your custom recovery stays")
     rc.add_argument("--hardware", choices=["cn", "global"], default="",
@@ -1661,6 +1665,7 @@ def build_parser() -> argparse.ArgumentParser:
                                  "OPxFlasher recovery zip made with --keep-recovery")
     ir_.add_argument("--hardware", choices=["cn", "global"],
                      help="the phone's hardware, needed for Android 17 on a OnePlus 13")
+    ir_.add_argument("--keep-logo", action="store_true", help="leave your boot logo (splash) on the phone")
     ir_.add_argument("--out", help="folder for the recovery zip (default: next to the ROM)")
     ir_.add_argument("--work", default="opx-work", help="folder for the install logs")
     ir_.add_argument("--no-reboot", action="store_true", help="stay in the recovery afterwards")
@@ -1678,6 +1683,8 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("-s", "--serial")
     f.add_argument("--include", help="optional partitions to flash too, comma separated (e.g. oplusstanvbk,my_region)")
     f.add_argument("--wipe", action="store_true", help="factory reset (needed when changing region or OS)")
+    f.add_argument("--keep-logo", action="store_true",
+                   help="don't write the ROM's boot logo (splash): yours stays")
     f.add_argument("--keep-recovery", action="store_true",
                    help="don't write the ROM's recovery: your custom recovery (AERA, OrangeFox) stays")
     f.add_argument("--hardware", choices=["cn", "global"], default="",

@@ -149,14 +149,94 @@ def test_appearance_is_remembered(styled):
     assert theme.is_dark()
 
 
-def test_log_line_and_drawer(styled):
+def test_terminal_drawer(styled):
+    from opx import tools
+
     app, win = styled
     win.show()
+    settle(app, 3)
+    drawer = win.log_drawer
     win.say("first\nlast line")
-    assert "last line" in win.log.toPlainText() and win.log_drawer.last.toolTip() == "last line"
-    assert not win.log.isVisible()
-    win.log_drawer.toggle.click()
-    assert win.log.isVisible()
+    assert "last line" in win.log.toPlainText() and drawer.last.toolTip() == "last line"
+    assert not drawer.box.isVisible() and drawer.height() < 60  # closed: one line
+    drawer.toggle.click()
+    tools.Tool("adb").run("shell", "getprop ro.product.model")
+    for _ in range(60):
+        settle(app, 5)
+        if "getprop ro.product.model" in drawer.terminal.view.toPlainText():
+            break
+    shown = drawer.terminal.view.toPlainText()
+    assert "last line" in shown and "$ adb shell" in shown  # messages and commands together, also earlier ones
+    assert drawer.height() >= 150
+    drawer.log_btn.click()
+    assert win.log.isVisible() and "$ adb" not in win.log.toPlainText()
+    drawer.terminal_btn.click()
+    drawer.terminal.clear_btn.click()
+    assert drawer.terminal.view.toPlainText() == ""
+    drawer.toggle.click()
+    settle(app, 3)
+    assert not drawer.box.isVisible() and drawer.height() < 60
+
+
+def test_terminal_opens_for_a_backup_and_is_exported(styled, tmp_path, monkeypatch):
+    import zipfile
+
+    from opx.gui import app as gui
+
+    app, win = styled
+    win.show()
+    win.mode_group.buttons()[0].setChecked(True)
+    win.out_edit.setText(str(tmp_path / "out"))
+    win.start_backup()
+    settle(app)
+    assert win.last_folder is not None and win.log_drawer.terminal.isVisible()
+    monkeypatch.setattr(gui.QFileDialog, "getSaveFileName", lambda *a, **k: (str(tmp_path / "log.zip"), ""))
+    win.export_log()
+    with zipfile.ZipFile(tmp_path / "log.zip") as zf:
+        text = zf.read("terminal.txt").decode()
+    assert "$ adb exec-out" in text and "FAKE0001" not in text
+
+
+def test_the_terminal_keeps_steps_and_commands_in_order(styled, fb_state, tmp_path, monkeypatch):
+    import sys
+
+    import romfactory as rf
+    from conftest import FAKE_FASTBOOT, tool_cmd
+
+    from opx.gui.terminal import feed
+
+    app, win = styled
+    monkeypatch.setenv("OPX_FASTBOOT", tool_cmd(sys.executable, FAKE_FASTBOOT))
+    (tmp_path / "boot.img").write_bytes(rf.build_boot_image(b"k", header_version=4))
+    tab = win.image_tab
+    tab.part_combo.setCurrentText("boot")
+    tab.image_edit.setText(str(tmp_path / "boot.img"))
+    tab.no_backup.setChecked(True)
+    tab.check()
+    tab.confirm.setText("FLASH")
+    start = len(feed().text())
+    tab.flash_btn.click()
+    for _ in range(10):
+        settle(app)
+        if not win.busy:
+            break
+    text = feed().text()[start:]
+    order = ["[3/4] Flash boot.img", "$ fastboot flash boot_", "done: wrote boot_", "[4/4]", "$ fastboot reboot"]
+    at = [text.index(o) for o in order]
+    assert at == sorted(at), text
+    assert text.count("[3/4]") == 1 and win.log.toPlainText().count("[3/4]") == 1
+
+
+def test_keep_my_logo_is_remembered_but_not_by_presets(styled):
+    from opx import settings
+    from opx.gui.boxes import KeepLogo
+
+    first = KeepLogo()
+    assert not first.isChecked()
+    first.click()
+    assert KeepLogo().isChecked()
+    first.setChecked(False)  # what Full stock does
+    assert settings.get("keep_logo") is True
 
 
 def test_no_animation_runs_while_waiting_for_a_phone(styled):

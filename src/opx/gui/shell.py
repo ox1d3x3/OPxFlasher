@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -14,12 +15,15 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSplitter,
+    QStackedWidget,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from opx.gui import icons, theme
+from opx.gui.terminal import TerminalBox, feed
 from opx.i18n import tr
 
 SIDEBAR_WIDTH = 252
@@ -337,45 +341,91 @@ class ElidedLabel(QLabel):
 
 
 class LogDrawer(QWidget):
-    """The log: its newest line is always in view, the rest opens above it."""
+    """Bottom of the window: the newest line is always in view. Opened, it's the live terminal (every command and
+    its output) or the plain log."""
 
     def __init__(self, export_btn: QPushButton):
         super().__init__()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        bar = QFrame()
-        bar.setObjectName("logBar")
-        row = QHBoxLayout(bar)
+        self.bar = QFrame()
+        self.bar.setObjectName("logBar")
+        row = QHBoxLayout(self.bar)
         row.setContentsMargins(18, 5, 18, 5)
-        self.toggle = QPushButton(tr("Show log"))
+        self.toggle = QPushButton(tr("Show terminal"))
         self.toggle.setObjectName("link")
         self.toggle.setCheckable(True)
         self.toggle.toggled.connect(self._toggled)
         self.last = ElidedLabel()
         theme.tone(self.last, "muted")
         row.addWidget(self.toggle)
+        self.terminal_btn, self.log_btn = QPushButton(tr("Terminal")), QPushButton(tr("Log"))
+        self.terminal_btn.setToolTip(tr("Every adb and fastboot command OPxFlasher runs, live"))
+        self.log_btn.setToolTip(tr("OPxFlasher's own messages only"))
+        pick = QButtonGroup(self)
+        for b in (self.terminal_btn, self.log_btn):
+            b.setObjectName("segment")
+            b.setCheckable(True)
+            b.hide()
+            pick.addButton(b)
+            row.addWidget(b)
         row.addWidget(self.last, 1)
         export_btn.setObjectName("link")
         row.addWidget(export_btn)
+        self.terminal = TerminalBox(height=90, title=False)
         self.text = QPlainTextEdit()
         self.text.setReadOnly(True)
         self.text.setMaximumBlockCount(20000)  # a very long session can't grow the log without limit
-        self.text.setFixedHeight(190)
         self.box = QWidget()
         inner = QVBoxLayout(self.box)
-        inner.setContentsMargins(18, 0, 18, 10)
-        inner.addWidget(self.text)
+        inner.setContentsMargins(18, 2, 18, 12)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.terminal)
+        self.stack.addWidget(self.text)
+        inner.addWidget(self.stack)
+        self.terminal_btn.setChecked(True)
+        self.log_btn.toggled.connect(lambda on: self.stack.setCurrentWidget(self.text if on else self.terminal))
         self.box.hide()
-        lay.addWidget(bar)
-        lay.addWidget(self.box)
+        lay.addWidget(self.bar)
+        lay.addWidget(self.box, 1)
+        self._open = False
+        self._fit(False)
+
+    def _fit(self, on: bool) -> None:
+        """Closed: only the bar, and the splitter can't pull it open. Open: any height from 150 up."""
+        self.setMinimumHeight(150 if on else 0)
+        self.setMaximumHeight(16777215 if on else self.bar.sizeHint().height())
 
     def _toggled(self, on: bool) -> None:
         self.box.setVisible(on)
-        self.toggle.setText(tr("Hide log") if on else tr("Show log"))
+        self.toggle.setText(tr("Hide terminal") if on else tr("Show terminal"))
+        for b in (self.terminal_btn, self.log_btn):
+            b.setVisible(on)
+        self.last.setText("") if on else self.last.set_full(self.last.toolTip())
+        self._open = on
+        self._fit(on)
+        split = self.parentWidget()
+        if on and isinstance(split, QSplitter):
+            total = sum(split.sizes())
+            split.setSizes([total - 250, 250])
 
-    def say(self, text: str) -> None:
+    def open_terminal(self) -> None:
+        """An operation starts: show what it does."""
+        self.terminal_btn.setChecked(True)
+        self.toggle.setChecked(True)
+
+    def changeEvent(self, event) -> None:  # noqa: N802 (Qt): another font: the bar's height changes with it
+        super().changeEvent(event)
+        if event.type() in (event.Type.FontChange, event.Type.StyleChange) and hasattr(self, "stack"):
+            self._fit(self.toggle.isChecked())
+
+    def say(self, text: str, terminal: bool = True) -> None:
         self.text.appendPlainText(text)
+        if terminal:
+            feed().console.note(text)
         lines = text.strip().splitlines()
         if lines:
             self.last.set_full(lines[-1])
+            if self._open:  # the terminal has it
+                self.last.setText("")

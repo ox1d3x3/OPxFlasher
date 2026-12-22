@@ -583,7 +583,7 @@ def _targets(rep: VerifyReport, rom: RomInfo, d: Detection) -> None:
             recovery_ok, problem = False, str(e)
         if recovery_ok:
             rep.targets.append(Target("OrangeFox / AERA", CONVERT,
-                                      "Convert to full ROM makes a recovery zip with a checked installer."))
+                                      "Build a full ROM makes a recovery zip with a checked installer."))
         else:
             rep.targets.append(Target("OrangeFox / AERA", NO, f"A recovery zip can't be made: {problem}."))
     else:

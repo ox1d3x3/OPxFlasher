@@ -29,6 +29,7 @@ SLOTS = ("current", "other", "both")
 BOOT = b"ANDROID!"
 VENDOR_BOOT = b"VNDRBOOT"
 VBMETA = b"AVB0"
+SPLASH = b"SPLASH LOGO!"  # OnePlus / OPPO boot logo images say so near the start
 DTBO = bytes.fromhex("d7b7ab1e")
 KINDS = {
     "boot": BOOT, "init_boot": BOOT, "recovery": BOOT,
@@ -66,7 +67,12 @@ def check_image(partition: str, image: Path) -> tuple[list[str], list[str]]:
     with open(image, "rb") as fh:
         head = fh.read(8)
     magic = expected_magic(partition)
-    if magic is None:
+    if partition == "splash":
+        with open(image, "rb") as fh:
+            if SPLASH not in fh.read(1 << 20):
+                warnings.append("This doesn't look like a OnePlus / OPPO boot logo image (no SPLASH LOGO! header). "
+                                "A good one starts from your phone's own splash.img, with the pictures replaced.")
+    elif magic is None:
         warnings.append(f"OPxFlasher can't check what kind of image this is for {partition}; "
                         "make sure it's the right file.")
     elif not head.startswith(magic):
@@ -130,14 +136,22 @@ def prepare_image_flash(
         warnings.append("Flashing a slot other than the current one only matters if you switch slots later."
                         if slot == "other" else "Both slots will get this image.")
 
+    # a bootloader that only takes some partitions (OnePlus 13): the others go in from fastbootd, as in a full flash
+    fw = (device.profile.firmware_in_fastbootd and bool(device.profile.bootloader_images)
+          and partition not in device.profile.bootloader_images)
+    if fw and "fastbootd" in blocked:
+        problems.append(f"This phone takes {partition} only in fastbootd, which is known to be broken on its firmware.")
     sha = sha256_file(image) if image.is_file() and not problems else ""
     steps = [
         Step("to-bootloader"),
         Step("preflight"),
-        Step("flash-image", partition, source="file", image=str(image), sha256=sha, slot=slot,
-             flags=list(VERITY_FLAGS) if disable_verity else []),
+        *([Step("to-fastbootd")] if fw else []),
+        Step("flash-image-fw" if fw else "flash-image", partition, source="file", image=str(image), sha256=sha,
+             slot=slot, flags=list(VERITY_FLAGS) if disable_verity else []),
     ]
-    if reboot_after:
+    if fw:
+        steps.append(Step("reboot-from-fastbootd" if reboot_after else "back-to-bootloader"))
+    elif reboot_after:
         steps.append(Step("reboot"))
     plan = FlashPlan(
         rom_path="",

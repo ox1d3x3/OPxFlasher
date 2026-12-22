@@ -497,7 +497,11 @@ way (see ROM check).
 | Recovery image | `recovery` | both |
 | vbmeta, checks off | `vbmeta`, verity and verification disabled | current |
 | vendor_boot / dtbo | the same name | current |
+| Boot logo | `splash`, your own start-up picture | both |
 | Signal file | `oplusstanvbk`, only from a backup of this same phone | both |
+
+Images the phone's bootloader doesn't take (on the OnePlus 13: anything but the boot images, `recovery`, `dtbo`,
+`modem` and `vbmeta`) are written from fastbootd instead; OPxFlasher picks the way by itself.
 
 A file whose name says what it is (`init_boot_a.img`, `magisk_patched-30100.img`) sets the partition too.
 
@@ -638,7 +642,7 @@ Catalog answers are cached, and OPxFlasher only asks the catalog when you open i
 
 ## Convert to a full ROM
 
-**ROM check → Convert to full ROM...** (or `opx rom convert`) turns a ROM into a package you can
+**ROMs → Build a full ROM...** (or `opx rom convert`) turns a ROM into a package you can
 install from a custom recovery, keeping your data:
 
 - **Input:** a full OTA zip (for example one from Official ROMs), a `payload.bin`, a folder of
@@ -678,6 +682,12 @@ install from a custom recovery, keeping your data:
   **Keep my custom recovery** (`--keep-recovery`): the ROM's recovery is left out of the zip
   (`...-keeprec.zip`), so AERA / OrangeFox stays installed. The Flash dialog has the same option
   when flashing from the PC.
+
+  **Keep my boot logo** (`--keep-logo`): for a phone with its own start-up picture. The ROM's `splash` is left
+  out (`...-keeplogo.zip`), so yours stays in both slots. The same box is in Official ROMs and in the flash window
+  (also for route B), and once ticked it stays ticked for your next ROM. *Full stock* unticks it for that flash.
+  An update installed by the phone's own updater still writes its own logo. With a custom logo, keep the
+  bootloader unlocked.
 
   **Convert ready** (`--ready-for <backup>`): for changing region (e.g. China → Global) with one
   flash in recovery. The zip (`...-ready-<model>.zip`) carries **this phone's own** `oplusstanvbk` /
@@ -834,8 +844,12 @@ flash, wipe or reboot anything; protected apps stay protected, and every removal
 - **Phone page:** model and variant (e.g. *OnePlus 13 China (PJZ110)*), build, Android,
   security patch, active slot, bootloader locked/unlocked, root access and this phone's
   **last backup** (or a reminder to make one before flashing).
-- **Log** (bottom of the window): the newest line is always shown; **Show log** opens the rest.
-- **Export log...** (next to it): saves the log, app/OS versions, phone details and the
+- **Terminal** (bottom of the window, **Show terminal**): every adb and fastboot command OPxFlasher runs, live
+  with its output, and OPxFlasher's own messages in between. It opens by itself when a backup or flash starts;
+  drag its top edge to resize it. The windows that download, verify, build a ROM or fix the bootloader have one
+  too. Long answers are cut after 40 lines, and a question repeated while waiting is shown once. **Log** next to
+  it shows OPxFlasher's messages only.
+- **Export log...** (next to it): saves the log, the terminal, app/OS versions, phone details and the
   last flash journals as a zip for a GitHub issue. Serial numbers are hidden.
 - **Check for updates:** asks GitHub for newer releases (including release candidates) only
   when you click it. OPxFlasher sends nothing on its own.
