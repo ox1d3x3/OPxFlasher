@@ -121,6 +121,22 @@ def partial_download(folder: Path, release: Release) -> Path | None:
     return None
 
 
+def discard_partial(folder: Path, release: Release) -> None:
+    """Delete a stopped download of this release (never a finished package)."""
+    for name in dict.fromkeys((release.filename, release.legacy_filename)):
+        for suffix in (".part", ".part.json"):
+            (Path(folder) / (name + suffix)).unlink(missing_ok=True)
+
+
+def finished_download(folder: Path, release: Release) -> Path | None:
+    """This release's package, when it's in `folder` already and complete by its size."""
+    path = Path(folder) / release.filename
+    try:
+        return path if release.size and path.stat().st_size == release.size else None
+    except OSError:
+        return None
+
+
 def _adopt_legacy_partial(dest_dir: Path, release: Release) -> None:
     """A download paused before names carried the version resumes under the new name."""
     new, old = Path(dest_dir) / release.filename, Path(dest_dir) / release.legacy_filename
@@ -359,6 +375,20 @@ def download(release: Release, dest_dir: Path,
     if not release.source_url.startswith("https://"):
         raise CatalogError("This release has no secure download link.")
     _adopt_legacy_partial(dest_dir, release)
+    have = finished_download(dest_dir, release)
+    if have is not None:  # downloaded before: check it instead of fetching gigabytes again
+        if stage:
+            stage(f"Already downloaded: checking {have.name} ({'MD5 and zip' if release.md5 else 'zip'})...")
+        try:
+            otadl.verify_package(have, release.md5, release.size, progress, cancel)
+            if stage:
+                stage(f"{have.name} is complete" + (" (MD5 verified)." if release.md5 else "."))
+            return have
+        except otadl.Paused as e:
+            raise DownloadPaused(str(e)) from e
+        except otadl.DownloadError:
+            if stage:
+                stage("The file that was there is damaged: downloading it again.")
     try:
         return otadl.fetch(
             release.source_url, dest_dir / release.filename,

@@ -101,19 +101,31 @@ class TerminalView(QPlainTextEdit):
                 fmt.setFontWeight(QFont.Weight.DemiBold)
             self._formats[kind] = fmt
         self._seen = 0
+        # At the newest line until the user scrolls up. Not decided by where the bar is: before the box has its
+        # size, and when that changes, the bar's range is wrong for a moment.
+        self._follow = True
+        bar = self.verticalScrollBar()
+        bar.actionTriggered.connect(lambda _a: self._user_scrolled(bar.sliderPosition()))
+        bar.rangeChanged.connect(lambda *_: self._to_newest())
         feed().updated.connect(self.refresh)
+
+    def _user_scrolled(self, to: int) -> None:
+        self._follow = to >= self.verticalScrollBar().maximum() - 2
+
+    def _to_newest(self) -> None:
+        if self._follow:
+            self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt)
         super().showEvent(event)
         self.refresh()
+        self._to_newest()
 
     def refresh(self) -> None:
         new, count = feed().since(self._seen) if self.isVisible() else ([], self._seen)
         if not new:
             return
         self._seen = count
-        bar = self.verticalScrollBar()
-        follow = bar.value() >= bar.maximum() - 4  # scrolled up to read: stays there
         cur = QTextCursor(self.document())
         cur.movePosition(QTextCursor.MoveOperation.End)
         cur.beginEditBlock()
@@ -130,11 +142,11 @@ class TerminalView(QPlainTextEdit):
             else:
                 cur.insertText(text, self._formats["note"])
         cur.endEditBlock()
-        if follow:
-            bar.setValue(bar.maximum())
+        self._to_newest()
 
     def clear(self) -> None:
         self._seen = feed().count
+        self._follow = True
         super().clear()
 
 

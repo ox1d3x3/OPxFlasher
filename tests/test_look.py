@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QPushButton, QScrollArea  # noqa: E402
-from test_gui import settle, window  # noqa: E402, F401
+from test_gui import settle, until, window  # noqa: E402, F401
 
 from opx import presets  # noqa: E402
 
@@ -219,13 +219,10 @@ def test_the_terminal_keeps_steps_and_commands_in_order(styled, fb_state, tmp_pa
     tab.no_backup.setChecked(True)
     tab.check()
     tab.confirm.setText("FLASH")
-    start = len(feed().text())
+    start = feed().count  # not a place in the text: that moves once the oldest lines are dropped
     tab.flash_btn.click()
-    for _ in range(10):
-        settle(app)
-        if not win.busy:
-            break
-    text = feed().text()[start:]
+    until(app, lambda: not win.busy, 60)
+    text = "".join(("$ " if kind == "cmd" else "") + t for kind, t in feed().since(start)[0])
     order = ["[3/4] Flash boot.img", "$ fastboot flash boot_", "done: wrote boot_", "[4/4]", "$ fastboot reboot"]
     at = [text.index(o) for o in order]
     assert at == sorted(at), text
@@ -259,24 +256,20 @@ def _own_settings(monkeypatch, tmp_path):
     QApplication.instance() or QApplication([])
 
 
-DIALOGS = ("about", "arb", "catalog", "convert", "fixboot", "mirrors", "recovery", "rescue", "unlock", "verify", "wait")
+DIALOGS = ("about", "arb", "convert", "fixboot", "mirrors", "recovery", "rescue", "unlock", "verify", "wait")
 
 
 def open_dialog(name, win, tmp_path):
     import importlib
 
-    from opx import catalog
-
     mod = importlib.import_module(f"opx.gui.{name}_dialog")
     job = lambda *a, **k: None  # noqa: E731  (jobs never finish: the window as it opens)
     rom = tmp_path / "PJZ110_16.0.10.501(CN01)_a_long_official_package_name_from_the_catalog.zip"
     rom.write_bytes(b"PK")
-    assert catalog.SITE
     return {
         "about": lambda: mod.AboutDialog(win),
         "arb": lambda: mod.ArbRiskDialog(win, ["Qualcomm ARB abl: the phone's value can't be read without root."],
                                          validate=lambda: None, compare=lambda b: None),
-        "catalog": lambda: mod.CatalogDialog(win, job, "PJZ110", "16", "PJZ110_16.0.3.501(CN01)"),
         "convert": lambda: mod.ConvertDialog(win, job, str(rom)),
         "fixboot": lambda: mod.FixBootDialog(win, win.session.profile, "17", "PJZ110", "cn", win.session.adb),
         "mirrors": lambda: mod.MirrorsDialog(win, job),

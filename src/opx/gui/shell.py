@@ -276,12 +276,14 @@ class DeviceCard(QFrame):
 
 
 class Sidebar(QFrame):
-    def __init__(self, pages: Pages, entries: list[tuple[str, int]], foot: QWidget):
-        """`entries`: (icon, page index) in order. Page 0 is the phone's own, opened by its card."""
+    def __init__(self, pages: Pages, entries: list[tuple[str, int]], foot: QWidget, under: dict[int, int] | None = None):
+        """`entries`: (icon, page index) in order. Page 0 is the phone's own, opened by its card.
+        `under`: pages without a row of their own, and the page whose row stays lit for them."""
         super().__init__()
         self.setObjectName("sidebar")
         self.setFixedWidth(SIDEBAR_WIDTH)
         self.pages = pages
+        self._under = under or {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 14, 10, 12)
         lay.setSpacing(12)
@@ -299,6 +301,7 @@ class Sidebar(QFrame):
             item.setToolTip(pages.tabToolTip(i))
             self.nav.addItem(item)
         self.nav.currentRowChanged.connect(self._picked)
+        self.nav.itemClicked.connect(lambda item: self._picked(self.nav.row(item)))  # the lit row again: back to it
         lay.addWidget(self.nav, 1)
         lay.addWidget(foot)
         pages.currentChanged.connect(self._sync)
@@ -310,6 +313,7 @@ class Sidebar(QFrame):
 
     def _sync(self, index: int) -> None:
         self.nav.blockSignals(True)
+        index = self._under.get(index, index)
         if index in self._index:
             self.nav.setCurrentRow(self._index.index(index))
         else:
@@ -325,6 +329,7 @@ class ElidedLabel(QLabel):
     def __init__(self):
         super().__init__()
         self._full = ""
+        self.quiet = False  # keeps its text, shows none
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
 
     def set_full(self, text: str) -> None:
@@ -337,7 +342,7 @@ class ElidedLabel(QLabel):
         self._fit()
 
     def _fit(self) -> None:
-        self.setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight, max(0, self.width() - 2)))
+        self.setText("" if self.quiet else self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight, max(0, self.width() - 2)))
 
 
 class LogDrawer(QWidget):
@@ -389,7 +394,6 @@ class LogDrawer(QWidget):
         self.box.hide()
         lay.addWidget(self.bar)
         lay.addWidget(self.box, 1)
-        self._open = False
         self._fit(False)
 
     def _fit(self, on: bool) -> None:
@@ -402,13 +406,13 @@ class LogDrawer(QWidget):
         self.toggle.setText(tr("Hide terminal") if on else tr("Show terminal"))
         for b in (self.terminal_btn, self.log_btn):
             b.setVisible(on)
-        self.last.setText("") if on else self.last.set_full(self.last.toolTip())
-        self._open = on
+        self.last.quiet = on  # the terminal has it
+        self.last.set_full(self.last.toolTip())
         self._fit(on)
         split = self.parentWidget()
-        if on and isinstance(split, QSplitter):
-            total = sum(split.sizes())
-            split.setSizes([total - 250, 250])
+        if isinstance(split, QSplitter):  # closed: its room goes back to the page
+            total, own = sum(split.sizes()), 250 if on else self.bar.sizeHint().height()
+            split.setSizes([total - own, own])
 
     def open_terminal(self) -> None:
         """An operation starts: show what it does."""
@@ -427,5 +431,3 @@ class LogDrawer(QWidget):
         lines = text.strip().splitlines()
         if lines:
             self.last.set_full(lines[-1])
-            if self._open:  # the terminal has it
-                self.last.setText("")

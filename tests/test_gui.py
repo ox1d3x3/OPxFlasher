@@ -1,5 +1,6 @@
 import json
 import os
+import time
 
 import pytest
 
@@ -20,6 +21,24 @@ def settle(app, cycles=200):
     for _ in range(cycles):
         QThreadPool.globalInstance().waitForDone(50)
         app.processEvents()
+
+
+def until(app, true, seconds=20):
+    """Downloads run in their own thread, not in the pool `settle` waits for."""
+    end = time.monotonic() + seconds
+    while not true() and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.005)
+    app.processEvents()
+    assert true()
+
+
+def rom_page(app, win, folder, model="PJZ110", android="", build="", **more):
+    page = win.catalog_page
+    page.folder_edit.setText(str(folder))
+    page.open(model, android, build, **more)
+    settle(app)
+    return page
 
 
 @pytest.fixture
@@ -483,13 +502,12 @@ def test_gui_official_roms_dialog(window, monkeypatch, tmp_path):
     from test_catalog import PKG, SAMPLE
 
     from opx import catalog
-    from opx.gui import catalog_dialog as cd
+    from opx.gui import catalog_page as cd
 
     app, win = window
     releases = [catalog.Release.from_json(r) for r in SAMPLE["releases"]]
     monkeypatch.setattr(cd.catalog, "for_phone", lambda model: [r for r in releases if r.model == model])
     monkeypatch.setattr(cd.catalog, "fetch", lambda **kw: releases)
-    monkeypatch.setattr(cd.QFileDialog, "getExistingDirectory", lambda *a, **k: str(tmp_path))
 
     def fake_download(rel, folder, progress=None, cancel=None, stage=None, android="", build=""):
         stage("Asking the official server for the package...")
@@ -500,8 +518,7 @@ def test_gui_official_roms_dialog(window, monkeypatch, tmp_path):
 
     monkeypatch.setattr(cd.catalog, "download", fake_download)
 
-    dlg = cd.CatalogDialog(win, win._dialog_job, "PJZ110")
-    settle(app)
+    dlg = rom_page(app, win, tmp_path)
     assert dlg.table.rowCount() == 2
     assert dlg.selected().id == "bbb222"  # newest first
 
@@ -509,7 +526,7 @@ def test_gui_official_roms_dialog(window, monkeypatch, tmp_path):
     settle(app)
     assert dlg.table.rowCount() == 3
     eu = next(i for i, r in enumerate(dlg.releases) if r.model == "CPH2653")
-    assert "other variant" in dlg.table.item(eu, 6).text()
+    assert "Other variant" in dlg.table.item(eu, 6).text()
 
     # another variant asks first; cancelling downloads nothing
     asked = []
@@ -518,13 +535,14 @@ def test_gui_official_roms_dialog(window, monkeypatch, tmp_path):
     dlg.table.selectRow(eu)
     dlg.download()
     settle(app)
-    assert asked and "CPH2653" in asked[0] and dlg.downloaded is None
+    assert asked and "CPH2653" in asked[0] and not win.downloads.items
 
     dlg.table.selectRow(0)
     dlg.download()
-    settle(app)
-    assert dlg.downloaded == tmp_path / releases[1].filename
-    assert dlg.result() == cd.Dialog.DialogCode.Accepted
+    d = win.downloads.active
+    assert d is not None and not win.busy  # the phone and the rest of the app stay usable
+    until(app, lambda: d.state == "done")
+    assert d.result_path == d.downloaded == tmp_path / releases[1].filename and win.downloads.active is None
 
 
 def test_gui_flash_image_tab(window, monkeypatch, tmp_path, fb_state):
@@ -1151,13 +1169,11 @@ def test_gui_official_roms_pause_and_resume(window, monkeypatch, tmp_path):
     from test_catalog import PKG, SAMPLE
 
     from opx import catalog
-    from opx.gui import catalog_dialog as cd
+    from opx.gui import catalog_page as cd
 
     app, win = window
     releases = [catalog.Release.from_json(r) for r in SAMPLE["releases"]]
     monkeypatch.setattr(cd.catalog, "for_phone", lambda model: [r for r in releases if r.model == model])
-    asked = []
-    monkeypatch.setattr(cd.QFileDialog, "getExistingDirectory", lambda *a, **k: asked.append(1) or str(tmp_path))
     calls = []
 
     def fake_download(rel, folder, progress=None, cancel=None, stage=None, android="", build=""):
@@ -1174,15 +1190,17 @@ def test_gui_official_roms_pause_and_resume(window, monkeypatch, tmp_path):
         return out
 
     monkeypatch.setattr(cd.catalog, "download", fake_download)
-    dlg = cd.CatalogDialog(win, win._dialog_job, "PJZ110", "16", "BP2A.250605.015")
-    settle(app)
+    dlg = rom_page(app, win, tmp_path, "PJZ110", "16", "BP2A.250605.015")
     dlg.download()
-    settle(app)
-    assert dlg.download_btn.text() == "Resume download" and "paused" in dlg.status.text()
-    assert dlg.progress.isVisibleTo(dlg)  # keeps showing how far it got
-    dlg.download()  # resume: same folder, no second folder question
-    settle(app)
-    assert asked == [1] and calls[1][0] == tmp_path and dlg.downloaded == tmp_path / releases[1].filename
+    d = win.downloads.active
+    until(app, lambda: d.state == "paused")
+    win.downloads_panel.open()
+    card = win.downloads_panel.cards[d]
+    assert card.resume_btn.isVisibleTo(card) and card.bar.isVisibleTo(card) and card.bar.value() == 500
+    assert "Paused" in card.state.text() and "Paused" in win.downloads_btn.toolTip()
+    card.resume_btn.click()  # the same folder, nothing asked again
+    until(app, lambda: d.state == "done")
+    assert calls[1][0] == tmp_path and d.downloaded == tmp_path / releases[1].filename
     assert calls[0][1:] == ("16", "BP2A.250605.015")  # the phone's own Android version and build
     log = win.log.toPlainText()
     assert "Downloading over 4 connection(s)" in log and "Download paused" in log and "Resuming from" in log
@@ -1374,12 +1392,11 @@ def test_gui_download_and_convert(window, monkeypatch, tmp_path):
     from test_verify import boot_set
 
     from opx import catalog
-    from opx.gui import catalog_dialog as cd
+    from opx.gui import catalog_page as cd
 
     app, win = window
     releases = [catalog.Release.from_json(r) for r in SAMPLE["releases"]]
     monkeypatch.setattr(cd.catalog, "for_phone", lambda model: [r for r in releases if r.model == model])
-    monkeypatch.setattr(cd.QFileDialog, "getExistingDirectory", lambda *a, **k: str(tmp_path / "dl"))
     (tmp_path / "dl").mkdir()
     src, _ = make_ota(tmp_path, parts={**boot_set(), **{n: os.urandom(8192) for n in LOGICAL}})
 
@@ -1389,19 +1406,16 @@ def test_gui_download_and_convert(window, monkeypatch, tmp_path):
         return out
 
     monkeypatch.setattr(cd.catalog, "download", fake_download)
-    dlg = cd.CatalogDialog(win, win._dialog_job, "PJZ110", "16", "BP2A.250605.015")
-    settle(app)
+    dlg = rom_page(app, win, tmp_path / "dl", "PJZ110", "16", "BP2A.250605.015")
     assert dlg.for_opx.isChecked() and not dlg.for_recovery.isChecked()  # OPxFlasher by default
     dlg.for_opx.setChecked(False)
     assert not dlg.convert_btn.isEnabled()  # nothing to make
     dlg.for_opx.setChecked(True)
     dlg.download_and_convert()
-    for _ in range(200):
-        settle(app, 5)
-        if dlg.converted:
-            break
-    assert set(dlg.converted) == {"folder"} and dlg.converted["folder"].is_dir()
-    assert dlg.result_path == dlg.converted["folder"] and dlg.downloaded.exists()
+    d = win.downloads.active
+    until(app, lambda: d.state == "done")
+    assert set(d.converted) == {"folder"} and d.converted["folder"].is_dir()
+    assert d.result_path == d.converted["folder"] and d.downloaded.exists()
     assert "Convert: Image folder:" in win.log.toPlainText()
 
 
@@ -1518,10 +1532,15 @@ def test_gui_phone_picture_follows_the_phone(window, monkeypatch, fb_state):
 def test_gui_is_organised_by_task(window):
     app, win = window
     names = [win.tabs.tabText(i) for i in range(win.tabs.count())]
-    assert names == ["Phone", "Backup", "ROMs", "Flash ROM", "Root", "Flash image", "Signal / region", "Apps", "Diagnostics"]
+    assert names == ["Phone", "Backup", "ROMs", "Flash ROM", "Root", "Flash image", "Signal / region", "Apps", "Diagnostics",
+                     "Official ROMs"]
     assert all(win.tabs.tabToolTip(i) for i in range(win.tabs.count()))
     nav = [win.sidebar.nav.item(i).text() for i in range(win.sidebar.nav.count())]
-    assert nav == names[1:]  # the phone's own page opens from its card
+    assert nav == names[1:-1]  # the phone's own page opens from its card, Official ROMs from the ROMs page
+    win.tabs.setCurrentWidget(win.catalog_page)
+    assert win.sidebar.nav.currentItem().text() == "ROMs"  # it belongs there
+    win.sidebar.nav.itemClicked.emit(win.sidebar.nav.currentItem())
+    assert win.tabs.current_page() is win.build_tab
     win.sidebar.nav.setCurrentRow(nav.index("Root"))
     assert win.tabs.current_page() is win.root_tab
     win.tabs.setCurrentWidget(win.phone_tab)
@@ -1892,7 +1911,7 @@ def test_gui_official_roms_recovery_zip_for_china_hardware(window, monkeypatch, 
     from test_rom_install import _ota17
 
     from opx import catalog
-    from opx.gui import catalog_dialog as cd
+    from opx.gui import catalog_page as cd
 
     app, win = window
     (tmp_path / "src").mkdir()
@@ -1900,7 +1919,6 @@ def test_gui_official_roms_recovery_zip_for_china_hardware(window, monkeypatch, 
     rels = [catalog.Release("r17", "OP 13", "EU", "CPH2653", "17.0.0.102(EX01)", size=ota.stat().st_size),
             catalog.Release("r16", "OP 13", "EU", "CPH2653", "16.0.10.501(EX01)")]
     monkeypatch.setattr(cd.catalog, "for_phone", lambda model: rels)
-    monkeypatch.setattr(cd.QFileDialog, "getExistingDirectory", lambda *a, **k: str(tmp_path / "dl"))
     (tmp_path / "dl").mkdir()
 
     def fake_download(rel, folder, progress=None, cancel=None, stage=None, android="", build=""):
@@ -1910,8 +1928,7 @@ def test_gui_official_roms_recovery_zip_for_china_hardware(window, monkeypatch, 
 
     monkeypatch.setattr(cd.catalog, "download", fake_download)
     monkeypatch.setattr(win, "current_hardware", lambda: "")
-    dlg = cd.CatalogDialog(win, win._dialog_job, "CPH2653")
-    settle(app)
+    dlg = rom_page(app, win, tmp_path / "dl", "CPH2653")
     dlg.table.selectRow(next(i for i, r in enumerate(dlg.releases) if r.id == "r17"))
     assert not dlg.hw_cn.isVisibleTo(dlg)  # image folder only: the hardware is asked when flashing
     dlg.for_recovery.setChecked(True)
@@ -1927,25 +1944,23 @@ def test_gui_official_roms_recovery_zip_for_china_hardware(window, monkeypatch, 
     assert dlg.keep_recovery.isEnabled() and not dlg.keep_recovery.isChecked()
     dlg.keep_recovery.setChecked(True)
     dlg.download_and_convert()
-    for _ in range(300):
-        settle(app, 5)
-        if dlg.converted:
-            break
-    made = dlg.converted["zip"]
-    assert set(dlg.converted) == {"zip"} and made.name.endswith("-keeprec-cnhw.zip")
+    d = win.downloads.active
+    until(app, lambda: d.state == "done")
+    made = d.converted["zip"]
+    assert set(d.converted) == {"zip"} and made.name.endswith("-keeprec-cnhw.zip")
     import zipfile
 
     with zipfile.ZipFile(made) as z:  # AERA stays; abl / engineering_cdt stay the phone's own
         images = {n.rsplit("/", 1)[-1].split(".")[0] for n in z.namelist() if "/images/" in n or n.startswith("images/")}
     assert images and not images & {"recovery", "abl", "engineering_cdt"}
     assert "keeping the custom recovery" in win.log.toPlainText()
-    assert dlg.result_path == dlg.converted["zip"]
+    assert d.result_path == d.converted["zip"]
     assert "for China hardware" in win.log.toPlainText()
 
 
 def test_release_needs_hardware():
     from opx import catalog
-    from opx.gui.catalog_dialog import release_needs_hardware
+    from opx.gui.downloads import release_needs_hardware
 
     def rel(model, version):
         return catalog.Release("x", "", "", model, version)

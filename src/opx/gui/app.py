@@ -9,7 +9,7 @@ from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QKeySequence, QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -48,8 +48,10 @@ from opx import root as rootmod
 from opx.gui import theme
 from opx.gui.apps_tab import AppsTab
 from opx.gui.boxes import QCheckBox, QRadioButton
-from opx.gui.catalog_dialog import CatalogDialog
+from opx.gui.catalog_page import CatalogPage
 from opx.gui.diag_tab import DiagTab
+from opx.gui.downloads import BUILDING, DownloadManager
+from opx.gui.downloads_panel import DownloadsButton, DownloadsPanel
 from opx.gui.flash_dialog import FlashDialog
 from opx.gui.icon import app_icon, set_windows_app_id
 from opx.gui.image_tab import ImageTab
@@ -139,6 +141,8 @@ class MainWindow(QMainWindow):
         self.poll_timer = QTimer(self)
         self.poll_timer.setInterval(self.POLL_MS)
         self.poll_timer.timeout.connect(self.poll_devices)
+        self.downloads = DownloadManager(self, say=self.say)
+        self.downloads.finished.connect(self._download_finished)
         self._build_ui()
         self._update_buttons()
 
@@ -353,7 +357,7 @@ class MainWindow(QMainWindow):
         self.catalog_btn = Tile("download", tr("Official ROMs..."),
                                 tr("Download the newest one for your phone from the maker's own servers"), checkable=False)
         self.catalog_btn.setToolTip("Download an official ROM for your phone (OTA catalog by Daniel Springer)")
-        self.catalog_btn.clicked.connect(self.open_catalog)
+        self.catalog_btn.clicked.connect(lambda: self.open_catalog())
         self.verify_btn = Tile("check", tr("Verify ROM..."), tr("Every byte checked: complete, undamaged, and who can install it"),
                                checkable=False)
         self.verify_btn.setToolTip(tr("Is this ROM complete and undamaged, and can OPxFlasher / OrangeFox / AERA "
@@ -530,13 +534,20 @@ class MainWindow(QMainWindow):
         ):
             self.tabs.add_page(widget, name, tip, header=widget is not phone_tab)  # that one starts with the phone
             entries.append((icon, self.tabs.count() - 1))
+        # opened from the ROMs page, so it has no row of its own in the sidebar
+        self.build_tab = build_tab
+        self.catalog_page = CatalogPage(self)
+        self.catalog_page.back_btn.clicked.connect(lambda: self.tabs.setCurrentWidget(self.build_tab))
+        self.tabs.add_page(self.catalog_page, tr("Official ROMs"),
+                           tr("Downloads run in the background: go on using OPxFlasher meanwhile"))
+        under = {self.tabs.count() - 1: 2}
 
         self.version_label = QLabel()
         self.version_label.setObjectName("fine")
         self.version_label.setWordWrap(True)
         self.version_label.setOpenExternalLinks(True)
         self.version_label.setToolTip(tr("Help > About OPxFlasher for details"))
-        self.sidebar = Sidebar(self.tabs, entries[1:], self.version_label)
+        self.sidebar = Sidebar(self.tabs, entries[1:], self.version_label, under)
         self.status_dot, self.status_text = self.sidebar.device.dot, self.sidebar.device.status
 
         self.export_log_btn = QPushButton(tr("Export log..."))
@@ -577,6 +588,17 @@ class MainWindow(QMainWindow):
         from opx import about, i18n
 
         bar = self.menuBar()
+        self.downloads_btn = DownloadsButton(self.downloads)
+        if bar.isNativeMenuBar():  # macOS shows the menus at the top of the screen, not in the window
+            self.banner_gap.insertWidget(0, self.downloads_btn, 0, Qt.AlignRight)
+        else:
+            bar.setCornerWidget(self.downloads_btn, Qt.TopRightCorner)
+            # the menu bar only looks at its corner's size when it's resized itself
+            self.downloads_btn.resized.connect(
+                lambda: QApplication.sendEvent(bar, QResizeEvent(bar.size(), bar.size())))
+        self.downloads_panel = DownloadsPanel(self, self.downloads, self.downloads_btn)
+        self.downloads_panel.use.connect(self.use_download)
+        self.downloads_panel.browse.connect(self.open_catalog)
 
         def act(menu, text, slot, shortcut=None, tip=None):
             a = QAction(text, self)
@@ -624,6 +646,7 @@ class MainWindow(QMainWindow):
 
         roms = bar.addMenu(tr("&ROMs"))
         act(roms, tr("Official ROMs..."), self.open_catalog)
+        act(roms, tr("Downloads"), self.downloads_panel.open, "Ctrl+J")
         act(roms, tr("Verify ROM..."), self.open_verify)
         roms.addSeparator()
         catalog = self.catalog_menu = roms.addMenu(tr("ROM catalog"))
@@ -802,6 +825,7 @@ class MainWindow(QMainWindow):
         self.pool.start(job)
 
     def _job_failed(self, exc: BaseException) -> None:
+        self._flash_after_check = False
         self._set_busy(False)
         self.say(f"Error: {exc}")
         QMessageBox.warning(self, "OPxFlasher", str(exc))
@@ -1058,6 +1082,8 @@ class MainWindow(QMainWindow):
     def start_up(self) -> None:
         """Put the built-in adb and fastboot in place (first start, or a newer release), then look for phones."""
         from opx.tools import bundled_tools_dir, install_bundled_tools
+
+        self.downloads.restore()
 
         if not bundled_tools_dir().is_dir():  # not a portable build
             self.check_tools()
@@ -1569,36 +1595,58 @@ class MainWindow(QMainWindow):
         box.exec()
         if box.clickedButton() is not go:
             return
-        dlg = CatalogDialog(self, self._dialog_job, inst.model, self.session.props.get("ro.build.version.release", "")
-                            if self.session else "", self.session.props.get("ro.build.id", "") if self.session else "",
-                            select_id=rel.id, headline=tr("Update for your phone:") + f" {rel.version}")
-        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.downloaded:
-            self.say(f"Downloaded {dlg.downloaded}; checking it against the phone, then the flash window opens.")
-            self.tabs.setCurrentWidget(self.rom_tab)
-            self.rom_edit.setText(str(dlg.result_path))
-            self._flash_after_check = True
-            self.check_rom()
+        self.open_catalog(inst.model, inst.region, rel.id, tr("Update for your phone:") + f" {rel.version}")
 
-    def open_catalog(self) -> None:
-        model = self.session.props.get("ro.product.model", "") if self.session else ""
-        if not model:
-            from PySide6.QtWidgets import QInputDialog
+    def open_catalog(self, model: str = "", region: str = "", select_id: str = "", headline: str = "") -> None:
+        """The Official ROMs page, for the connected phone (or the model typed there)."""
+        from opx import update as up
 
-            # phone not in Android (fastboot, boot loop): ask for the model number
-            text, ok = QInputDialog.getText(
-                self, tr("Official ROMs"),
-                tr("Phone model number (Settings > About phone, or the box), e.g. PJZ110 or CPH2653:"))
-            model = text.strip().upper() if ok else ""
-            if not model:
-                return
         props = self.session.props if self.session else {}
-        dlg = CatalogDialog(self, self._dialog_job, model, props.get("ro.build.version.release", ""),
-                            props.get("ro.build.id", ""))
-        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.downloaded:
-            self.say(f"Done: downloaded {dlg.downloaded}"
-                     + (f", converted to {dlg.result_path}" if dlg.result_path != dlg.downloaded else ""))
-            self.rom_edit.setText(str(dlg.result_path))
-            self.check_rom()
+        prof = self.session.profile if self.session else None
+        if not region and prof is not None:
+            region = up.region_code(prof.region_of(props.get("ro.product.name", ""))
+                                    or prof.region_of(props.get("ro.product.model", "")))
+        try:
+            hardware = hwm.flash_mode(self.current_hardware())
+        except Exception:  # noqa: BLE001 - a guess only; the owner can still choose
+            hardware = ""
+        self.downloads_panel.close_panel()
+        self.catalog_page.open(model or props.get("ro.product.model", ""), props.get("ro.build.version.release", ""),
+                               props.get("ro.build.id", ""), region, hardware, select_id, headline)
+        self.tabs.setCurrentWidget(self.catalog_page)
+
+    def _download_finished(self, d) -> None:
+        """In the background, whatever the user is doing: only the button changes and the taskbar tells it."""
+        QApplication.alert(self)
+
+    def use_download(self, d) -> None:
+        """Downloads > Use this ROM: choose it and check it against the phone."""
+        if self.busy:
+            QMessageBox.information(self, tr("Downloads"), tr("The phone is in use. Try again when that's finished."))
+            return
+        path = d.result_path
+        if path is None or not path.exists():
+            QMessageBox.warning(self, tr("Downloads"), tr("It isn't there any more:") + f" {path}")
+            return
+        self.downloads_panel.close_panel()
+        self.tabs.setCurrentWidget(self.rom_tab)
+        self.rom_edit.setText(str(path))
+        self._flash_after_check = d.is_update
+        self.check_rom()
+
+    def closeEvent(self, event) -> None:  # noqa: N802 (Qt)
+        d = self.downloads.active
+        if d is not None and not d.cancel.is_set():  # not one that's stopping already
+            text = (tr("A full ROM is being built. If you quit, the download is kept and building starts again next time.")
+                    if d.state == BUILDING else
+                    tr("A ROM is downloading. If you quit, it pauses, and you can resume it next time."))
+            if QMessageBox.question(self, tr("Quit OPxFlasher?"), text + f"\n\n{d.title}",
+                                    QMessageBox.StandardButton.Close | QMessageBox.StandardButton.Cancel,
+                                    QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Close:
+                event.ignore()
+                return
+        self.downloads.shutdown()
+        super().closeEvent(event)
 
     def unlock_bootloader(self) -> None:
         from opx.gui.unlock_dialog import UnlockDialog
