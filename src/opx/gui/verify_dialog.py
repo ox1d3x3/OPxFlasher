@@ -8,8 +8,6 @@ from pathlib import Path
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QCheckBox,
-    QDialog,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
@@ -22,20 +20,22 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from opx.gui import theme
+from opx.gui.boxes import Dialog, QCheckBox
 from opx.i18n import tr
 from opx.rom import verify as vf
 
 STATUS_TEXT = {vf.OK: "OK", vf.WARN: "Warning", vf.FAIL: "FAILED", vf.INFO: "Info"}
-STATUS_COLOUR = {vf.OK: "#5fd38d", vf.WARN: "#f0c24b", vf.FAIL: "#ff6b63", vf.INFO: "#9aa3b5"}
+STATUS_COLOUR = {vf.OK: "good", vf.WARN: "warn", vf.FAIL: "bad", vf.INFO: "muted"}
 TARGET_TEXT = {vf.YES: "Ready", vf.CONVERT: "After converting", vf.NO: "No"}
-VERDICT_COLOUR = {"VERIFIED": "#1d4d2b", "VERIFIED WITH WARNINGS": "#4d3b12", "FAILED": "#5c1d1b"}
+VERDICT_FILL = {"VERIFIED": "good", "VERIFIED WITH WARNINGS": "warn", "FAILED": "bad"}
 
 
 def human(n: int) -> str:
     return vf._size(n)
 
 
-class VerifyDialog(QDialog):
+class VerifyDialog(Dialog):
     """`run_job(fn, done, failed, event=None)` as in ConvertDialog. When the user asks to
     convert afterwards, `convert_requested` is True and the dialog is accepted."""
 
@@ -68,11 +68,9 @@ class VerifyDialog(QDialog):
         layout.addWidget(self.verdict)
 
         self.table = QTableWidget(0, 3)
-        self.table.setShowGrid(False)
-        self.table.setAlternatingRowColors(True)
+        theme.table(self.table)
         self.table.setHorizontalHeaderLabels([tr("Result"), tr("Check"), tr("Details")])
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setWordWrap(True)
         layout.addWidget(self.table, 1)
@@ -116,7 +114,7 @@ class VerifyDialog(QDialog):
         self.table.setRowCount(0)
         self.targets.setText("")
         self.verdict.setText(tr("Verifying..."))
-        self.verdict.setStyleSheet("")
+        theme.fill(self.verdict, "")
         self.progress.setRange(0, 0)
         self.progress.show()
         self._update_buttons()
@@ -144,12 +142,12 @@ class VerifyDialog(QDialog):
             "VERIFIED WITH WARNINGS": tr("VERIFIED with warnings - read them below"),
             "FAILED": tr("FAILED - don't flash this ROM"),
         }[rep.verdict] + ("" if rep.deep else "  " + tr("(quick check)")))
-        self.verdict.setStyleSheet(f"background:{VERDICT_COLOUR[rep.verdict]}")
+        theme.fill(self.verdict, VERDICT_FILL[rep.verdict])
         shown = rep.sorted_findings()
         self.table.setRowCount(len(shown))
         for r, f in enumerate(shown):
             cell = QTableWidgetItem(STATUS_TEXT[f.status])
-            cell.setForeground(QColor(STATUS_COLOUR[f.status]))
+            cell.setForeground(QColor(theme.colour(STATUS_COLOUR[f.status])))
             self.table.setItem(r, 0, cell)
             self.table.setItem(r, 1, QTableWidgetItem(f.area))
             self.table.setItem(r, 2, QTableWidgetItem(f.text))
@@ -170,7 +168,7 @@ class VerifyDialog(QDialog):
             self.verdict.setText(tr("Stopped."))
         else:
             self.verdict.setText(tr("Verify failed:") + f" {exc}")
-            self.verdict.setStyleSheet(f"background:{VERDICT_COLOUR['FAILED']}")
+            theme.fill(self.verdict, "bad")
         self.status.setText("")
         self._update_buttons()
 

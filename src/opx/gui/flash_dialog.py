@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
     QDialog,
     QFileDialog,
     QFrame,
@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
-    QRadioButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
@@ -25,7 +24,11 @@ from PySide6.QtWidgets import (
 from opx import flash as fl
 from opx import hardware as hwm
 from opx import plan as pn
+from opx import presets
+from opx.gui import theme
+from opx.gui.boxes import Dialog, QCheckBox, QRadioButton
 from opx.gui.route_box import RouteBox
+from opx.gui.shell import FlowLayout, Tile
 from opx.i18n import tr
 from opx.rom.ota import RomInfo
 
@@ -46,17 +49,18 @@ def recovery_route_blocker(device: pn.DeviceState, report: pn.Report) -> str:
     return ""
 
 
-class FlashDialog(QDialog):
+class FlashDialog(Dialog):
     def __init__(self, parent, rom: RomInfo, device: pn.DeviceState, report: pn.Report, backup_hint: str = ""):
         super().__init__(parent)
         self.rom, self.device, self.report = rom, device, report
         self.plan: fl.FlashPlan | None = None
+        self._filling = False
         self.setWindowTitle(tr("Flash firmware"))
         self.resize(820, 860)
         outer = QVBoxLayout(self)
         content = QWidget()
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(0, 0, 8, 0)
+        layout.setContentsMargins(0, 0, 10, 0)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
@@ -64,7 +68,7 @@ class FlashDialog(QDialog):
         scroll.setWidget(content)
         outer.addWidget(scroll, 1)
 
-        head = QLabel(f"<b>Flash {rom.path.name}</b><br>to {device.label}")
+        head = QLabel(f"<b>{tr('Flash')} {escape(rom.path.name)}</b><br>{tr('to')} {escape(device.label)}")
         head.setWordWrap(True)
         layout.addWidget(head)
 
@@ -95,11 +99,27 @@ class FlashDialog(QDialog):
         self.no_backup.setToolTip(tr("A backup lets you go back if something goes wrong. Without one, the ROM can "
                                      "still be flashed again. Every other safety check stays on."))
         b_layout.addWidget(self.no_backup)
-        b_hint = QLabel(tr("Recommended: Backup tab > Critical (needs root). Without root, tick the box above."))
-        b_hint.setStyleSheet("color:#9aa3b5")
+        b_hint = QLabel(tr("Recommended: Backup page > Critical (needs root). Without root, tick the box above."))
+        theme.tone(b_hint, "muted")
         b_hint.setWordWrap(True)
         b_layout.addWidget(b_hint)
         layout.addWidget(b_box)
+
+        # one click for the usual ways to flash; the options below show (and change) what it chose
+        self.preset_box = QGroupBox(tr("Quick setup"))
+        p_layout = FlowLayout(spacing=10, cell=225)
+        self.preset_box.setLayout(p_layout)
+        p_layout.setContentsMargins(8, 8, 8, 8)
+        self.presets = {p.key: p for p in presets.flash_presets(
+            fl.region_change(report), any(i.partition == "recovery" and i.action == "flash" for i in report.items),
+            any(i.action == "conditional" for i in report.items))}
+        self.preset_tiles: dict[str, Tile] = {}
+        for key, item in self.presets.items():
+            tile = Tile(item.icon, item.title, item.text)
+            tile.clicked.connect(lambda _c=False, k=key: self.use_preset(k))
+            self.preset_tiles[key] = tile
+            p_layout.addWidget(tile)
+        layout.addWidget(self.preset_box)
 
         # options
         o_box = QGroupBox(tr("Options"))
@@ -153,23 +173,23 @@ class FlashDialog(QDialog):
                              "be on Android 16 now. Relock only on a completely stock phone "
                              "(no root, custom kernel or recovery): OPxFlasher doesn't relock."))
             note.setWordWrap(True)
-            note.setStyleSheet("color:#f0c24b")
+            theme.tone(note, "warn")
             h_layout.addWidget(note)
             self.hw_cn = QRadioButton(tr("China hardware (PJZ110, also when converted to Global)"))
             self.hw_global = QRadioButton(tr("Global hardware (CPH2653 / CPH2655 / CPH2649 from the factory)"))
             self.hw_serial = device.facts.get("serial", "")
             chosen = hwm.get(self.hw_serial)
             if chosen:
-                # the owner set it in the phone panel: use it, don't ask again
+                # the owner set it on the Phone page: use it, don't ask again
                 (self.hw_cn if hwm.flash_mode(chosen) == "cn" else self.hw_global).setChecked(True)
                 for rb in (self.hw_cn, self.hw_global):
                     rb.setEnabled(False)
                 where = QLabel(tr("This phone's hardware:") + f" <b>{hwm.label(chosen)}</b> "
-                               + tr("(set in the phone panel; change it there if it's wrong)"))
+                               + tr("(set on the Phone page; change it there if it's wrong)"))
             else:
                 if hwm.model_hint(device.facts.get("model", "")) == "cn":
                     self.hw_cn.setChecked(True)
-                where = QLabel(tr("Tip: set it once in the phone panel (Hardware) and it's remembered."))
+                where = QLabel(tr("Tip: set it once on the Phone page (Hardware) and it's remembered."))
                 for rb in (self.hw_cn, self.hw_global):
                     rb.toggled.connect(self._remember_hardware)
             where.setWordWrap(True)
@@ -196,12 +216,12 @@ class FlashDialog(QDialog):
                 "the setup that works with your SIM. Region files this ROM's vbmeta checks at boot always come "
                 "from the ROM. Changing region needs a factory reset, so Wipe data is switched on and locked."
             )
-            note.setStyleSheet("color:#9aa3b5")
+            theme.tone(note, "muted")
             note.setWordWrap(True)
             self.region_warn = QLabel(tr("Without your own region files, mobile network may not work after this "
-                                         "flash. You can still restore them later: Signal / region tab, from your "
+                                         "flash. You can still restore them later: Signal / region page, from your "
                                          "backup."))
-            self.region_warn.setStyleSheet("color:#f0c24b")
+            theme.tone(self.region_warn, "warn")
             self.region_warn.setWordWrap(True)
             self.region_warn.hide()
             r_layout.addWidget(self.keep_region_box)
@@ -221,12 +241,12 @@ class FlashDialog(QDialog):
             names = ", ".join(fl.keepable(report, device.profile.conditional))
             n_text = QLabel(tr("Not written by this flash: the phone keeps its own") + f" {names}.")
             n_text.setWordWrap(True)
-            n_text.setStyleSheet("color:#9aa3b5")
+            theme.tone(n_text, "muted")
             self.keep_region_box = QCheckBox(tr("This phone was converted from another region: also write my own "
                                                 "network files from my backup (Network essentials or Critical)"))
             self.region_warn = QLabel(tr("Choose the backup with your network files (the one made before "
                                          "converting)."))
-            self.region_warn.setStyleSheet("color:#f0c24b")
+            theme.tone(self.region_warn, "warn")
             self.region_warn.setWordWrap(True)
             self.region_warn.hide()
             n_layout.addWidget(n_text)
@@ -241,11 +261,11 @@ class FlashDialog(QDialog):
         variant = fl.overridable_blocks(report, fl.OVERRIDE_VARIANT)
         if variant:
             v_box = QGroupBox(tr("Different variant"))
-            v_box.setStyleSheet("QGroupBox { border-color: #8a5a26; }")
+            theme.tone(v_box, "warn")
             v_layout = QVBoxLayout(v_box)
             v_text = QLabel(variant[0].detail.replace(" Confirm the variant change to continue.", ""))
             v_text.setWordWrap(True)
-            v_text.setStyleSheet("color:#ffd29a")
+            theme.tone(v_text, "warn")
             self.variant_box = QCheckBox(tr("Yes, I want to flash this other variant"))
             v_layout.addWidget(v_text)
             v_layout.addWidget(self.variant_box)
@@ -256,11 +276,11 @@ class FlashDialog(QDialog):
         unknown_fw = fl.overridable_blocks(report, fl.OVERRIDE_UNKNOWN_FIRMWARE)
         if unknown_fw:
             f_box = QGroupBox(tr("Phone's current firmware is unknown"))
-            f_box.setStyleSheet("QGroupBox { border-color: #8a2b26; }")
+            theme.tone(f_box, "bad")
             f_layout = QVBoxLayout(f_box)
             f_text = QLabel(unknown_fw[0].detail)
             f_text.setWordWrap(True)
-            f_text.setStyleSheet("color:#ffb3ad")
+            theme.tone(f_text, "bad")
             self.not_updated_box = QCheckBox(tr("This phone has NOT installed any update since this backup"))
             f_layout.addWidget(f_text)
             f_layout.addWidget(self.not_updated_box)
@@ -273,13 +293,13 @@ class FlashDialog(QDialog):
                             for key in fl.RISK_OVERRIDES for c in fl.overridable_blocks(report, key)]
         if self.arb_details:
             a_box = QGroupBox(tr("Anti-rollback: your confirmation"))
-            a_box.setStyleSheet("QGroupBox { border-color: #8a2b26; }")
+            theme.tone(a_box, "bad")
             a_layout = QVBoxLayout(a_box)
             warn = QLabel(tr("OPxFlasher can't check the Qualcomm anti-rollback version here. Flashing older "
                              "firmware than the phone's can brick it permanently. Read the warning and accept the "
                              "risk yourself to continue."))
             warn.setWordWrap(True)
-            warn.setStyleSheet("color:#ffb3ad")
+            theme.tone(warn, "bad")
             self.arb_btn = QPushButton(tr("Read the warning and accept the risk..."))
             self.arb_btn.setObjectName("danger")
             self.arb_btn.clicked.connect(self._ask_arb)
@@ -325,6 +345,41 @@ class FlashDialog(QDialog):
             if edit is not None:
                 edit.textChanged.connect(self.refresh)
         self.refresh()
+
+    # --- quick setup ----------------------------------------------------------
+
+    def use_preset(self, key: str) -> None:
+        item = self.presets[key]
+        self._filling = True  # one new plan at the end, not one per box
+        if self.wipe_box.isEnabled():
+            self.wipe_box.setChecked(item.wipe)
+        self.keep_recovery_box.setChecked(item.keep_recovery and self.keep_recovery_box.isEnabled())
+        self.slot_switch_box.setChecked(False)
+        self.reboot_box.setChecked(True)
+        if self.keep_region_box is not None:  # region change: restore the phone's own; same region: nothing to restore
+            self.keep_region_box.setChecked(item.region == "own" and fl.region_change(self.report))
+        for cb in self.optional_boxes.values():
+            if cb.isEnabled():
+                cb.setChecked(item.region == "rom")
+        self._filling = False
+        self.refresh()
+
+    def _sync_presets(self) -> None:
+        """Light up the preset the options match; none once they're set by hand to something else."""
+        keep_own = self.keep_region_box is not None and self.keep_region_box.isChecked()
+        rom_region = bool(self.optional_boxes) and all(cb.isChecked() for cb in self.optional_boxes.values())
+        no_region = not any(cb.isChecked() for cb in self.optional_boxes.values())
+        change = fl.region_change(self.report)
+        found = ""
+        for key, p in self.presets.items():
+            region = ((rom_region or not self.optional_boxes) and not keep_own if p.region == "rom"
+                      else no_region and keep_own == change)
+            if (region and self.wipe_box.isChecked() == p.wipe and not self.slot_switch_box.isChecked()
+                    and self.keep_recovery_box.isChecked() == p.keep_recovery):
+                found = key
+                break
+        for key, tile in self.preset_tiles.items():
+            tile.setChecked(key == found)
 
     def _net_row(self) -> QHBoxLayout:
         """Where your own network files come from: their own backup (Network essentials is enough),
@@ -386,12 +441,12 @@ class FlashDialog(QDialog):
 
         v = self._validation()
         if v is None:
-            text, colour = tr("Not validated yet: Validate ROM / ARB compares this ROM with the build the phone runs."), "#f0c24b"
+            text, level = tr("Not validated yet: Validate ROM / ARB compares this ROM with the build the phone runs."), "warn"
         else:
             text = tr("Validated:") + " " + v.detail
-            colour = "#ff6b63" if v.result == arb.OLDER else "#9aa3b5"
+            level = "bad" if v.result == arb.OLDER else "muted"
         self.arb_status.setText(text)
-        self.arb_status.setStyleSheet(f"color:{colour}")
+        theme.tone(self.arb_status, level)
 
     def _ask_arb(self) -> None:
         from opx.gui.arb_dialog import ArbRiskDialog
@@ -466,9 +521,11 @@ class FlashDialog(QDialog):
         return steps
 
     def refresh(self) -> None:
+        if self._filling:
+            return
         backup = self.backup_edit.text().strip()
         self.route = ROUTE_RECOVERY if self.route_rec is not None and self.route_rec.isChecked() else ROUTE_PC
-        for w in self.pc_only:
+        for w in (self.preset_box, *self.pc_only):
             w.setVisible(self.route == ROUTE_PC)
         if self.keep_region_box is not None:  # the recovery zip never writes backup files
             self.keep_region_box.setEnabled(self.route == ROUTE_PC)
@@ -497,5 +554,6 @@ class FlashDialog(QDialog):
         self.preview.setPlainText("\n".join(lines))
         if self.keep_region_box is not None:
             self._sync_warn_only()
+        self._sync_presets()
         typed = self.confirm_edit.text().strip() == "FLASH"
         self.start_btn.setEnabled(self.plan.ok and typed)

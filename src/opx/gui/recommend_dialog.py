@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
-    QDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -17,6 +15,8 @@ from PySide6.QtWidgets import (
 )
 
 from opx import apps as ap
+from opx.gui import theme
+from opx.gui.boxes import Dialog, QCheckBox
 from opx.i18n import tr
 
 OP_DEBLOATER = 2  # dialog result: send the ticked apps to the OP Debloater module
@@ -25,7 +25,7 @@ STATUS_TEXT = {"remove": "will be removed", "protected": "protected: never remov
                "not installed": "not on this phone", "already removed": "already removed", "keep": "keep"}
 
 
-class RecommendDialog(QDialog):
+class RecommendDialog(Dialog):
     def __init__(self, parent, planned: list[ap.Planned], source: str):
         super().__init__(parent)
         self.setWindowTitle(tr("Debloat recommendations"))
@@ -34,7 +34,7 @@ class RecommendDialog(QDialog):
         layout = QVBoxLayout(self)
         head = QLabel(f"<b>{source}</b><br>" + tr(
             "Ticked apps are removed for your user when you press Remove. Everything can be put back from the "
-            "Apps tab (Restore last run / Restore all). Protected apps are never removed, whatever the list says."))
+            "Apps page (Restore last run / Restore all). Protected apps are never removed, whatever the list says."))
         head.setWordWrap(True)
         layout.addWidget(head)
 
@@ -52,9 +52,7 @@ class RecommendDialog(QDialog):
 
         self.table = QTableWidget(len(planned), 4)
         self.table.setHorizontalHeaderLabels([tr("Package"), tr("Level"), tr("On this phone"), tr("Why")])
-        self.table.verticalHeader().setVisible(False)
-        self.table.setShowGrid(False)
-        self.table.setAlternatingRowColors(True)
+        theme.table(self.table)
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -125,7 +123,7 @@ class RecommendDialog(QDialog):
     def _confirm(self) -> None:
         n = len(self.ticked())
         if QMessageBox.question(self, tr("Remove apps"),
-                                f"Remove {n} app(s) for your user?\n\nThis is reversible: Apps tab > Restore last run. "
+                                f"Remove {n} app(s) for your user?\n\nThis is reversible: Apps page > Restore last run. "
                                 "Removing the wrong app can break a feature (calls, camera, notifications).") \
                 == QMessageBox.Yes:
             self.accept()

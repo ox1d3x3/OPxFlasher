@@ -64,8 +64,8 @@ stopped half way, flash the 16 ROM again first (untick *Keep my custom recovery*
 ## 1. Before converting
 
 1. **Look first.** Settings → About: model, ColorOS version, build number. Write them down.
-2. **Developer options** → USB debugging and OEM unlocking on. Connect; the phone panel fills in.
-3. **Unlock** the bootloader if it isn't (Phone → Unlock bootloader...), then **root** (Root tab).
+2. **Developer options** → USB debugging and OEM unlocking on. Connect; the Phone page fills in.
+3. **Unlock** the bootloader if it isn't (Phone → Unlock bootloader...), then **root** (Root page).
 4. **Backups:** Backup → **Critical**, then **Full firmware**. Both must end with every image ok.
    **Use a backup → Verify a backup...** on both, then copy them to a second drive.
 
@@ -123,7 +123,7 @@ Don't share this zip: it holds your phone's files.
 - **SIM, calls, mobile data, VoLTE**, and `*#06#` shows your IMEI.
 - Wi-Fi, Bluetooth, fingerprint, camera.
 - **Software update**: does it check without errors? Does it offer anything?
-- No signal? **Signal / region** tab → restore `oplusstanvbk` from the backup you made before
+- No signal? **Signal / region** page → restore `oplusstanvbk` from the backup you made before
   converting (it still counts as this phone's: the serial number matches).
 - Make **new Critical and Full backups** of the converted phone; they're your restore point from now
   on.

@@ -1173,6 +1173,8 @@ class Runner:
                         continue
                     self._fail(step, index, exc, lost=True)
                 except FastbootError as exc:
+                    if is_client_fetch_error(exc) and self._use_tested_fastboot():
+                        continue
                     if is_client_fetch_error(exc):
                         # the PC's fastboot asked the bootloader for something it doesn't have: nothing was
                         # written, and deferring it would only send every image down the same dead end
@@ -1199,6 +1201,19 @@ class Runner:
             self.emit({"type": "step_done", "index": index, "label": step.label, "status": "done", "detail": step.detail})
         self.emit({"type": "finished", "journal": str(self.journal)})
         return plan
+
+    def _use_tested_fastboot(self) -> bool:
+        """This PC's fastboot asked the bootloader for something it doesn't have, and nothing was written: carry
+        on with the known-good release instead. False when there's none to change to."""
+        from opx.tools import KNOWN_GOOD_PLATFORM_TOOLS, tested_fastboot
+
+        tool = tested_fastboot(self.fastboot_tool)
+        if tool is None:
+            return False
+        self.fastboot_tool, self.fb = tool, None  # _ensure reconnects with it
+        self.emit({"type": "log", "message": f"This phone's bootloader can't work with the newest fastboot (nothing "
+                                             f"was written): using the tested {KNOWN_GOOD_PLATFORM_TOOLS} instead."})
+        return True
 
     def _replug(self, step: Step, exc: BaseException) -> bool:
         """The phone stopped answering mid-step: ask for the cable to be plugged in again and wait for it.

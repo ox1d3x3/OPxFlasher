@@ -139,7 +139,8 @@ def main(argv: list[str]) -> int:
     if args[:1] == ["flash"]:
         part, image = args[1], Path(args[2])
         data = image.read_bytes()
-        if state.get("fetch_first") and state.get("mode") == "bootloader":
+        if (state.get("fetch_first") and state.get("mode") == "bootloader"
+                and not os.environ.get("OPX_FAKE_OLD_FASTBOOT")):
             err("Fetching super (offset=0, size=100000)             FAILED (fetch:super:0x00000000:0x00100000 "
                 "request failed: remote: 'unknown command')\nfastboot: error: Command failed")
             return 1

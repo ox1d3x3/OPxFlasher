@@ -1,4 +1,4 @@
-"""The Root tab: a four-step assistant around the root manager app on the phone."""
+"""The Root page: a four-step assistant around the root manager app on the phone."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QButtonGroup,
-    QCheckBox,
     QFileDialog,
     QGroupBox,
     QHBoxLayout,
@@ -17,7 +16,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QRadioButton,
     QVBoxLayout,
     QWidget,
 )
@@ -25,6 +23,9 @@ from PySide6.QtWidgets import (
 from opx import flash as fl
 from opx import plan as pn
 from opx import root as rt
+from opx.gui import theme
+from opx.gui.boxes import QCheckBox, QRadioButton
+from opx.gui.shell import button_row
 from opx.i18n import tr
 from opx.rom.ota import open_rom
 from opx.tools import Tool
@@ -74,12 +75,11 @@ class RootTab(QWidget):
                           "on); after each update, Re-root flashes it to the current slot, after checking that it "
                           "fits the new build. Otherwise patch the new build with your root app (steps 1-4)."))
         hint0.setWordWrap(True)
-        hint0.setStyleSheet("color:#9aa3b5")
+        theme.tone(hint0, "muted")
         l0.addWidget(hint0)
         self.saved_label = QLabel()
         self.saved_label.setWordWrap(True)
         l0.addWidget(self.saved_label)
-        row0 = QHBoxLayout()
         self.save_kernel_btn = QPushButton(tr("Save my kernel (boot.img)..."))
         self.save_kernel_btn.clicked.connect(lambda: self._save_image("boot"))
         self.save_init_btn = QPushButton(tr("Save a patched init_boot..."))
@@ -89,15 +89,15 @@ class RootTab(QWidget):
         self.reroot_btn.clicked.connect(self.reroot)
         self.forget_btn = QPushButton(tr("Forget"))
         self.forget_btn.clicked.connect(self._forget)
-        for w in (self.save_kernel_btn, self.save_init_btn, self.reroot_btn, self.forget_btn):
-            row0.addWidget(w)
-        row0.addStretch(1)
-        l0.addLayout(row0)
+        l0.addLayout(button_row(self.reroot_btn, self.save_kernel_btn, self.save_init_btn, self.forget_btn))
         layout.addWidget(g0)
 
         # 1. root app
         g1 = QGroupBox(tr("1. Your root app"))
-        l1 = QHBoxLayout(g1)
+        l1 = button_row()
+        g1.setLayout(l1)
+        l1.setSpacing(20)
+        l1.setContentsMargins(8, 8, 8, 8)
         self.manager_group = QButtonGroup(self)
         for key, (name, part) in rt.MANAGERS.items():
             rb = QRadioButton(f"{name}  ({part})")
@@ -105,7 +105,6 @@ class RootTab(QWidget):
             rb.setChecked(key == "magisk")
             self.manager_group.addButton(rb)
             l1.addWidget(rb)
-        l1.addStretch(1)
         layout.addWidget(g1)
 
         # 2. stock image
@@ -173,7 +172,7 @@ class RootTab(QWidget):
                                      "right after rooting."))
         self.no_backup.toggled.connect(self._no_backup_toggled)
         l4.addWidget(self.no_backup)
-        row = QHBoxLayout()
+        row = button_row()
         self.confirm_label = QLabel(tr("Type ROOT or UNROOT:"))
         row.addWidget(self.confirm_label)
         self.confirm = QLineEdit()
@@ -189,7 +188,6 @@ class RootTab(QWidget):
         self.stop_btn.clicked.connect(win._stop_flash)
         for w in (self.root_btn, self.unroot_btn, self.stop_btn):
             row.addWidget(w)
-        row.addStretch(1)
         l4.addLayout(row)
         self.label = QLabel("")
         self.label.hide()
@@ -237,7 +235,7 @@ class RootTab(QWidget):
             self.backup_edit.setText(folder)
 
     def _status(self, label: QLabel, ok: bool, text: str) -> None:
-        label.setStyleSheet(f"color:{'#5fd38d' if ok else '#ff8a80'}")
+        theme.tone(label, "good" if ok else "bad")
         label.setText(text)
 
     def _no_backup_toggled(self, on: bool) -> None:

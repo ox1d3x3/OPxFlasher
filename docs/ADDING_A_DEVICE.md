@@ -41,7 +41,7 @@ Ask owners of the other variants (CN / IN / EU / NA / Global) for their `ro.prod
   region reaches the Variant check (the user confirms the change) instead of a Device match STOP. Leave a
   region out until you've seen its real value: an unknown codename still stops.
 - `recovery_boards` (optional): the board name custom recoveries report (for restore zips).
-- `keep_apps` (optional): apps the **Apps** tab must never remove on this phone, e.g.
+- `keep_apps` (optional): apps the **Apps** page must never remove on this phone, e.g.
   `["com.oplus.battery", "com.oplus.telephony*"]` (a trailing `*` matches a prefix). Only adds to the built-in list.
 - `firmware_in_fastbootd: true` when the phone's bootloader fastboot refuses firmware partitions
   (`xbl`, `abl` ...; OnePlus 13): every physical image is then written from fastbootd.

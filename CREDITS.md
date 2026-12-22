@@ -23,8 +23,11 @@ understood, and they deserve the credit for that groundwork.
 
 ## Third-party software
 
-- **Android SDK Platform-Tools** (adb, fastboot) – Google. Not bundled;
-  `opx tools fetch` downloads it from Google under Google's terms.
+- **Android SDK Platform-Tools** (adb, fastboot) – Google and the Android Open
+  Source Project, Apache License 2.0. The portable builds include adb, fastboot and the USB libraries
+  they need on Windows, unchanged, with Google's `NOTICE.txt`.
+- **Inter** – The Inter Project Authors, SIL Open Font License 1.1. The app's font, reduced to Latin,
+  Greek and Cyrillic; licence in `src/opx/gui/assets/fonts/OFL.txt`.
 - **Qt for Python (PySide6)** – The Qt Company, LGPL-3.0.
 - **pySerial** – Chris Liechti, BSD-3-Clause (talks to a phone in 9008 mode, read-only).
 - **zstandard** (optional) – Gregory Szorc, BSD-3-Clause.

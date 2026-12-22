@@ -9,8 +9,6 @@ from pathlib import Path
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (
-    QCheckBox,
-    QDialog,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -19,16 +17,17 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
-    QRadioButton,
     QVBoxLayout,
 )
 
 from opx import convert as cv
+from opx.gui import theme
+from opx.gui.boxes import Dialog, QCheckBox, QRadioButton
 from opx.i18n import tr
 from opx.rom import detect
 
 
-class ConvertDialog(QDialog):
+class ConvertDialog(Dialog):
     """`run_job(fn, done, failed, event=None)` as in CatalogDialog. After a
     conversion, `made` holds {"zip": path, "folder": path} for what was written."""
 
@@ -93,7 +92,7 @@ class ConvertDialog(QDialog):
                                   "Global) keeps its Android 16 abl and engineering_cdt: this ROM's own break "
                                   "fastboot on it."))
         self.hw_label.setWordWrap(True)
-        self.hw_label.setStyleSheet("color:#f0c24b")
+        theme.tone(self.hw_label, "warn")
         self.hw_cn = QRadioButton(tr("China hardware (PJZ110, also converted to Global)"))
         self.hw_global = QRadioButton(tr("Global hardware (CPH2653 / CPH2655 / CPH2649 from the factory)"))
         for w in (self.hw_label, self.hw_cn, self.hw_global):

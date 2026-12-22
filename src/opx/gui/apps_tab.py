@@ -1,4 +1,4 @@
-"""Apps tab: remove system apps for your user (debloat), and put them back."""
+"""Apps page: remove system apps for your user (debloat), and put them back."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QCheckBox,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
@@ -23,6 +22,9 @@ from PySide6.QtWidgets import (
 )
 
 from opx import apps as ap
+from opx.gui import theme
+from opx.gui.boxes import QCheckBox
+from opx.gui.shell import button_row
 from opx.i18n import tr
 
 
@@ -59,11 +61,11 @@ class AppsTab(QWidget):
         self.loaded_for = None
         layout = QVBoxLayout(self)
 
-        intro = QLabel(tr("Remove system apps you don't use. They're only removed for your user: "
+        intro = QLabel(tr("Apps are only removed for your user: "
                           "nothing on the system partition changes, you can put them back here at any "
                           "time, and a factory reset brings them all back. Apps Android needs are locked."))
         intro.setWordWrap(True)
-        intro.setStyleSheet("color:#9aa3b5")
+        theme.tone(intro, "muted")
         layout.addWidget(intro)
 
         row = QHBoxLayout()
@@ -80,18 +82,16 @@ class AppsTab(QWidget):
         layout.addLayout(row)
 
         self.table = QTableWidget(0, 2)
-        self.table.setShowGrid(False)
-        self.table.setAlternatingRowColors(True)
+        theme.table(self.table)
         self.table.setHorizontalHeaderLabels([tr("Package"), tr("State")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self.refresh_buttons)
+        self.table.setMinimumHeight(220)
         layout.addWidget(self.table, 1)
 
-        row = QHBoxLayout()
         self.remove_btn = QPushButton(tr("Remove selected"))
         self.remove_btn.clicked.connect(self.remove_selected)
         self.restore_btn = QPushButton(tr("Restore selected"))
@@ -117,14 +117,11 @@ class AppsTab(QWidget):
         self.undo_run_btn = QPushButton(tr("Restore last run"))
         self.undo_run_btn.setToolTip(tr("Put back everything the last debloat run removed"))
         self.undo_run_btn.clicked.connect(self.restore_last_run)
-        for b in (self.remove_btn, self.restore_btn, self.undo_run_btn, self.restore_all_btn, self.builtin_btn,
-                  self.import_btn, self.export_btn):
-            row.addWidget(b)
-        row.addStretch(1)
-        layout.addLayout(row)
+        self.builtin_btn.setProperty("menu", True)
+        layout.addLayout(button_row(self.remove_btn, self.restore_btn, self.undo_run_btn, self.restore_all_btn,
+                                    self.builtin_btn, self.import_btn, self.export_btn))
 
         # AI-assisted: export the phone's apps, let an AI (or anyone) recommend, import and apply
-        ai = QHBoxLayout()
         self.ai_export_btn = QPushButton(tr("Export for AI..."))
         self.ai_export_btn.setToolTip(tr("Save this phone's apps (no serial, no personal data) with a prompt to "
                                          "paste into any AI; it answers with a list you can import"))
@@ -135,10 +132,7 @@ class AppsTab(QWidget):
         self.claude_btn = QPushButton(tr("Use with Claude Desktop..."))
         self.claude_btn.setToolTip(tr("Let Claude Desktop scan and debloat the phone through OPxFlasher (MCP)"))
         self.claude_btn.clicked.connect(self.claude_desktop)
-        for b in (self.ai_export_btn, self.ai_import_btn, self.claude_btn):
-            ai.addWidget(b)
-        ai.addStretch(1)
-        layout.addLayout(ai)
+        layout.addLayout(button_row(self.ai_export_btn, self.ai_import_btn, self.claude_btn))
         self.status = QLabel("")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)

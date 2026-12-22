@@ -7,7 +7,6 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QApplication,
-    QDialog,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -17,10 +16,12 @@ from PySide6.QtWidgets import (
 )
 
 from opx import customrec as cr
+from opx.gui import theme
+from opx.gui.boxes import Dialog
 from opx.i18n import tr
 
 
-class RecoveryDialog(QDialog):
+class RecoveryDialog(Dialog):
     def __init__(self, parent, entries: list[tuple[str, dict[str, str]]], workdir: Path):
         """entries: (phone name, {name, url}); workdir: where a zip's image is extracted."""
         super().__init__(parent)
@@ -74,10 +75,10 @@ class RecoveryDialog(QDialog):
         self.verdict.setWordWrap(True)
         layout.addWidget(self.verdict)
 
-        after = QLabel(tr("Next, the Flash image tab gets this image for 'recovery', both slots. Check and Flash "
+        after = QLabel(tr("Next, the Flash image page gets this image for 'recovery', both slots. Check and Flash "
                           "there as usual: the phone goes to the bootloader, which writes it (no fastbootd needed)."))
         after.setWordWrap(True)
-        after.setStyleSheet("color:#9aa3b5")
+        theme.tone(after, "muted")
         layout.addWidget(after)
 
         row = QHBoxLayout()
@@ -105,7 +106,7 @@ class RecoveryDialog(QDialog):
             self.loaded = cr.load(path, self.workdir)
         except cr.CustomRecError as e:
             self.info.setText(str(e))
-            self.info.setStyleSheet("color:#f0a0a0")
+            theme.tone(self.info, "bad")
         finally:
             QApplication.restoreOverrideCursor()
         if self.loaded:
@@ -118,7 +119,7 @@ class RecoveryDialog(QDialog):
                 lines.append(tr("You chose an .img: download pages usually give the zip's SHA-256, so compare "
                                 "it only if the page lists the image's own."))
             self.info.setText("<br>".join(lines))
-            self.info.setStyleSheet("")
+            theme.tone(self.info)
         self._compare()
 
     def _compare(self, *_a) -> None:
@@ -130,14 +131,14 @@ class RecoveryDialog(QDialog):
         if same is None:
             self.verdict.setText(tr("Not compared. Paste the SHA-256 from the download page to be sure the file "
                                     "is the one they published."))
-            self.verdict.setStyleSheet("color:#e0b060")
+            theme.tone(self.verdict, "warn")
             self.use_btn.setEnabled(True)
         elif same:
             self.verdict.setText(tr("Matches the download page."))
-            self.verdict.setStyleSheet("color:#7ad38a")
+            theme.tone(self.verdict, "good")
             self.use_btn.setEnabled(True)
         else:
             self.verdict.setText(tr("Does NOT match. Don't flash this file: download it again from the official "
                                     "page."))
-            self.verdict.setStyleSheet("color:#f0a0a0")
+            theme.tone(self.verdict, "bad")
             self.use_btn.setEnabled(False)

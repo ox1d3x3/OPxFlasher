@@ -1,4 +1,4 @@
-"""Flash image tab: write one image (boot, init_boot, recovery, vbmeta, dtbo, ...)."""
+"""Flash image page: write one image (boot, init_boot, recovery, vbmeta, dtbo, ...)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import threading
 from pathlib import Path
 
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -23,11 +22,14 @@ from PySide6.QtWidgets import (
 
 from opx import flash as fl
 from opx import plan as pn
+from opx import presets
 from opx import single as sg
+from opx.gui import theme
+from opx.gui.boxes import QCheckBox
+from opx.gui.shell import FlowLayout, Tile, button_row
 from opx.i18n import tr
 from opx.tools import Tool
 
-PARTITIONS = ("boot", "init_boot", "recovery", "vendor_boot", "dtbo", "vbmeta", "vbmeta_system", "vbmeta_vendor")
 SLOT_TEXT = {"current": "Current slot", "other": "Other slot", "both": "Both slots"}
 
 
@@ -38,26 +40,34 @@ class ImageTab(QWidget):
         self.plan: fl.FlashPlan | None = None
         layout = QVBoxLayout(self)
 
-        intro = QLabel("Flash a single image, for example a recovery, a patched boot or a vbmeta. "
-                       "Partitions inside 'super' (system, vendor, ...) need a full ROM flash instead.")
+        intro = QLabel(tr("Pick what you want to flash and the form below is filled in; you only choose the file. "
+                          "Partitions inside 'super' (system, vendor, ...) need a full ROM flash instead."))
         intro.setWordWrap(True)
-        intro.setStyleSheet("color:#9aa3b5")
+        theme.tone(intro, "muted")
         layout.addWidget(intro)
 
-        row = QHBoxLayout()
-        self.rec_btn = QPushButton(tr("Install a custom recovery (AERA)..."))
+        tiles = FlowLayout(spacing=10, cell=244)
+        self.rec_btn = Tile("recovery", tr("Install AERA recovery..."),
+                            tr("Load the zip you downloaded; checked, then to both slots"), checkable=False)
         self.rec_btn.setToolTip(tr("Load the AERA (or other custom recovery) zip you downloaded from its official "
                                    "page, check its SHA-256, and flash it to recovery on both slots"))
         self.rec_btn.clicked.connect(self.custom_recovery)
-        row.addWidget(self.rec_btn)
-        self.fixboot_btn = QPushButton(tr("Fix bootloader fastboot (China hardware, 17)..."))
+        tiles.addWidget(self.rec_btn)
+        self.preset_tiles: dict[str, Tile] = {}
+        self.preset: presets.ImagePreset | None = None
+        for item in presets.image_presets():
+            tile = Tile(item.icon, item.title, item.text)
+            tile.clicked.connect(lambda _c=False, x=item: self.use_preset(x))
+            self.preset_tiles[item.key] = tile
+            tiles.addWidget(tile)
+        self.fixboot_btn = Tile("wrench", tr("Fix bootloader fastboot..."),
+                                tr("China hardware on Android 17 only"), checkable=False)
         self.fixboot_btn.setToolTip(tr("ColorOS 17 breaks the bootloader's fastboot on China hardware (PJZ110, also "
                                        "converted to Global): write Android 16's abl and engineering_cdt back, from "
                                        "fastbootd or with root"))
         self.fixboot_btn.clicked.connect(self.fix_bootloader)
-        row.addWidget(self.fixboot_btn)
-        row.addStretch(1)
-        layout.addLayout(row)
+        tiles.addWidget(self.fixboot_btn)
+        layout.addLayout(tiles)
 
         box = QGroupBox(tr("Image"))
         form = QVBoxLayout(box)
@@ -65,7 +75,7 @@ class ImageTab(QWidget):
         row.addWidget(QLabel(tr("Partition:")))
         self.part_combo = QComboBox()
         self.part_combo.setEditable(True)
-        self.part_combo.addItems(PARTITIONS)
+        self.part_combo.addItems(presets.PARTITIONS)
         self.part_combo.setMinimumWidth(160)
         row.addWidget(self.part_combo)
         row.addWidget(QLabel(tr("Slot:")))
@@ -110,18 +120,15 @@ class ImageTab(QWidget):
         form.addWidget(self.reboot_after)
         layout.addWidget(box)
 
-        row = QHBoxLayout()
         self.check_btn = QPushButton(tr("Check"))
         self.check_btn.clicked.connect(self.check)
-        row.addWidget(self.check_btn)
-        row.addStretch(1)
-        layout.addLayout(row)
+        layout.addLayout(button_row(self.check_btn))
 
         self.summary = QLabel("")
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
 
-        row = QHBoxLayout()
+        row = button_row()
         self.confirm_label = QLabel(tr("Type FLASH:"))
         row.addWidget(self.confirm_label)
         self.confirm = QLineEdit()
@@ -136,7 +143,6 @@ class ImageTab(QWidget):
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(win._stop_flash)
         row.addWidget(self.stop_btn)
-        row.addStretch(1)
         layout.addLayout(row)
 
         self.label = QLabel("")
@@ -155,13 +161,49 @@ class ImageTab(QWidget):
         self.reboot_after.toggled.connect(self._invalidate)
         self.part_combo.currentTextChanged.connect(self._sync_verity)
         self._sync_verity(self.part_combo.currentText())
+        for signal in (self.part_combo.currentTextChanged, self.slot_combo.currentIndexChanged, self.verity.toggled):
+            signal.connect(self._sync_preset)
+
+    # --- presets ------------------------------------------------------------
+
+    def use_preset(self, item: presets.ImagePreset) -> None:
+        """Fill in the form; the file is still the user's to choose (kept if its name fits the partition)."""
+        self.custom_loaded = False
+        self.part_combo.setCurrentText(item.partition)
+        self.slot_combo.setCurrentIndex(self.slot_combo.findData(item.slot))
+        self.verity.setChecked(item.disable_verity)
+        if self.image_edit.text() and presets.partition_from_name(self.image_edit.text()) != item.partition:
+            self.image_edit.clear()
+        self._sync_preset()
+        theme.tone(self.summary)
+        if not self.image_edit.text():
+            self.summary.setText(tr("Now choose the file with Browse..., then press Check."))
+
+    def _sync_preset(self, *_a) -> None:
+        """Light up the preset the form matches; none once it's changed to something else."""
+        now = (self.part_combo.currentText().strip(), self.slot_combo.currentData(), self.verity.isChecked())
+        self.preset = next((p for p in presets.image_presets()
+                            if (p.partition, p.slot, p.disable_verity) == now), None)
+        for key, tile in self.preset_tiles.items():
+            tile.setChecked(self.preset is not None and key == self.preset.key)
 
     # --- inputs ------------------------------------------------------------
 
     def _pick_image(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Choose image", "", "Images (*.img *.bin);;All files (*)")
         if path:
-            self.image_edit.setText(path)
+            self.use_image(path)
+
+    def use_image(self, path: str) -> None:
+        """A chosen file: when its name says which partition it's for, that's filled in too."""
+        self.image_edit.setText(path)
+        part = presets.partition_from_name(path)
+        if not part or part == self.part_combo.currentText().strip():
+            return
+        self.part_combo.setCurrentText(part)
+        theme.tone(self.summary, "info")
+        self.summary.setText(tr("Partition set from the file's name:") + f" {part}. "
+                             + tr("Change it if that's not right, then press Check."))
 
     def custom_recovery(self) -> None:
         from opx import customrec as cr
@@ -197,7 +239,7 @@ class ImageTab(QWidget):
         self.part_combo.setCurrentText("recovery")
         self.slot_combo.setCurrentIndex(self.slot_combo.findData("both"))
         self.image_edit.setText(str(image))
-        self.summary.setStyleSheet("")
+        theme.tone(self.summary)
         self.summary.setText(tr("Recovery image loaded for both slots. Press Check."))
 
     def _pick_backup(self) -> None:
@@ -265,11 +307,11 @@ class ImageTab(QWidget):
         lines += [f"! {w}" for w in warnings]
         if self.plan.ok:
             lines.append(f"Ready. Type {self.word} to enable the button.")
-            self.summary.setStyleSheet("")
+            theme.tone(self.summary)
         else:
             lines.append("Stopped by:")
             lines += [f"- {p}" for p in self.plan.problems]
-            self.summary.setStyleSheet("color:#f0a0a0")
+            theme.tone(self.summary, "bad")
         self.summary.setText("\n".join(lines))
         self.refresh_buttons()
 

@@ -203,9 +203,8 @@ How it flashes:
   stops right there. A silent phone is never taken for "this partition doesn't exist". That's the
   USB link, not the ROM: restart the phone into the bootloader (force it if it's stuck), use a port
   on the PC itself (a rear port, USB 2.0 if there is one, no hub or front-panel port) and a good data
-  cable, then press **Resume**. The log names the fastboot used; if it's an old copy, put a current
-  `platform-tools` folder next to OPxFlasher (it's used first).
-- **Phone hardware:** pick it once in the phone panel (**Hardware**, or **Phone → Phone hardware**):
+  cable, then press **Resume**. The log names the fastboot used.
+- **Phone hardware:** pick it once on the Phone page (**Hardware**, or **Phone → Phone hardware**):
   China, Global, Europe, India or North America. It's saved per phone and the flash and convert
   windows use it. Choose what the phone *is*, not what it runs: a Chinese phone converted to Global
   is still **China**.
@@ -231,9 +230,23 @@ How it flashes:
   or goes back to it from fastbootd),
   flash the ROM's region files (`--include oplusstanvbk,my_region`, usually off).
 
+### Quick setup (presets)
+
+The flash window's **Quick setup** sets the options below it with one click; you can still change them.
+
+| Preset | Your data | Region / signal files | Recovery |
+|---|---|---|---|
+| Update | stays | the phone keeps its own | the ROM's |
+| Update, keep my recovery | stays | the phone keeps its own | yours, when possible |
+| Clean install | erased | the phone keeps its own | the ROM's |
+| Full stock | erased | the ROM's | the ROM's |
+| Convert, keep my signal (another region) | erased | your own, from the backup | the ROM's |
+
+**Full stock** is the one for going back to a completely official phone, for example before selling it.
+
 ### Check for update
 
-**Check for update** (phone panel, or Phone > Check for update...) finds the newest official build
+**Check for update** (Phone page, or Phone > Check for update...) finds the newest official build
 for the phone's **own variant** and installs it the OPxFlasher way:
 
 1. The phone must be in Android with USB debugging on: OPxFlasher reads its model, region
@@ -299,7 +312,7 @@ changed; if it fails part way, don't reboot: install the zip again in AERA (it's
 phone). A drop during the copy just copies again; a zip already on the phone with the right
 SHA-256 isn't copied twice.
 
-**Install AERA first** (button in the same box, or *Flash image > Install a custom recovery*). It's
+**Install AERA first** (button in the same box, or *Flash image > Install AERA recovery*). It's
 recommended for both routes; skip it to keep the stock recovery and use route A.
 
 Command line: `opx install-in-recovery ROM.zip [--hardware cn|global] [--no-reboot] [--keep-zip]`.
@@ -309,7 +322,7 @@ Command line: `opx install-in-recovery ROM.zip [--hardware cn|global] [--no-rebo
 A **Full firmware** backup is an offline copy of your phone's whole Android OS (never your
 personal data). If the ROM breaks, put it back:
 
-- **App:** Backup tab → **Use a backup → Restore full ROM...** → choose the backup folder.
+- **App:** Backup page → **Use a backup → Restore full ROM...** → choose the backup folder.
 - **Command line:** `opx restore-rom <backup-folder>` (add `--dry-run` to only see the checks).
 
 The backup is checked like any ROM (phone, variant, known bad firmware, anti-rollback,
@@ -329,7 +342,7 @@ Identity partitions and your data are never written.
 OPxFlasher can turn a Full firmware backup into a zip you flash in recovery, for
 [AERA Recovery](https://aera-recovery.com) (OnePlus 13: *dodge*) or for OrangeFox / TWRP:
 
-- **App:** Backup tab → **Use a backup → Make recovery zip...** → pick the recovery → choose the backup.
+- **App:** Backup page → **Use a backup → Make recovery zip...** → pick the recovery → choose the backup.
 - **Command line:** `opx restore-zip <backup-folder> --out <folder> [--recovery aera|orangefox]`
   (`--compress` for a smaller file).
 - Before anything is packed, every image is re-hashed against the SHA-256 recorded when the backup
@@ -373,7 +386,7 @@ a Chinese OnePlus 13 reaches this conversion mode. After converting, the phone r
 matches. Step by step: **[Convert to Global](CONVERT_TO_GLOBAL.md)**.
 
 **Signal restore on its own** (no ROM), for after an update took the signal away:
-the *Signal / region* tab or `opx region restore`. Restore `oplusstanvbk` first; restore
+the *Signal / region* page or `opx region restore`. Restore `oplusstanvbk` first; restore
 `my_region` only from a backup of the build that's installed now, because the installed vbmeta may
 check it at boot.
 
@@ -413,7 +426,7 @@ update, it says root is off and fills in that ROM as the stock image.
 ### Re-root after an update
 
 An update writes the ROM's own `boot` / `init_boot`, so root is off afterwards. Save your own image
-once (Root tab → *Re-root after an update*, or `opx root save <file>`):
+once (Root page → *Re-root after an update*, or `opx root save <file>`):
 
 - **Your custom kernel's `boot.img`** (KernelSU or SukiSU built in, GKI). Its KMI (for example
   `android15-6.6`) is read from the kernel inside it. Re-root asks the phone for the kernel it runs
@@ -449,12 +462,12 @@ accepts the command.
 
 ## Reboot and flash one image
 
-**Reboot buttons** (phone panel) and `opx reboot system|bootloader|fastbootd|recovery`
+**Reboot buttons** (Phone page) and `opx reboot system|bootloader|fastbootd|recovery`
 work from Android, recovery, the bootloader or fastbootd. On firmware known to brick on
 those reboots (ColorOS 17 CN: fastbootd and the bootloader) the buttons are disabled with
 the reason. From the bootloader OPxFlasher can't see the build, so Fastbootd asks first.
 
-**Flash image** tab and `opx flash-image <partition> <file.img> --backup <folder>`
+**Flash image** page and `opx flash-image <partition> <file.img> --backup <folder>`
 flash a single image, such as a recovery, a (patched) boot or init_boot, vendor_boot,
 dtbo or vbmeta, to the current slot, the other slot or both.
 It refuses partitions holding the phone's identity or your data, partitions inside
@@ -474,10 +487,24 @@ types, firmware with a broken bootloader); only the backup isn't required. The p
 already be in fastboot: OPxFlasher knows it by its serial number. A full ROM flash works the same
 way (see ROM check).
 
+**Presets:** the tiles at the top fill in the partition and slot; you only choose the file, then
+**Check** and **Flash** as usual.
+
+| Preset | Partition | Slot |
+|---|---|---|
+| Patched init_boot | `init_boot` | current |
+| Custom kernel | `boot` | current |
+| Recovery image | `recovery` | both |
+| vbmeta, checks off | `vbmeta`, verity and verification disabled | current |
+| vendor_boot / dtbo | the same name | current |
+| Signal file | `oplusstanvbk`, only from a backup of this same phone | both |
+
+A file whose name says what it is (`init_boot_a.img`, `magisk_patched-30100.img`) sets the partition too.
+
 ### Install AERA (custom recovery)
 
 On the OnePlus 13, AERA gave the cleanest flashes: its fastbootd never dropped the USB link, and
-it installs OPxFlasher recovery zips. **Flash image > Install a custom recovery (AERA)...**:
+it installs OPxFlasher recovery zips. **Flash image > Install AERA recovery...**:
 
 1. Open AERA's official download page from the link in the window
    ([OnePlus 13 / dodge](https://aera-recovery.com/devices/dodge)) and download the zip there.
@@ -486,7 +513,7 @@ it installs OPxFlasher recovery zips. **Flash image > Install a custom recovery 
    recovery image in the zip by what it is, not by its name, and stops if it can't tell which one.
 3. Paste the SHA-256 from the page (*Verify SHA-256 checksum*): a file that doesn't match can't
    be used.
-4. **Use this recovery** fills in the tab: `recovery`, both slots. Check and Flash as usual; the
+4. **Use this recovery** fills in the page: `recovery`, both slots. Check and Flash as usual; the
    bootloader writes it, no fastbootd needed.
 
 Command line: `opx flash-image recovery AERA.zip --slot both --expect-sha256 <hash> --backup <folder>`.
@@ -497,7 +524,7 @@ ColorOS / OxygenOS 17's own `abl` and `engineering_cdt` break the bootloader's f
 China hardware (PJZ110, also after a conversion to Global): `fastboot` never shows up, while
 Android and fastbootd still work. Writing Android 16's two images back fixes it. This is the
 community fix from yashaswee-exe's AndroidGuides wiki ("Fixing bootloader on ColorOS17"), with
-checks. **Flash image > Fix bootloader fastboot (China hardware, 17)...** (CLI: `opx fixboot`):
+checks. **Flash image > Fix bootloader fastboot...** (CLI: `opx fixboot`):
 
 - **Only for China hardware.** A converted phone reports a Global model, so OPxFlasher can't tell
   from the model: it warns, and uses the hardware set for the phone. Factory-Global phones don't
@@ -583,7 +610,7 @@ same API, e.g. your own copy of opx-ota-mirror), then the last list it downloade
 different one). Downloads always come straight from OPPO / OnePlus servers; the snapshot only
 holds the links. Command line: `opx ota snapshot --out <folder>`, `opx ota mirrors --add <host>`.
 
-- **App:** ROMs tab → **Official ROMs...** (or the ROMs menu) (connect the phone first). ROMs for your
+- **App:** ROMs page → **Official ROMs...** (or the ROMs menu) (connect the phone first). ROMs for your
   own model are listed first; other variants (regions) are marked and ask before
   downloading, because flashing them changes the region and needs a data wipe.
   - **Download only** saves the full OTA zip (MD5 checked) and runs the ROM check on it. The file is
@@ -683,7 +710,7 @@ downgrade. AERA installs the recovery zip like any flashable zip.
 
 ## Phone won't start?
 
-**Phone won't start?** (phone panel, or `opx rescue`) looks at what's connected and works out
+**Phone won't start?** (Phone page, or `opx rescue`) looks at what's connected and works out
 the phone's state: fastboot, fastbootd, recovery, Android stuck while starting, ADB not
 allowed, Qualcomm 9008 (EDL), or nothing at all. It then lists what to try, in order, each
 with a button: restart, recovery, restore the full ROM from your backup, make a recovery zip,
@@ -698,7 +725,7 @@ and their authorisation, which only authorised service centres have. Windows nee
 
 ## Apps (debloat)
 
-The **Apps** tab (or `opx apps`) removes system apps you don't use, **for your user only**:
+The **Apps** page (or `opx apps`) removes system apps you don't use, **for your user only**:
 nothing on the system partition changes, **Restore** puts an app back at any time, and a
 factory reset brings everything back. No root needed. When ColorOS refuses to uninstall one of
 its system apps, OPxFlasher disables it instead, and suspends it if that's refused too (the same
@@ -783,30 +810,36 @@ flash, wipe or reboot anything; protected apps stay protected, and every removal
 
 ## Everyday helpers
 
-- **Connection light** (top of the phone panel): **green** *Connected* with the mode (Android,
+- **Connection light** (top of the sidebar): **green** *Connected* with the mode (Android,
   recovery, bootloader, fastbootd), **amber** *Waiting* (allow USB debugging on the phone, or it's
   offline), **red** *Disconnected* (no phone, or adb / fastboot missing). OPxFlasher checks every few
   seconds and refreshes the phone details by itself when you plug a phone in or unplug it. It pauses
   while a backup, flash or other job runs, or while a dialog is open.
 - **Menus:** *File* (backups folder, verify a backup, export log, quit), *Phone* (refresh with F5,
   reboot to Android / bootloader / fastbootd / recovery, phone not showing up, phone won't start),
-  *Tools* (download adb and fastboot, official ROMs, read a logs zip, language) and *Help* (user
+  *Tools* (download adb and fastboot, read a logs zip, appearance, language) and *Help* (user
   guide with F1, command-line reference, report a problem, check for updates, releases, About).
 - **About** (*Help → About OPxFlasher*, or `opx about`): version and build, developer, project
   links, support links, licence and credits. **Copy details** copies the version and system details
   for a bug report.
+- **Appearance** (*Tools → Appearance*): dark, light, or the same as the system.
+- **adb and fastboot:** built in to the portable .exe / AppImage (platform-tools 37.0.3) and set up for
+  your user on the first start; a newer OPxFlasher brings them up to date. If a phone's bootloader refuses
+  the new fastboot (nothing is written then), the flash carries on with the tested 35.0.2 by itself.
+  *Tools → Replace platform-tools* changes to another release, and that choice is kept.
 - **Tool check at start-up:** OPxFlasher looks for adb and fastboot every time it starts. If they're
-  missing it asks to download Google's official platform-tools (about 10 MB, saved for your user
+  missing (the pipx install) it asks to download Google's official platform-tools (about 10 MB, saved for your user
   only). **Download** fetches them with a progress bar and then looks for your phone; **Decline**
   opens the app with a *Tools not downloaded* banner and a **Click here to download** link.
-- **Phone panel:** model and variant (e.g. *OnePlus 13 China (PJZ110)*), build, Android,
+- **Phone page:** model and variant (e.g. *OnePlus 13 China (PJZ110)*), build, Android,
   security patch, active slot, bootloader locked/unlocked, root access and this phone's
   **last backup** (or a reminder to make one before flashing).
-- **Export log...** (under the tabs): saves the log, app/OS versions, phone details and the
+- **Log** (bottom of the window): the newest line is always shown; **Show log** opens the rest.
+- **Export log...** (next to it): saves the log, app/OS versions, phone details and the
   last flash journals as a zip for a GitHub issue. Serial numbers are hidden.
 - **Check for updates:** asks GitHub for newer releases (including release candidates) only
   when you click it. OPxFlasher sends nothing on its own.
-- **Phone not showing up?** (phone panel, or `opx usb-check`): on Windows it finds a
+- **Phone not showing up?** (Phone page, or `opx usb-check`): on Windows it finds a
   OnePlus / OPPO phone with a missing or broken USB driver, tells you whether it's the adb or the
   fastboot driver, and explains two fixes: Windows Update's optional driver updates (which often
   include the Android driver), or the Google USB driver (**Get the driver** opens Google's official
@@ -833,8 +866,8 @@ that phone and ROM, so it's shown later even with the phone in fastboot. In the 
 
 ## ROMs and Flash ROM
 
-- **ROMs** tab: get (Official ROMs), verify and convert ROMs. Nothing touches the phone.
-- **Flash ROM** tab: choose the ROM (zip, image folder, or a folder of `.img` files you extracted
+- **ROMs** page: get (Official ROMs), verify and convert ROMs. Nothing touches the phone.
+- **Flash ROM** page: choose the ROM (zip, image folder, or a folder of `.img` files you extracted
   yourself), **Check ROM**, **Flash**. The phone can be in Android, recovery, fastboot or fastbootd.
   - In Android, OPxFlasher reads which build is installed. In fastboot only (e.g. Android doesn't
     start) it knows the phone from the bootloader (OnePlus 13: `dodge`), and in the anti-rollback

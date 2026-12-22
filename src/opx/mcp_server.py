@@ -1,5 +1,5 @@
 """OPxFlasher as an MCP server: lets an AI assistant (Claude Desktop, or any MCP client) look at the
-phone's apps and debloat it, with the same guard rails as the Apps tab.
+phone's apps and debloat it, with the same guard rails as the Apps page.
 
 Start it with `opx mcp` (or `OPxFlasher.exe mcp`). It speaks MCP over stdio: JSON-RPC 2.0, one
 message per line. No network, no other tools: only listing phones, reading apps, and removing /

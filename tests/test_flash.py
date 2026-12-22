@@ -364,6 +364,31 @@ def test_a_fastboot_that_asks_for_fetch_stops_instead_of_deferring(adb, fastboot
     assert not [c for c in fb_state.read()["log"] if c.startswith("flash ")]  # nothing written
 
 
+def test_the_tested_fastboot_takes_over_when_the_new_one_asks_for_fetch(adb, fastboot, phone, fb_state, tmp_path,
+                                                                        monkeypatch):
+    """With the known-good release at hand the flash carries on by itself, from the step that was refused."""
+    import sys
+
+    from conftest import FAKE_FASTBOOT
+
+    from opx import tools
+
+    fb_state(fetch_first=True)
+    old = tmp_path / "tested_fastboot.py"
+    old.write_text(f"import os, runpy, sys\nos.environ['OPX_FAKE_OLD_FASTBOOT'] = '1'\nsys.argv[0] = {str(FAKE_FASTBOOT)!r}\n"
+                   "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+    prefix = [sys.executable, str(old)]
+    monkeypatch.setattr(tools, "tested_fastboot",
+                        lambda cur: None if cur.prefix == prefix else tools.Tool("fastboot", cur.serial, prefix))
+    plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(**ALLOW))
+    said = []
+    runner.emit = said.append
+    runner.run()
+    assert all(st.status == "done" for st in plan.steps)
+    assert sum("using the tested" in e.get("message", "") for e in said) == 1
+    assert [c for c in fb_state.read()["log"] if c.startswith("flash ")]
+
+
 def test_fetch_error_detection():
     assert fl.is_client_fetch_error(RuntimeError(
         "Fetching super (offset=0, size=100000) FAILED (fetch:super:0x00000000:0x00100000 request failed: "

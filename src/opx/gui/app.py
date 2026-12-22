@@ -14,11 +14,9 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
-    QFormLayout,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -32,16 +30,14 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QProgressDialog,
     QPushButton,
-    QRadioButton,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from opx import __version__, customrec, support
+from opx import __version__, customrec, settings, support
 from opx import backup as bk
 from opx import device as dev
 from opx import flash as fl
@@ -49,106 +45,22 @@ from opx import hardware as hwm
 from opx import plan as pn
 from opx import reboot as rb
 from opx import root as rootmod
+from opx.gui import theme
 from opx.gui.apps_tab import AppsTab
+from opx.gui.boxes import QCheckBox, QRadioButton
 from opx.gui.catalog_dialog import CatalogDialog
 from opx.gui.diag_tab import DiagTab
 from opx.gui.flash_dialog import FlashDialog
 from opx.gui.icon import app_icon, set_windows_app_id
 from opx.gui.image_tab import ImageTab
-from opx.gui.phone_anim import PhoneAnim, state_for
+from opx.gui.phone_view import PhoneView, state_for
 from opx.gui.root_tab import RootTab
+from opx.gui.shell import LogDrawer, Pages, Sidebar, button_row
 from opx.i18n import tr
 from opx.profile import MODE_TEXT, MODES
 from opx.rom.ota import open_rom
 from opx.session import Session, open_session
 from opx.tools import PhoneBusy, Tool, fetch_platform_tools, missing_tools
-
-STYLE = """
-QMainWindow, QDialog, QMessageBox { background: #111318; }
-QWidget { color: #e7e9ef; font-size: 10pt; }
-QCheckBox:disabled, QRadioButton:disabled, QLabel:disabled { color: #6b7280; }
-QToolTip { background: #232733; color: #e7e9ef; border: 1px solid #3a4050; border-radius: 6px; padding: 5px 8px; }
-QScrollArea { background: transparent; border: none; }
-QScrollArea > QWidget > QWidget { background: transparent; }
-QGroupBox { background: #171a21; border: 1px solid #262b36; border-radius: 12px; margin-top: 16px; padding: 14px 12px 12px 12px; }
-QGroupBox::title { subcontrol-origin: margin; left: 14px; padding: 0 6px; color: #8f98ab; font-weight: 600; }
-QPushButton { background: #222632; border: 1px solid #323848; border-radius: 8px; padding: 7px 16px; }
-QPushButton:hover { background: #2b3040; border-color: #434a5e; }
-QPushButton:pressed { background: #1b1f29; }
-QPushButton:focus { border-color: #7fb2ff; }
-QPushButton:disabled { color: #5d6472; background: #191c24; border-color: #242833; }
-QPushButton#primary { background: #d6322c; border-color: #d6322c; color: white; font-weight: 600; }
-QPushButton#primary:hover { background: #e4453f; border-color: #e4453f; }
-QPushButton#primary:pressed { background: #b82a25; }
-QPushButton#primary:disabled { background: #40262a; border-color: #40262a; color: #9a8587; }
-QPushButton#danger { background: #8f1d18; border-color: #ff6b63; color: white; font-weight: 700; }
-QPushButton#danger:hover { background: #a8231d; }
-QPushButton#danger:disabled { background: #33211f; border-color: #33211f; color: #8a8f9a; }
-QLineEdit, QComboBox, QPlainTextEdit, QTableWidget, QListWidget, QTextBrowser {
-    background: #0d0f14; border: 1px solid #262b36; border-radius: 8px; padding: 5px;
-    selection-background-color: #2f5fa8; selection-color: white;
-}
-QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus { border-color: #7fb2ff; }
-QLineEdit:disabled, QComboBox:disabled { color: #6b7280; background: #14161c; }
-QComboBox::drop-down { border: none; width: 22px; }
-QComboBox QAbstractItemView { background: #171a21; border: 1px solid #323848; selection-background-color: #2b3040; outline: 0; }
-QTableWidget { gridline-color: transparent; alternate-background-color: #12151b; outline: 0; }
-QTableWidget::item { padding: 4px 6px; border: none; }
-QTableWidget::item:selected, QListWidget::item:selected { background: #223450; color: white; }
-QListWidget::item { padding: 5px 6px; border-radius: 6px; }
-QHeaderView::section { background: #171a21; border: none; border-bottom: 1px solid #262b36; padding: 6px; color: #8f98ab; font-weight: 600; }
-QTableCornerButton::section { background: #171a21; border: none; }
-QProgressBar { background: #0d0f14; border: 1px solid #262b36; border-radius: 8px; text-align: center; min-height: 18px; }
-QProgressBar::chunk { background: #d6322c; border-radius: 7px; }
-QLabel#banner { border-radius: 8px; padding: 9px 12px; }
-QLabel#title { font-size: 20pt; font-weight: 700; }
-QLabel#verdict { font-size: 13pt; font-weight: 700; padding: 10px 14px; border-radius: 10px; }
-QTabWidget::pane { border: none; border-top: 1px solid #262b36; top: -1px; padding-top: 6px; }
-QTabBar::tab { background: transparent; color: #8f98ab; border: none; border-bottom: 2px solid transparent; padding: 8px 16px; margin-right: 2px; font-weight: 600; }
-QTabBar::tab:hover { color: #e7e9ef; }
-QTabBar::tab:selected { color: white; border-bottom: 2px solid #d6322c; }
-QSplitter::handle { background: transparent; }
-QSplitter::handle:hover { background: #262b36; }
-QScrollBar:vertical, QScrollBar:horizontal { background: transparent; border: none; width: 10px; height: 10px; margin: 2px; }
-QScrollBar::handle { background: #343a49; border-radius: 3px; min-height: 28px; min-width: 28px; }
-QScrollBar::handle:hover { background: #4a5165; }
-QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
-QScrollBar::add-page, QScrollBar::sub-page { background: none; }
-QMenuBar { background: #111318; border-bottom: 1px solid #262b36; padding: 2px; }
-QMenuBar::item { padding: 5px 11px; background: transparent; border-radius: 6px; }
-QMenuBar::item:selected { background: #222632; }
-QMenu { background: #171a21; border: 1px solid #323848; border-radius: 8px; padding: 5px; }
-QMenu::item { padding: 6px 26px 6px 20px; border-radius: 6px; }
-QMenu::item:selected { background: #2b3040; }
-QMenu::item:disabled { color: #6b7280; }
-QMenu::separator { height: 1px; background: #262b36; margin: 5px 8px; }
-QLabel#statusText { font-weight: 600; }
-QLabel#romInfo { background: #0d0f14; border: 1px solid #262b36; border-radius: 8px; padding: 7px 10px; }
-QCheckBox, QRadioButton { spacing: 8px; }
-QCheckBox::indicator, QRadioButton::indicator { width: 14px; height: 14px; background: #0d0f14; border: 2px solid #5d6472; }
-QCheckBox::indicator { border-radius: 4px; }
-QRadioButton::indicator { border-radius: 9px; }
-QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: #8f98ab; }
-QCheckBox::indicator:checked { background: #d6322c; border-color: #d6322c; image: url(CHECK_PNG); }
-QRadioButton::indicator:checked {
-    border-color: #d6322c;
-    background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 #d6322c, stop:0.45 #d6322c, stop:0.55 #0d0f14, stop:1 #0d0f14);
-}
-QCheckBox::indicator:disabled, QRadioButton::indicator:disabled { border-color: #323848; background: #14161c; }
-QCheckBox::indicator:checked:disabled { background: #40262a; border-color: #40262a; }
-QRadioButton::indicator:checked:disabled {
-    border-color: #40262a;
-    background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 #6b3a3d, stop:0.45 #6b3a3d, stop:0.55 #14161c, stop:1 #14161c);
-}
-"""
-
-
-def style_sheet() -> str:
-    """STYLE with the checkbox tick's real path (stylesheets need a file path, not a package resource)."""
-    from importlib import resources
-
-    check = Path(str(resources.files("opx.gui") / "assets" / "check.png")).as_posix()
-    return STYLE.replace("CHECK_PNG", check)
 
 
 def human(n: int | None) -> str:
@@ -169,11 +81,9 @@ def make_table(headers: list[str], stretch: int) -> QTableWidget:
     for col in range(len(headers)):
         mode = QHeaderView.Stretch if col == stretch else QHeaderView.ResizeToContents
         header.setSectionResizeMode(col, mode)
-    table.verticalHeader().setVisible(False)
+    theme.table(table)
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     table.setWordWrap(True)
-    table.setShowGrid(False)
-    table.setAlternatingRowColors(True)
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
     table.verticalHeader().setDefaultSectionSize(30)
     return table
@@ -234,57 +144,44 @@ class MainWindow(QMainWindow):
     # --- layout -----------------------------------------------------------
 
     def _build_ui(self) -> None:
-        root = QWidget()
-        layout = QVBoxLayout(root)
-        layout.setSpacing(10)
-
-        from opx import about
-
-        head = QHBoxLayout()
-        title = QLabel(tr("OPxFlasher"))
-        title.setObjectName("title")
-        head.addWidget(title)
-        head.addStretch(1)
-        self.version_label = QLabel(
-            f'<span style="color:#9aa3b5">v{escape(__version__)} · {escape(tr("by"))} '
-            f'<a href="{about.DEVELOPER_URL}" style="color:#9aa3b5">{about.DEVELOPER} ({about.shown(about.HANDLE)})</a></span>')
-        self.version_label.setOpenExternalLinks(True)
-        self.version_label.setToolTip(tr("Help > About OPxFlasher for details"))
-        head.addWidget(self.version_label, 0, Qt.AlignBottom)
-        subtitle = QLabel(tr("AIO tool for OnePlus / OPPO devices: backup, check, flash, restore and rescue."))
-        subtitle.setStyleSheet("color:#9aa3b5")
-        layout.addLayout(head)
-        layout.addWidget(subtitle)
-
-        # device
-        dev_box = QGroupBox(tr("Phone"))
-        dev_layout = QVBoxLayout(dev_box)
-        row = QHBoxLayout()
+        # --- Phone page ----------------------------------------------------
+        phone_tab = QWidget()
+        phone_tab.setObjectName("phonePage")
+        phone_layout = QVBoxLayout(phone_tab)
+        phone_layout.setSpacing(4)
+        hero = QHBoxLayout()
+        hero.setSpacing(24)
+        self.phone_view = PhoneView()
+        hero.addWidget(self.phone_view, 0, Qt.AlignTop)
+        words = QVBoxLayout()
+        words.setSpacing(6)
+        self.device_name = QLabel(tr("No phone"))
+        self.device_name.setObjectName("deviceName")
+        self.device_name.setWordWrap(True)
+        words.addWidget(self.device_name)
+        self.device_line = QLabel()
+        self.device_line.setWordWrap(True)
+        theme.tone(self.device_line, "muted")
+        words.addWidget(self.device_line)
         self.device_combo = QComboBox()
-        self.device_combo.setMinimumWidth(180)
         self.device_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.device_combo.setToolTip(tr("More than one phone is connected: choose which one to work with"))
         self.device_combo.currentIndexChanged.connect(self._device_selected)
+        self.device_combo.hide()  # shown when there's more than one phone to choose from
+        words.addWidget(self.device_combo)
+        words.addSpacing(6)
+        self.update_btn = QPushButton(tr("Check for update"))
+        self.update_btn.setObjectName("primary")
+        self.update_btn.setToolTip(tr("Newest official build for this phone's own variant, downloaded and installed "
+                                      "by OPxFlasher: keeps a China-hardware phone's abl / engineering_cdt and "
+                                      "your custom recovery, which the phone's own updater would replace"))
+        self.update_btn.clicked.connect(self.check_for_update)
         self.refresh_btn = QPushButton(tr("Refresh"))
         self.refresh_btn.clicked.connect(self.refresh_devices)
-        row.addWidget(self.device_combo, 1)
-        row.addWidget(self.refresh_btn)
-        dev_layout.addLayout(row)
         self.tools_btn = QPushButton(tr("Download adb and fastboot"))
         self.tools_btn.setToolTip(tr("Downloads Google's official platform-tools (Google's terms apply)"))
         self.tools_btn.clicked.connect(self.download_tools)
         self.tools_btn.hide()
-        dev_layout.addWidget(self.tools_btn)
-        status_row = QHBoxLayout()
-        self.status_dot = QLabel("●")
-        self.status_dot.setObjectName("statusDot")
-        self.status_text = QLabel()
-        self.status_text.setObjectName("statusText")
-        status_row.addWidget(self.status_dot)
-        status_row.addWidget(self.status_text, 1)
-        dev_layout.insertLayout(0, status_row)
-        self.phone_anim = PhoneAnim()
-        dev_layout.insertWidget(0, self.phone_anim)
-        help_row = QHBoxLayout()
         self.usb_btn = QPushButton(tr("Not showing up?"))
         self.usb_btn.setToolTip(tr("Phone not showing up? Check USB drivers (Windows) or permissions (Linux)"))
         self.usb_btn.clicked.connect(self.usb_check)
@@ -292,32 +189,31 @@ class MainWindow(QMainWindow):
         self.rescue_btn.setToolTip(tr("Phone won't start? See what state it's in (fastboot, recovery, 9008, ...) "
                                       "and what to try"))
         self.rescue_btn.clicked.connect(self.open_rescue)
-        help_row.addWidget(self.usb_btn)
-        help_row.addWidget(self.rescue_btn)
-        dev_layout.addLayout(help_row)
-        self.update_btn = QPushButton(tr("Check for update"))
-        self.update_btn.setObjectName("primary")
-        self.update_btn.setToolTip(tr("Newest official build for this phone's own variant, downloaded and installed "
-                                      "by OPxFlasher: keeps a China-hardware phone's abl / engineering_cdt and "
-                                      "your custom recovery, which the phone's own updater would replace"))
-        self.update_btn.clicked.connect(self.check_for_update)
-        dev_layout.addWidget(self.update_btn)
-        dev_layout.addWidget(QLabel(tr("Reboot to:")))
-        reboot_row = QGridLayout()
-        reboot_row.setHorizontalSpacing(4)
+        words.addLayout(button_row(self.update_btn, self.refresh_btn, self.tools_btn))
+        words.addLayout(button_row(self.usb_btn, self.rescue_btn))
+        words.addStretch(1)
+        hero.addLayout(words, 1)
+        phone_layout.addLayout(hero)
+
+        reboot_box = QGroupBox(tr("Restart to"))
+        reboot_row = button_row()
+        reboot_box.setLayout(reboot_row)
+        reboot_row.setContentsMargins(8, 8, 8, 8)
         self.reboot_btns: dict[str, QPushButton] = {}
-        for i, (target, text) in enumerate((("system", tr("Android")), ("bootloader", tr("Bootloader")),
-                                            ("fastbootd", tr("Fastbootd")), ("recovery", tr("Recovery")))):
+        for target, text in (("system", tr("Android")), ("bootloader", tr("Bootloader")),
+                             ("fastbootd", tr("Fastbootd")), ("recovery", tr("Recovery"))):
             btn = QPushButton(text)
-            btn.setStyleSheet("padding: 6px 4px")
             btn.clicked.connect(lambda _c=False, t=target: self.reboot_to(t))
             self.reboot_btns[target] = btn
-            reboot_row.addWidget(btn, 0, i)
-        dev_layout.addLayout(reboot_row)
+            reboot_row.addWidget(btn)
+        phone_layout.addWidget(reboot_box)
 
+        info_box = QGroupBox(tr("Details"))
+        grid = QGridLayout(info_box)
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(9)
         self.info_labels: dict[str, QLabel] = {}
-        form = QFormLayout()
-        for key, text in (
+        rows = (
             ("model", tr("Model")),
             ("variant", tr("Variant")),
             ("build", tr("Build")),
@@ -328,12 +224,20 @@ class MainWindow(QMainWindow):
             ("access", tr("Root access")),
             ("last_backup", tr("Last backup")),
             ("profile", tr("Profile")),
-        ):
+        )
+        half = (len(rows) + 1) // 2
+        for i, (key, text) in enumerate(rows):
+            name = QLabel(text)
+            theme.tone(name, "muted")
             lbl = QLabel(tr("-"))
             lbl.setWordWrap(True)
             lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
             self.info_labels[key] = lbl
-            form.addRow(text + ":", lbl)
+            row, col = i % half, 2 * (i // half)
+            grid.addWidget(name, row, col, Qt.AlignTop)
+            grid.addWidget(lbl, row, col + 1, Qt.AlignTop)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
         # the phone's hardware, said once by the owner (a converted phone reports its new model)
         self.hw_combo = QComboBox()
         self.hw_combo.addItem(tr("Not set (choose)"), "")
@@ -343,23 +247,24 @@ class MainWindow(QMainWindow):
                                     "is still China hardware. Flashing uses it (Android 17 on China hardware is "
                                     "flashed its own way); saved per phone."))
         self.hw_combo.activated.connect(self._hardware_chosen)
-        form.addRow(tr("Hardware") + ":", self.hw_combo)
-        dev_layout.addLayout(form)
+        hw_name = QLabel(tr("Hardware"))
+        theme.tone(hw_name, "muted")
+        grid.addWidget(hw_name, half, 0, Qt.AlignVCenter)
+        grid.addWidget(self.hw_combo, half, 1, 1, 3, Qt.AlignLeft)
+        phone_layout.addWidget(info_box)
+        phone_layout.addStretch(1)
+
         self.banner = QLabel()
         self.banner.setObjectName("banner")
         self.banner.setWordWrap(True)
         self.banner.setOpenExternalLinks(False)
         self.banner.linkActivated.connect(self._banner_link)
         self.banner.hide()
-        dev_layout.addWidget(self.banner)
-        dev_box.setMinimumWidth(340)
-        dev_box.setMaximumWidth(400)
-        dev_layout.addStretch(1)
 
-        # --- Backup tab ---------------------------------------------------
+        # --- Backup page ---------------------------------------------------
         backup_tab = QWidget()
         backup_layout = QVBoxLayout(backup_tab)
-        opt_box = QGroupBox(tr("Backup"))
+        opt_box = QGroupBox(tr("What to back up"))
         opt_layout = QVBoxLayout(opt_box)
         self.mode_group = QButtonGroup(self)
         for i, mode in enumerate(MODES):
@@ -383,7 +288,6 @@ class MainWindow(QMainWindow):
         self.verify_box.setChecked(True)
         opt_layout.addWidget(self.verify_box)
 
-        btn_row = QHBoxLayout()
         self.preview_btn = QPushButton(tr("Preview"))
         self.preview_btn.clicked.connect(self.preview)
         self.start_btn = QPushButton(tr("Start backup"))
@@ -404,11 +308,9 @@ class MainWindow(QMainWindow):
         self.restore_zip_act.setToolTip(tr("Turn a Full firmware backup into a zip you can flash in AERA, OrangeFox or TWRP"))
         use_menu.setToolTipsVisible(True)
         self.use_backup_btn.setMenu(use_menu)
-        for b in (self.preview_btn, self.start_btn, self.cancel_btn, self.open_btn):
-            btn_row.addWidget(b)
-        btn_row.addStretch(1)
-        btn_row.addWidget(self.use_backup_btn)
-        opt_layout.addLayout(btn_row)
+        self.use_backup_btn.setProperty("menu", True)
+        opt_layout.addLayout(button_row(self.start_btn, self.preview_btn, self.cancel_btn, self.open_btn,
+                                        self.use_backup_btn))
         backup_layout.addWidget(opt_box)
 
         self.item_label = QLabel(tr("Idle"))
@@ -416,17 +318,20 @@ class MainWindow(QMainWindow):
         self.item_bar.setFormat("Current partition  %p%")
         self.overall_bar = QProgressBar()
         self.overall_bar.setFormat("Overall  %p%")
-        backup_layout.addWidget(self.item_label)
-        backup_layout.addWidget(self.item_bar)
-        backup_layout.addWidget(self.overall_bar)
+        for w in (self.item_label, self.item_bar, self.overall_bar):
+            backup_layout.addWidget(w)
+            w.hide()  # shown once a backup runs
 
         self.table = make_table(["Partition", "Size", "Path", "Status"], stretch=2)
-        backup_layout.addWidget(self.table, 1)
+        self.table.setMinimumHeight(200)
+        self.table.hide()  # shown once there's something in it (Preview or Start backup)
+        backup_layout.addWidget(self.table, 100)
+        backup_layout.addStretch(1)
 
-        # --- ROMs tab: get, verify and convert ROMs (nothing touches the phone) ------
+        # --- ROMs page: get, verify and convert ROMs (nothing touches the phone) ------
         build_tab = QWidget()
         build_layout = QVBoxLayout(build_tab)
-        b_box = QGroupBox(tr("Get, verify and convert ROMs (nothing is written to the phone)"))
+        b_box = QGroupBox(tr("Your ROM"))
         b_form = QVBoxLayout(b_box)
         b_row = QHBoxLayout()
         self.build_rom_edit = QLineEdit()
@@ -440,7 +345,6 @@ class MainWindow(QMainWindow):
         b_row.addWidget(b_file)
         b_row.addWidget(b_folder)
         b_form.addLayout(b_row)
-        b_actions = QHBoxLayout()
         self.catalog_btn = QPushButton(tr("Official ROMs..."))
         self.catalog_btn.setToolTip("Download an official ROM for your phone (OTA catalog by Daniel Springer)")
         self.catalog_btn.clicked.connect(self.open_catalog)
@@ -452,10 +356,7 @@ class MainWindow(QMainWindow):
         self.convert_btn.setToolTip(tr("Make a recovery zip (OrangeFox / TWRP / AERA) or an image folder "
                                        "from this ROM"))
         self.convert_btn.clicked.connect(self.open_convert)
-        for w in (self.catalog_btn, self.verify_btn, self.convert_btn):
-            b_actions.addWidget(w)
-        b_actions.addStretch(1)
-        b_form.addLayout(b_actions)
+        b_form.addLayout(button_row(self.catalog_btn, self.verify_btn, self.convert_btn))
         self.build_rom_info = QLabel("")
         self.build_rom_info.setObjectName("romInfo")
         self.build_rom_info.setWordWrap(True)
@@ -464,17 +365,17 @@ class MainWindow(QMainWindow):
         b_form.addWidget(self.build_rom_info)
         b_help = QLabel(tr("1. Get a ROM: Official ROMs downloads one for your phone.  2. Verify ROM checks it's "
                            "complete.  3. Convert to full ROM makes an image folder (to flash from OPxFlasher) or a "
-                           "recovery zip.  Then flash it on the Flash ROM tab."))
+                           "recovery zip.  Then flash it on the Flash ROM page."))
         b_help.setWordWrap(True)
-        b_help.setStyleSheet("color:#9aa3b5")
+        theme.tone(b_help, "muted")
         b_form.addWidget(b_help)
         build_layout.addWidget(b_box)
         build_layout.addStretch(1)
 
-        # --- Flash ROM tab: choose a ROM, check it against the phone, flash -----------
+        # --- Flash ROM page: choose a ROM, check it against the phone, flash -----------
         rom_tab = QWidget()
         rom_layout = QVBoxLayout(rom_tab)
-        rom_box = QGroupBox(tr("Flash a ROM: 1. choose it  2. Check ROM  3. Flash"))
+        rom_box = QGroupBox(tr("1. Choose it   2. Check ROM   3. Flash"))
         rom_form = QVBoxLayout(rom_box)
         rom_row = QHBoxLayout()
         self.rom_edit = QLineEdit()
@@ -510,7 +411,7 @@ class MainWindow(QMainWindow):
         # the phone: whatever mode it's in (Android, recovery, fastboot, fastbootd)
         self.flash_phone = QLabel(tr("Phone: not connected. Connect it in Android, fastboot, fastbootd or recovery."))
         self.flash_phone.setWordWrap(True)
-        self.flash_phone.setStyleSheet("color:#9aa3b5")
+        theme.tone(self.flash_phone, "muted")
         rom_form.addWidget(self.flash_phone)
 
         # comparing with a backup instead of the phone: tucked away
@@ -535,14 +436,12 @@ class MainWindow(QMainWindow):
                                       or (None if on else self.cmp_live.setChecked(True)))
         rom_form.addLayout(cmp_row)
 
-        act_row = QHBoxLayout()
         self.check_btn = QPushButton(tr("Check ROM"))
         self.check_btn.setObjectName("primary")
         self.check_btn.clicked.connect(self.check_rom)
         self.save_report_btn = QPushButton(tr("Save report..."))
         self.save_report_btn.clicked.connect(self._save_report)
         self.save_report_btn.setEnabled(False)
-        act_row.addWidget(self.check_btn)
         self.flash_btn = QPushButton(tr("Flash..."))
         self.flash_btn.setObjectName("danger")
         self.flash_btn.setEnabled(False)
@@ -551,27 +450,24 @@ class MainWindow(QMainWindow):
         self.stop_flash_btn = QPushButton(tr("Stop after this step"))
         self.stop_flash_btn.setEnabled(False)
         self.stop_flash_btn.clicked.connect(self._stop_flash)
-        act_row.addWidget(self.flash_btn)
-        act_row.addWidget(self.stop_flash_btn)
         self.resume_flash_btn = QPushButton(tr("Resume a stopped flash..."))
         self.resume_flash_btn.setToolTip(tr("Continue a flash that stopped, from its journal: finished steps "
                                             "are skipped"))
         self.resume_flash_btn.clicked.connect(lambda: self.resume_flash())
-        act_row.addWidget(self.resume_flash_btn)
-        act_row.addStretch(1)
-        act_row.addWidget(self.save_report_btn)
-        rom_form.addLayout(act_row)
+        rom_form.addLayout(button_row(self.check_btn, self.flash_btn, self.stop_flash_btn, self.resume_flash_btn,
+                                      self.save_report_btn))
         rom_layout.addWidget(rom_box)
 
         self.verdict = QLabel(tr("Choose a ROM and press Check ROM."))
         self.verdict.setObjectName("verdict")
+        theme.fill(self.verdict, "")
         self.verdict.setWordWrap(True)
         self.rom_summary = QLabel("")
-        self.rom_summary.setStyleSheet("color:#9aa3b5")
+        theme.tone(self.rom_summary, "muted")
         self.rom_summary.setWordWrap(True)
         self.reasons = QLabel("")
         self.reasons.setWordWrap(True)
-        self.reasons.setStyleSheet("color:#ffb3ad")
+        theme.tone(self.reasons, "bad")
         self.reasons.hide()
         rom_layout.addWidget(self.verdict)
         rom_layout.addWidget(self.reasons)
@@ -589,61 +485,78 @@ class MainWindow(QMainWindow):
         self.flash_bar.hide()
         rom_layout.addWidget(self.flash_label)
         rom_layout.addWidget(self.flash_bar)
-        rom_layout.addWidget(rom_split, 1)
+        rom_split.setMinimumHeight(360)
+        rom_split.setChildrenCollapsible(False)
+        rom_split.hide()  # shown once a ROM is checked
+        self.rom_split = rom_split
+        rom_layout.addWidget(rom_split, 100)
+        rom_layout.addStretch(1)
         self.check_rom_obj = None
         self.check_device = None
         self.flash_cancel = threading.Event()
         self.report: pn.Report | None = None
 
         # --- assemble -----------------------------------------------------
-        # tabs in the order of the job: back up, get a ROM and flash it, root, single images,
+        # pages in the order of the job: the phone, back up, get a ROM and flash it, root, single images,
         # then the things you come back to (signal, apps, diagnostics)
-        self.tabs = QTabWidget()
-        self.rom_tab = rom_tab
+        self.tabs = Pages()
+        self.phone_tab, self.rom_tab = phone_tab, rom_tab
         self.root_tab = RootTab(self)
         self.image_tab = ImageTab(self)
         self.apps_tab = AppsTab(self)
         self.diag_tab = DiagTab(self)
-        for widget, name, tip in (
-            (backup_tab, tr("Backup"), tr("Start here: back up the phone before changing anything")),
-            (build_tab, tr("ROMs"), tr("Get, verify and convert ROMs: nothing is written to the phone")),
-            (rom_tab, tr("Flash ROM"), tr("Choose a ROM, check it against your phone, flash it")),
-            (self.root_tab, tr("Root"), tr("Root with Magisk, KernelSU or APatch, or undo it")),
-            (self.image_tab, tr("Flash image"), tr("One image: a custom recovery, a patched boot, a vbmeta ...")),
-            (self._build_signal_tab(), tr("Signal / region"), tr("Get mobile network back: restore your region files")),
-            (self.apps_tab, tr("Apps"), tr("Remove system apps you don't use (debloat), and put them back")),
-            (self.diag_tab, tr("Diagnostics"), tr("Phone logs, boot problems, partitions")),
+        entries = []
+        for icon, widget, name, tip in (
+            ("phone", phone_tab, tr("Phone"), tr("The connected phone: what it is, what it runs, and restarting it")),
+            ("backup", backup_tab, tr("Backup"), tr("Start here: back up the phone before changing anything")),
+            ("roms", build_tab, tr("ROMs"), tr("Get, verify and convert ROMs: nothing is written to the phone")),
+            ("flash", rom_tab, tr("Flash ROM"), tr("Choose a ROM, check it against your phone, flash it")),
+            ("root", self.root_tab, tr("Root"), tr("Root with Magisk, KernelSU or APatch, or undo it")),
+            ("image", self.image_tab, tr("Flash image"), tr("One image: a custom recovery, a patched boot, a vbmeta ...")),
+            ("signal", self._build_signal_tab(), tr("Signal / region"),
+             tr("Get mobile network back: restore your region files")),
+            ("apps", self.apps_tab, tr("Apps"), tr("Remove system apps you don't use (debloat), and put them back")),
+            ("diag", self.diag_tab, tr("Diagnostics"), tr("Phone logs, boot problems, partitions")),
         ):
-            self.tabs.setTabToolTip(self.tabs.addTab(widget, name), tip)
-        upper = QWidget()
-        upper_layout = QHBoxLayout(upper)
-        upper_layout.setContentsMargins(0, 0, 0, 0)
-        upper_layout.addWidget(dev_box)
-        upper_layout.addWidget(self.tabs, 1)
+            self.tabs.add_page(widget, name, tip, header=widget is not phone_tab)  # that one starts with the phone
+            entries.append((icon, self.tabs.count() - 1))
 
-        self.log = QPlainTextEdit()
-        self.log.setReadOnly(True)
-        self.log.setMaximumBlockCount(20000)  # a very long session can't grow the log without limit
-        log_box = QWidget()
-        log_layout = QVBoxLayout(log_box)
-        log_layout.setContentsMargins(0, 0, 0, 0)
-        log_bar = QHBoxLayout()
-        log_bar.addWidget(QLabel(tr("Log")))
-        log_bar.addStretch(1)
+        self.version_label = QLabel()
+        self.version_label.setObjectName("fine")
+        self.version_label.setWordWrap(True)
+        self.version_label.setOpenExternalLinks(True)
+        self.version_label.setToolTip(tr("Help > About OPxFlasher for details"))
+        self.sidebar = Sidebar(self.tabs, entries[1:], self.version_label)
+        self.status_dot, self.status_text = self.sidebar.device.dot, self.sidebar.device.status
+
         self.export_log_btn = QPushButton(tr("Export log..."))
         self.export_log_btn.setToolTip(tr("Save the log and phone details as a zip for a bug report (serials hidden)"))
         self.export_log_btn.clicked.connect(self.export_log)
-        log_bar.addWidget(self.export_log_btn)
-        log_layout.addLayout(log_bar)
-        log_layout.addWidget(self.log)
-        body = QSplitter(Qt.Vertical)
-        body.addWidget(upper)
-        body.addWidget(log_box)
-        body.setSizes([660, 110])
-        layout.addWidget(body, 1)
+        self.log_drawer = LogDrawer(self.export_log_btn)
+        self.log = self.log_drawer.text
+
+        root = QWidget()
+        layout = QHBoxLayout(root)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.sidebar)
+        main = QVBoxLayout()
+        main.setSpacing(0)
+        banner_row = QVBoxLayout()
+        banner_row.setContentsMargins(26, 0, 26, 0)
+        banner_row.addWidget(self.banner)
+        self.banner_gap = banner_row
+        main.addLayout(banner_row)
+        main.addWidget(self.tabs, 1)
+        main.addWidget(self.log_drawer)
+        layout.addLayout(main, 1)
+        theme.notifier.changed.connect(self._appearance_changed)
+        self._appearance_changed()
 
         self.setCentralWidget(root)
         self._build_menus()
+        root.setFocusPolicy(Qt.ClickFocus)
+        root.setFocus()  # no focus ring on the phone card until someone uses the keyboard
         self._update_status(checking=True)
 
     def _build_menus(self) -> None:
@@ -680,7 +593,7 @@ class MainWindow(QMainWindow):
         for target, text in (("system", tr("Android")), ("bootloader", tr("Bootloader")),
                              ("fastbootd", tr("Fastbootd")), ("recovery", tr("Recovery"))):
             self.reboot_acts[target] = act(reboot_menu, text, lambda t=target: self.reboot_to(t))
-        self.update_act = act(phone, tr("Check for update..."), self.check_for_update)
+        self.phone_update_act = act(phone, tr("Check for update..."), self.check_for_update)
         hw_menu = phone.addMenu(tr("Phone hardware"))
         self.hw_acts = {}
         for code in hwm.CHOICES:
@@ -699,7 +612,7 @@ class MainWindow(QMainWindow):
         act(roms, tr("Official ROMs..."), self.open_catalog)
         act(roms, tr("Verify ROM..."), self.open_verify)
         roms.addSeparator()
-        catalog = roms.addMenu(tr("ROM catalog"))
+        catalog = self.catalog_menu = roms.addMenu(tr("ROM catalog"))
         act(catalog, tr("Save ROM catalog snapshot..."), self.save_catalog_snapshot,
             tip=tr("Keep a copy of the whole official-ROM list, for when the catalog is down"))
         act(catalog, tr("Use a ROM catalog snapshot..."), self.use_catalog_snapshot)
@@ -711,6 +624,16 @@ class MainWindow(QMainWindow):
         act(tools, tr("Replace platform-tools..."), self.replace_platform_tools)
         act(tools, tr("Read a logs zip..."), lambda: self.diag_tab.read_logs())
         tools.addSeparator()
+        look = tools.addMenu(tr("Appearance"))
+        self.look_group = QActionGroup(self)
+        self.look_acts: dict[str, QAction] = {}
+        for code, name in (("dark", tr("Dark")), ("light", tr("Light")), ("system", tr("Same as the system"))):
+            a = QAction(name, self, checkable=True)
+            a.setChecked(code == theme.appearance())
+            a.triggered.connect(lambda _c=False, c=code: self.set_appearance(c))
+            self.look_group.addAction(a)
+            look.addAction(a)
+            self.look_acts[code] = a
         lang = tools.addMenu(tr("Language"))
         self.lang_group = QActionGroup(self)
         self.lang_actions: dict[str, QAction] = {}
@@ -746,7 +669,22 @@ class MainWindow(QMainWindow):
     # --- helpers ----------------------------------------------------------
 
     def say(self, text: str) -> None:
-        self.log.appendPlainText(text)
+        self.log_drawer.say(text)
+
+    def _appearance_changed(self) -> None:
+        """Texts with a colour of their own inside (links) and the light: redone for dark / light."""
+        from opx import about
+
+        muted = theme.colour("muted")
+        self.version_label.setText(
+            f'<span style="color:{muted}">OPxFlasher {escape(__version__)}<br>{escape(tr("by"))} '
+            f'<a href="{about.DEVELOPER_URL}" style="color:{muted}">{about.DEVELOPER}</a></span>')
+        if self.status_dot.property("state"):
+            self._paint_dot()
+
+    def set_appearance(self, choice: str) -> None:
+        settings.put("appearance", choice)
+        theme.apply(QApplication.instance(), choice)
 
     def open_rescue(self) -> None:
         from opx.gui.rescue_dialog import RescueDialog
@@ -866,7 +804,8 @@ class MainWindow(QMainWindow):
         in_android = self.session is not None
         if hasattr(self, "update_btn"):
             self.update_btn.setEnabled(in_android and not self.busy)
-            self.update_act.setEnabled(in_android and not self.busy)
+        if hasattr(self, "phone_update_act"):
+            self.phone_update_act.setEnabled(in_android and not self.busy)
         if hasattr(self, "refresh_act"):
             self.refresh_act.setEnabled(not self.busy)
         self.device_combo.setEnabled(not self.busy)
@@ -960,8 +899,8 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(5000, self.refresh_devices)
 
     def _show_banner(self, text: str, level: str) -> None:
-        colours = {"danger": "#5c1d1b", "warning": "#4d3b12", "info": "#1d3550"}
-        self.banner.setStyleSheet(f"background:{colours.get(level, '#1d3550')}")
+        theme.fill(self.banner, {"danger": "bad", "warning": "warn"}.get(level, "info"))
+        self.banner_gap.setContentsMargins(26, 16 if text else 0, 26, 0)
         self.banner.setText(text)
         self.banner.setVisible(bool(text))
 
@@ -1014,8 +953,7 @@ class MainWindow(QMainWindow):
     # --- connection light ----------------------------------------------------
 
     POLL_MS = 3000
-    STATUS_COLOURS = {"connected": "#3fb950", "waiting": "#d29922", "disconnected": "#f85149",
-                      "checking": "#8b949e"}
+    STATUS_COLOURS = {"connected": "good", "waiting": "warn", "disconnected": "bad", "checking": "faint"}
 
     def connection_state(self) -> tuple[str, str]:
         """("connected" | "waiting" | "disconnected", text) for the light."""
@@ -1033,20 +971,39 @@ class MainWindow(QMainWindow):
 
     def _update_status(self, checking: bool = False) -> None:
         state, text = ("checking", tr("Looking for phones...")) if checking else self.connection_state()
-        self.status_dot.setStyleSheet(f"color: {self.STATUS_COLOURS[state]}; font-size: 14pt")
         self.status_text.setText(text)
         self.status_text.setToolTip(text)
         self.status_dot.setProperty("state", state)
+        self._paint_dot()
+        self._name_device()
         if checking and not self.devices:
-            self.phone_anim.set_state("checking")
+            self.phone_view.set_state("checking")
         elif not checking:
             d = (self.selected_device() or (self.devices[0] if self.devices else None)) if self.tools_ok else None
-            self.phone_anim.set_state(state_for(d))
+            self.phone_view.set_state(state_for(d))
         if hasattr(self, "flash_phone"):
             self.flash_phone.setText(self._flash_phone_text(state))
 
+    def _paint_dot(self) -> None:
+        self.status_dot.setStyleSheet(f"color: {theme.colour(self.STATUS_COLOURS[self.status_dot.property('state')])}")
+
+    def _name_device(self) -> None:
+        """The phone's name, in the sidebar and at the top of the Phone page."""
+        d = self.selected_device() if self.tools_ok else None
+        name, line = tr("No phone"), tr("Connect a phone with USB debugging on, or in fastboot or recovery.")
+        if d is not None:
+            facts = bk.device_facts(self.session.props) if self.session is not None else {}
+            known = self.session.profile if self.session is not None else None
+            model = facts.get("model") or self.android_props.get(d.serial, {}).get("ro.product.model", "")
+            name = known.name if known is not None and known.id != "oplus-generic" else model or tr("Phone")
+            line = " ".join(x for x in (facts.get("build") or model, f"({d.serial})") if x)
+        self.sidebar.device.name.setText(name)
+        self.device_name.setText(name)
+        self.device_line.setText(line)
+        self.device_combo.setVisible(len(self.devices) > 1)
+
     def _flash_phone_text(self, state: str) -> str:
-        """The Flash ROM tab's one line about the phone, in whatever mode it is."""
+        """The Flash ROM page's one line about the phone, in whatever mode it is."""
         d = self.selected_device() if self.tools_ok else None
         if state != "connected" or d is None:
             return tr("Phone: not connected. Connect it in Android, recovery, fastboot or fastbootd.")
@@ -1059,7 +1016,7 @@ class MainWindow(QMainWindow):
 
     def poll_devices(self) -> None:
         """Every few seconds, quietly: has a phone been plugged in or unplugged?"""
-        if self.busy or self.polling or not self.tools_ok or QApplication.activeModalWidget() is not None:
+        if self.isMinimized() or self.busy or self.polling or not self.tools_ok or QApplication.activeModalWidget() is not None:
             return
         self.polling = True
         self.run_job(Job(dev.quick_scan), self._polled, self._poll_failed)
@@ -1083,6 +1040,27 @@ class MainWindow(QMainWindow):
 
     TOOLS_LINK = "download-tools"
 
+    def start_up(self) -> None:
+        """Put the built-in adb and fastboot in place (first start, or a newer release), then look for phones."""
+        from opx.tools import bundled_tools_dir, install_bundled_tools
+
+        if not bundled_tools_dir().is_dir():  # not a portable build
+            self.check_tools()
+            return
+        self._set_busy(True)
+        self.run_job(Job(install_bundled_tools), self._bundled_ready, self._bundled_failed)
+
+    def _bundled_ready(self, version: str) -> None:
+        self._set_busy(False)
+        if version:
+            self.say(f"Installed the built-in adb and fastboot (platform-tools {version}).")
+        self.check_tools()
+
+    def _bundled_failed(self, exc: BaseException) -> None:
+        self._set_busy(False)
+        self.say(f"Couldn't install the built-in adb and fastboot: {exc}")
+        self.check_tools()  # an earlier copy may still be there; otherwise it offers the download
+
     def check_tools(self) -> None:
         """Start-up: are adb and fastboot there? If not, offer to download them."""
         self._show_banner(tr("Checking tool requirements..."), "info")
@@ -1098,7 +1076,7 @@ class MainWindow(QMainWindow):
         if self.ask_download_tools(missing):
             self.start_tools_download()
         else:
-            self.say("Tools not downloaded. Use \"Click here to download\" in the phone panel whenever you're ready.")
+            self.say("Tools not downloaded. Use \"Click here to download\" on the Phone page whenever you're ready.")
             self.tools_btn.show()
             self._update_status()
             self._show_tools_banner()
@@ -1121,7 +1099,7 @@ class MainWindow(QMainWindow):
         head = problem or tr("Tools not downloaded.")
         self._show_banner(
             f"<b>{escape(head)}</b> {escape(tr('adb and fastboot are needed to work with your phone.'))} "
-            f'<a href="{self.TOOLS_LINK}" style="color:#ffd27a">{escape(tr("Click here to download"))}</a>',
+            f'<a href="{self.TOOLS_LINK}" style="color:{theme.colour("on_fill")}">{escape(tr("Click here to download"))}</a>',
             "danger")
 
     def _banner_link(self, link: str) -> None:
@@ -1278,6 +1256,7 @@ class MainWindow(QMainWindow):
         self.info_labels["variant"].setText(session.profile.phone_variant(facts) or "-")
         self.info_labels["bootloader"].setText(support.bootloader_text(session.props))
         self._refresh_last_backup()
+        self._name_device()
 
         issues = session.profile.issues_for(session.props)
         if issues:
@@ -1312,6 +1291,7 @@ class MainWindow(QMainWindow):
         self._set_busy(False)
         self.plan = plan
         self.table.setRowCount(len(plan.items))
+        self.table.show()
         for row, item in enumerate(plan.items):
             for col, text in enumerate((item.name, human(item.size), item.path, "waiting")):
                 self.table.setItem(row, col, QTableWidgetItem(text))
@@ -1332,6 +1312,7 @@ class MainWindow(QMainWindow):
         out = Path(self.out_edit.text()).expanduser()
         self.cancel_flag = threading.Event()
         self._set_busy(True, cancellable=True)
+        self._show_progress()
         self.overall_bar.setValue(0)
         self.item_bar.setValue(0)
         job = Job(
@@ -1350,6 +1331,11 @@ class MainWindow(QMainWindow):
         if getattr(self, "zip_cancel", None) is not None:
             self.zip_cancel.set()
         self.say("Cancelling...")
+
+    def _show_progress(self, bars: bool = True) -> None:
+        self.item_label.show()
+        self.item_bar.setVisible(bars)
+        self.overall_bar.setVisible(bars)
 
     def _row_of(self, name: str) -> int:
         for row in range(self.table.rowCount()):
@@ -1437,6 +1423,7 @@ class MainWindow(QMainWindow):
         self._set_busy(False)
         bad = [f"{f}: {msg}" for f, ok, msg in report if not ok]
         self.say(f"Verified {len(report)} image(s): {len(report) - len(bad)} OK, {len(bad)} problem(s)")
+        self._show_progress(bars=False)
         self.item_label.setText(f"Done: verified {len(report)} image(s), " + (f"{len(bad)} problem(s)" if bad else "all OK"))
         for line in bad:
             self.say("  " + line)
@@ -1669,7 +1656,7 @@ class MainWindow(QMainWindow):
             self.check_rom()
 
     def _show_rom_info(self, html: str | None) -> None:
-        """What the chosen ROM is, on both the ROMs and the Flash ROM tab (None hides it)."""
+        """What the chosen ROM is, on both the ROMs and the Flash ROM page (None hides it)."""
         for label in (self.rom_info, self.build_rom_info):
             if html is None:
                 label.hide()
@@ -1695,13 +1682,13 @@ class MainWindow(QMainWindow):
         if gen != self.rom_info_gen:
             return  # another ROM was chosen meanwhile
         if not first:  # not a ROM
-            self._show_rom_info(f'<span style="color:#ff6b63">{escape(second)}</span>')
+            self._show_rom_info(f'<span style="color:{theme.colour("bad")}">{escape(second)}</span>')
             return
         self._show_rom_info(f"<b>{escape(first)}</b><br>"
-                            f'<span style="color:#9aa3b5">{escape(second)}</span>')
+                            f'<span style="color:{theme.colour("muted")}">{escape(second)}</span>')
 
     def _rom_info_failed(self, exc) -> None:
-        self._show_rom_info(f'<span style="color:#ff6b63">{escape(str(exc))}</span>')
+        self._show_rom_info(f'<span style="color:{theme.colour("bad")}">{escape(str(exc))}</span>')
 
     def check_rom(self) -> None:
         rom_path = self.rom_edit.text().strip()
@@ -1727,7 +1714,7 @@ class MainWindow(QMainWindow):
         self._set_busy(False)
         self.report = report
         self.save_report_btn.setEnabled(True)
-        colours = {"BLOCKED": "#5c1d1b", "OK WITH WARNINGS": "#4d3b12", "OK": "#1d4d2b", "NOT COMPARED": "#1d3550"}
+        levels = {"BLOCKED": "bad", "OK WITH WARNINGS": "warn", "OK": "good", "NOT COMPARED": "info"}
         text = {
             "BLOCKED": "BLOCKED - this ROM must not be flashed as things stand",
             "OK WITH WARNINGS": "OK with warnings - read them before going further",
@@ -1738,9 +1725,9 @@ class MainWindow(QMainWindow):
         confirm_only = report.verdict == "BLOCKED" and not fl.hard_blocks(report, list(fl.CONFIRMABLE))
         if confirm_only:  # only things the owner can confirm in the flash window (variant change, ARB)
             text = "BLOCKED until you confirm - press Flash... and confirm it there (read every warning)"
-            colours["BLOCKED"] = "#6b3d12"
+            levels["BLOCKED"] = "ask"
         self.verdict.setText(text)
-        self.verdict.setStyleSheet(f"background:{colours[report.verdict]}")
+        theme.fill(self.verdict, levels[report.verdict])
         # the table below has the details; the banner only names what to fix
         self.reasons.setText(("Confirm in the flash window: " if confirm_only else "Fix first: ")
                              + ", ".join(c.name for c in blocks) if report.verdict == "BLOCKED" else "")
@@ -1755,16 +1742,17 @@ class MainWindow(QMainWindow):
         for note in found.notes:
             self.say(f"  Note: {note}")
         status_text = {"pass": "OK", "info": "Info", "warn": "Warning", "block": "STOP"}
-        status_colour = {"pass": "#5fd38d", "info": "#9aa3b5", "warn": "#f0c24b", "block": "#ff6b63"}
+        status_colour = {"pass": "good", "info": "muted", "warn": "warn", "block": "bad"}
         shown = pn.sort_checks(report.checks)
         self.checks_table.setRowCount(len(shown))
         for row, c in enumerate(shown):
             waiting = report.verdict == "NOT COMPARED" and c.name == "Phone"  # a next step, not a problem
             cell = QTableWidgetItem("Next" if waiting else status_text[c.status])
-            cell.setForeground(QColor("#7fb2ff" if waiting else status_colour[c.status]))
+            cell.setForeground(QColor(theme.colour("info" if waiting else status_colour[c.status])))
             self.checks_table.setItem(row, 0, cell)
             self.checks_table.setItem(row, 1, QTableWidgetItem(c.name))
             self.checks_table.setItem(row, 2, QTableWidgetItem(c.detail))
+        self.rom_split.show()
         self.checks_table.resizeRowsToContents()
         action_text = {"flash": "flash", "super": "into super", "conditional": "optional", "skip": "never flashed"}
         self.plan_table.setRowCount(len(report.items))
@@ -1949,6 +1937,7 @@ class MainWindow(QMainWindow):
         self.zip_recovery = recovery
         self.zip_cancel = threading.Event()
         self._set_busy(True, cancellable=True)
+        self._show_progress()
         self.item_label.setText("Making the recovery zip...")
         self.overall_bar.setValue(0)
         job = Job(lambda emit=None: rz.build(Path(folder), Path(folder).parent, progress=lambda w, d, t: emit((w, d, t)),
@@ -2299,7 +2288,7 @@ class MainWindow(QMainWindow):
         device = self._signal_device()
         if device is None:
             self.sig_plan = None
-            self.sig_preview.setPlainText("Connect the phone in Android with root access (see the Phone panel).")
+            self.sig_preview.setPlainText("Connect the phone in Android with root access (see the Phone page).")
         elif not folder:
             self.sig_plan = None
             self.sig_preview.setPlainText("Choose the backup to restore from.")
@@ -2361,6 +2350,21 @@ def _phone_info(session: Session | None, serial: str) -> dict[str, str]:
         return {}
 
 
+def smoke_test_tools() -> bool:
+    """The packaged app's own adb and fastboot install and start."""
+    from opx.tools import find_tool, install_bundled_tools, tested_fastboot, user_tools_dir
+
+    print("built-in platform-tools:", install_bundled_tools() or "MISSING", flush=True)
+    current = Tool("fastboot", prefix=find_tool("fastboot"))
+    tools = [Tool("adb"), current, tested_fastboot(current)]
+    good = str(user_tools_dir()) in current.prefix[0]
+    for t in tools:
+        res = t.run("--version", timeout=60) if t is not None else None
+        print(t.prefix if t else "no tested fastboot", (res.stdout or res.stderr).split("\n")[:2] if res else "", flush=True)
+        good = good and res is not None and res.ok
+    return good
+
+
 def main() -> int:
     set_windows_app_id()  # must run before the first window is created
     app = QApplication.instance() or QApplication(sys.argv)
@@ -2368,20 +2372,22 @@ def main() -> int:
     app.setDesktopFileName("opxflasher")
     app.setWindowIcon(app_icon())
     app.setStyle("Fusion")
-    app.setStyleSheet(style_sheet())
     from opx import i18n
 
     i18n.load()
     win = MainWindow()
+    theme.apply(app)  # after building the window: its widgets are styled once, not at every step
     if "--smoke-test" in sys.argv:
         # Used by CI on the packaged .exe / AppImage: the app, its data files and
         # icon load, without touching any phone.
         app.processEvents()
-        ok = not app.windowIcon().isNull() and win.windowTitle().startswith("OPxFlasher")
+        ok = not app.windowIcon().isNull() and win.windowTitle().startswith("OPxFlasher") and theme.FONT in app.styleSheet()
+        if getattr(sys, "frozen", False):
+            ok = smoke_test_tools() and ok
         print("smoke test", "ok" if ok else "FAILED", flush=True)
         return 0 if ok else 1
     win.show()
-    QTimer.singleShot(0, win.check_tools)  # once the window is on screen
+    QTimer.singleShot(0, win.start_up)  # once the window is on screen
     return app.exec()
 
 
