@@ -7,8 +7,6 @@ import random
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
-    QCheckBox,
-    QDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -18,12 +16,14 @@ from PySide6.QtWidgets import (
 )
 
 from opx import unlock as ul
+from opx.gui import theme
+from opx.gui.boxes import Dialog, QCheckBox
 from opx.i18n import tr
 
 READ_SECONDS = 30
 
 
-class UnlockDialog(QDialog):
+class UnlockDialog(Dialog):
     def __init__(self, parent, seconds: int = READ_SECONDS, rng: random.Random | None = None):
         super().__init__(parent)
         self.setWindowTitle(tr("Unlock bootloader"))
@@ -34,7 +34,7 @@ class UnlockDialog(QDialog):
         layout = QVBoxLayout(self)
         head = QLabel(tr("Read this carefully before you continue."))
         head.setObjectName("verdict")
-        head.setStyleSheet("background:#5c1d1b")
+        theme.fill(head, "bad")
         layout.addWidget(head)
         for text in ul.WARNINGS:
             w = QLabel("• " + tr(text))
@@ -44,7 +44,7 @@ class UnlockDialog(QDialog):
                            "debugging in Developer options (Settings > About phone: tap the build number 7 times "
                            "to show Developer options). OPxFlasher checks this and tells you if it's off."))
         before.setWordWrap(True)
-        before.setStyleSheet("color:#f0c24b")
+        theme.tone(before, "warn")
         layout.addWidget(before)
 
         self.timer_label = QLabel()

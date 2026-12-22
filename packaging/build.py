@@ -7,9 +7,14 @@
 
 Needs: pip install ".[gui,zstd]" pyinstaller. The Linux build also downloads
 appimagetool from github.com/AppImage/appimagetool unless APPIMAGETOOL points
-to one. Neither build bundles Google's platform-tools: users get them with
-"Download platform-tools" in the app (or `opx tools fetch`), or put a
-platform-tools folder next to the .exe / .AppImage.
+to one.
+
+adb and fastboot are built in: Google's current release, plus the fastboot of an
+older one that's known to flash the OnePlus 13 (see tools.tested_fastboot). Both
+come straight from dl.google.com and must match the SHA-256 below. Only these
+programs, the two USB libraries they need on Windows and Google's NOTICE.txt are
+taken: they're open source (Apache 2.0), which is what allows passing them on
+(Android SDK terms, 3.5).
 
 Windows antivirus false positives: one-file PyInstaller apps are often flagged
 by machine-learning detection because the stock launcher ("bootloader") is
@@ -22,13 +27,18 @@ normal folder, nothing unpacked at start) is offered as a fallback.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import os
 import re
 import shutil
 import stat
 import subprocess
 import sys
+import tempfile
+import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +48,16 @@ APPIMAGETOOL_URL = (
     "https://github.com/AppImage/appimagetool/releases/download/continuous/"
     "appimagetool-x86_64.AppImage"
 )
+
+PLATFORM_TOOLS = "37.0.3"
+TESTED_FASTBOOT = "35.0.2"  # tools.KNOWN_GOOD_PLATFORM_TOOLS
+# (release, system) -> SHA-256 of Google's zip
+TOOLS_SHA256 = {
+    (PLATFORM_TOOLS, "windows"): "",
+    (PLATFORM_TOOLS, "linux"): "",
+    (TESTED_FASTBOOT, "windows"): "",
+    (TESTED_FASTBOOT, "linux"): "",
+}
 
 # Qt pieces the app doesn't use; leaving them out keeps the download smaller.
 EXCLUDES = [
@@ -105,6 +125,50 @@ def version_info(ver: str) -> str:
 """
 
 
+def google_tools(release: str, system: str) -> Path:
+    """Google's platform-tools of one release, checked and unpacked."""
+    folder = WORK / f"platform-tools-{release}-{system}"
+    if (folder / "platform-tools").is_dir():
+        return folder / "platform-tools"
+    data, tried = b"", []
+    for name in (system, "win" if system == "windows" else system):  # Google has used both names
+        url = f"https://dl.google.com/android/repository/platform-tools_r{release}-{name}.zip"
+        try:
+            with urllib.request.urlopen(url, timeout=120) as resp:
+                data = resp.read()
+            break
+        except urllib.error.HTTPError as e:
+            tried.append(f"{url}: {e}")
+    if not data:
+        sys.exit("platform-tools not found: " + "; ".join(tried))
+    found = hashlib.sha256(data).hexdigest()
+    print(f"platform-tools {release} {system}: sha256 {found}", flush=True)
+    if found != TOOLS_SHA256[release, system]:
+        sys.exit(f"platform-tools {release} for {system} isn't the file it should be (sha256 {found})")
+    folder.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        zf.extractall(folder)
+    return folder / "platform-tools"
+
+
+def bundled_tools() -> Path:
+    """The folder that goes into the app: adb, fastboot, and tested/fastboot."""
+    system = "windows" if sys.platform.startswith("win") else "linux"
+    exe = ".exe" if system == "windows" else ""
+    libs = ("AdbWinApi.dll", "AdbWinUsbApi.dll") if system == "windows" else ()
+    out = WORK / "bundled-tools"
+    shutil.rmtree(out, ignore_errors=True)
+    for release, dest, programs in ((PLATFORM_TOOLS, out, ("adb", "fastboot")),
+                                    (TESTED_FASTBOOT, out / "tested", ("fastboot",))):
+        src = google_tools(release, system)
+        dest.mkdir(parents=True)
+        for name in (*(p + exe for p in programs), *libs, "NOTICE.txt", "source.properties"):
+            shutil.copy2(src / name, dest / name)
+            if name in programs:
+                (dest / name).chmod(0o755)
+    return out
+
+
 def pyinstaller(onefile: bool, icon: Path, ver: str = "") -> Path:
     cmd = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
@@ -113,6 +177,7 @@ def pyinstaller(onefile: bool, icon: Path, ver: str = "") -> Path:
         "--icon", icon,
         "--paths", ROOT / "src",
         "--collect-data", "opx",
+        "--add-data", f"{bundled_tools()}{os.pathsep}opx/platform-tools",
         "--hidden-import", "serial.tools.list_ports",
         "--distpath", WORK / "dist", "--workpath", WORK / "work", "--specpath", WORK,
     ]
@@ -179,7 +244,9 @@ def build_linux(ver: str) -> Path:
 
 
 def smoke(app: Path) -> None:
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", APPIMAGE_EXTRACT_AND_RUN="1")
+    home = tempfile.mkdtemp(prefix="opx-smoke-")  # a new user: the built-in adb / fastboot get installed there
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", APPIMAGE_EXTRACT_AND_RUN="1", LOCALAPPDATA=home,
+               XDG_DATA_HOME=home)
     proc = subprocess.run([str(app), "--smoke-test"], env=env, capture_output=True,
                           text=True, timeout=300)
     print(proc.stdout, proc.stderr, sep="\n")

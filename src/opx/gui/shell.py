@@ -1,0 +1,381 @@
+"""The parts the main window is made of: sidebar, pages, the log drawer, and button rows that wrap."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLayout,
+    QListWidget,
+    QListWidgetItem,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from opx.gui import icons, theme
+from opx.i18n import tr
+
+SIDEBAR_WIDTH = 252
+
+
+class FlowLayout(QLayout):
+    """Left to right, wrapping to a new line when the row is full: nothing is squeezed or cut off.
+
+    `cell` > 0 makes every item the same width instead (at least `cell`), filling the row: a grid of tiles."""
+
+    def __init__(self, parent=None, spacing: int = 8, cell: int = 0):
+        super().__init__(parent)
+        self._items = []
+        self._cell = cell
+        self.setSpacing(spacing)
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item) -> None:  # noqa: N802 (Qt)
+        self._items.append(item)
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, i):  # noqa: N802 (Qt)
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i):  # noqa: N802 (Qt)
+        return self._items.pop(i) if 0 <= i < len(self._items) else None
+
+    def expandingDirections(self):  # noqa: N802 (Qt)
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802 (Qt)
+        return True
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802 (Qt)
+        m = self.contentsMargins()
+        return self._arrange(QRect(0, 0, width - m.left() - m.right(), 0), move=False) + m.top() + m.bottom()
+
+    def setGeometry(self, rect) -> None:  # noqa: N802 (Qt)
+        super().setGeometry(rect)
+        self._arrange(rect.marginsRemoved(self.contentsMargins()), move=True)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt)
+        shown = [i.sizeHint() for i in self._items if not i.isEmpty()]
+        width = sum(s.width() for s in shown) + self.spacing() * max(0, len(shown) - 1)
+        return self._with_margins(QSize(width, max((s.height() for s in shown), default=0)))
+
+    def minimumSize(self) -> QSize:  # noqa: N802 (Qt)
+        size = QSize()
+        for i in self._items:
+            if not i.isEmpty():
+                size = size.expandedTo(QSize(self._cell or i.minimumSize().width(), i.minimumSize().height()))
+        return self._with_margins(size)
+
+    def _with_margins(self, size: QSize) -> QSize:
+        m = self.contentsMargins()
+        return size + QSize(m.left() + m.right(), m.top() + m.bottom())
+
+    def _rows(self, width: int):
+        shown = [i for i in self._items if not i.isEmpty()]
+        gap = self.spacing()
+        if self._cell and shown:
+            columns = max(1, min(len(shown), (width + gap) // (self._cell + gap)))
+            w = (width - gap * (columns - 1)) // columns
+            for start in range(0, len(shown), columns):
+                yield [(i, w) for i in shown[start:start + columns]]
+            return
+        row, used = [], 0
+        for i in shown:
+            w = min(i.sizeHint().width(), max(width, 1))
+            if row and used + gap + w > width:
+                yield row
+                row, used = [], 0
+            used += (gap if row else 0) + w
+            row.append((i, w))
+        if row:
+            yield row
+
+    def _arrange(self, rect: QRect, move: bool) -> int:
+        y = rect.y()
+        for n, row in enumerate(self._rows(rect.width())):
+            y += self.spacing() if n else 0
+            height = max(i.heightForWidth(w) if i.hasHeightForWidth() else i.sizeHint().height() for i, w in row)
+            x = rect.x()
+            for i, w in row:
+                if move:
+                    h = height if self._cell else i.sizeHint().height()
+                    i.setGeometry(QRect(QPoint(x, y + (height - h) // 2), QSize(w, h)))
+                x += w + self.spacing()
+            y += height
+        return y - rect.y()
+
+
+def button_row(*widgets) -> FlowLayout:
+    row = FlowLayout()
+    for w in widgets:
+        row.addWidget(w)
+    return row
+
+
+class Tile(QPushButton):
+    """A big button: icon tile, title, one line about what it does."""
+
+    def __init__(self, icon: str, title: str, text: str, checkable: bool = True, parent=None):
+        super().__init__(parent)
+        self.setObjectName("tile")
+        self.setCheckable(checkable)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName(title)
+        self.setAccessibleDescription(text)
+        self._icon = icon
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setSpacing(10)
+        self.badge = QLabel()
+        lay.addWidget(self.badge, 0, Qt.AlignmentFlag.AlignTop)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        self.title_label = QLabel(title)
+        self.title_label.setObjectName("tileTitle")
+        self.text_label = QLabel(text)
+        self.text_label.setObjectName("tileText")
+        for w in (self.title_label, self.text_label):
+            w.setWordWrap(True)
+            words.addWidget(w)
+        words.addStretch(1)
+        lay.addLayout(words, 1)
+        for w in (self.badge, self.title_label, self.text_label):
+            w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+        self._paint_badge()
+
+    def _paint_badge(self) -> None:
+        self.badge.setPixmap(icons.tile_pixmap(self._icon, 28, self.devicePixelRatioF(), self.isEnabled()))
+
+    def changeEvent(self, event) -> None:  # noqa: N802 (Qt)
+        super().changeEvent(event)
+        if event.type() == event.Type.EnabledChange and hasattr(self, "badge"):
+            self._paint_badge()
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt): the screen's scaling is only known now
+        super().showEvent(event)
+        self._paint_badge()
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt)
+        return self.layout().sizeHint()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt)
+        return self.layout().minimumSize()
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802 (Qt)
+        return True
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802 (Qt)
+        return self.layout().totalHeightForWidth(width)
+
+
+class Pages(QTabWidget):
+    """The window's pages. The sidebar picks one, so the tab bar is hidden. Each page scrolls when the window is
+    too small for it, instead of pushing the window past the edge of the screen."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("pages")
+        self.tabBar().hide()
+        self.setDocumentMode(True)
+        self._scroll: dict[QWidget, QScrollArea] = {}
+
+    def add_page(self, page: QWidget, name: str, about: str, header: bool = True) -> None:
+        body = QWidget()
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(26, 18, 26, 18)
+        lay.setSpacing(2)
+        if header:
+            title = QLabel(name)
+            title.setObjectName("title")
+            text = QLabel(about)
+            text.setWordWrap(True)
+            theme.tone(text, "muted")
+            lay.addWidget(title)
+            lay.addWidget(text)
+            lay.addSpacing(8)
+        if page.layout() is not None:
+            page.layout().setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(page, 1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(body)
+        self._scroll[page] = scroll
+        self.setTabToolTip(self.addTab(scroll, name), about)
+
+    def setCurrentWidget(self, page: QWidget) -> None:  # noqa: N802 (Qt)
+        super().setCurrentWidget(self._scroll.get(page, page))
+
+    def current_page(self) -> QWidget | None:
+        return next((p for p, s in self._scroll.items() if s is self.currentWidget()), None)
+
+
+class DeviceCard(QFrame):
+    """The phone at the top of the sidebar: always in view, opens the Phone page."""
+
+    clicked = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("deviceCard")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(10)
+        self.icon = QLabel()
+        self.icon.setPixmap(icons.tile_pixmap("phone", 34, 2.0))
+        lay.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
+        words = QVBoxLayout()
+        words.setSpacing(1)
+        self.name = QLabel(tr("No phone"))
+        self.name.setObjectName("sidebarName")
+        self.name.setWordWrap(True)
+        words.addWidget(self.name)
+        row = QHBoxLayout()
+        row.setSpacing(5)
+        self.dot = QLabel("●")
+        self.dot.setObjectName("statusDot")
+        self.status = QLabel()
+        self.status.setObjectName("statusText")
+        self.status.setWordWrap(True)
+        theme.tone(self.status, "muted")
+        row.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(self.status, 1)
+        words.addLayout(row)
+        lay.addLayout(words, 1)
+
+    def set_selected(self, on: bool) -> None:
+        theme._set(self, "selected", "true" if on else "false")
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 (Qt)
+        if self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 (Qt)
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.clicked.emit()
+        else:
+            super().keyPressEvent(event)
+
+
+class Sidebar(QFrame):
+    def __init__(self, pages: Pages, entries: list[tuple[str, int]], foot: QWidget):
+        """`entries`: (icon, page index) in order. Page 0 is the phone's own, opened by its card."""
+        super().__init__()
+        self.setObjectName("sidebar")
+        self.setFixedWidth(SIDEBAR_WIDTH)
+        self.pages = pages
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 14, 10, 12)
+        lay.setSpacing(12)
+        self.device = DeviceCard()
+        self.device.clicked.connect(lambda: pages.setCurrentIndex(0))
+        lay.addWidget(self.device)
+        self.nav = QListWidget()
+        self.nav.setObjectName("nav")
+        self.nav.setIconSize(QSize(22, 22))
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.nav.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self._index = [i for _, i in entries]
+        for icon, i in entries:
+            item = QListWidgetItem(icons.tile_icon(icon), pages.tabText(i))
+            item.setToolTip(pages.tabToolTip(i))
+            self.nav.addItem(item)
+        self.nav.currentRowChanged.connect(self._picked)
+        lay.addWidget(self.nav, 1)
+        lay.addWidget(foot)
+        pages.currentChanged.connect(self._sync)
+        self._sync(pages.currentIndex())
+
+    def _picked(self, row: int) -> None:
+        if row >= 0:
+            self.pages.setCurrentIndex(self._index[row])
+
+    def _sync(self, index: int) -> None:
+        self.nav.blockSignals(True)
+        if index in self._index:
+            self.nav.setCurrentRow(self._index.index(index))
+        else:
+            self.nav.setCurrentRow(-1)
+            self.nav.clearSelection()
+        self.nav.blockSignals(False)
+        self.device.set_selected(index == 0)
+
+
+class ElidedLabel(QLabel):
+    """One line that ends in ... when there's no room, and never makes the window wider."""
+
+    def __init__(self):
+        super().__init__()
+        self._full = ""
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+
+    def set_full(self, text: str) -> None:
+        self._full = text
+        self.setToolTip(text)
+        self._fit()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt)
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        self.setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight, max(0, self.width() - 2)))
+
+
+class LogDrawer(QWidget):
+    """The log: its newest line is always in view, the rest opens above it."""
+
+    def __init__(self, export_btn: QPushButton):
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        bar = QFrame()
+        bar.setObjectName("logBar")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(18, 5, 18, 5)
+        self.toggle = QPushButton(tr("Show log"))
+        self.toggle.setObjectName("link")
+        self.toggle.setCheckable(True)
+        self.toggle.toggled.connect(self._toggled)
+        self.last = ElidedLabel()
+        theme.tone(self.last, "muted")
+        row.addWidget(self.toggle)
+        row.addWidget(self.last, 1)
+        export_btn.setObjectName("link")
+        row.addWidget(export_btn)
+        self.text = QPlainTextEdit()
+        self.text.setReadOnly(True)
+        self.text.setMaximumBlockCount(20000)  # a very long session can't grow the log without limit
+        self.text.setFixedHeight(190)
+        self.box = QWidget()
+        inner = QVBoxLayout(self.box)
+        inner.setContentsMargins(18, 0, 18, 10)
+        inner.addWidget(self.text)
+        self.box.hide()
+        lay.addWidget(bar)
+        lay.addWidget(self.box)
+
+    def _toggled(self, on: bool) -> None:
+        self.box.setVisible(on)
+        self.toggle.setText(tr("Hide log") if on else tr("Show log"))
+
+    def say(self, text: str) -> None:
+        self.text.appendPlainText(text)
+        lines = text.strip().splitlines()
+        if lines:
+            self.last.set_full(lines[-1])

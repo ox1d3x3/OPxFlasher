@@ -9,8 +9,6 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QButtonGroup,
-    QCheckBox,
-    QDialog,
     QFileDialog,
     QGroupBox,
     QHBoxLayout,
@@ -18,18 +16,19 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
-    QRadioButton,
     QVBoxLayout,
 )
 
 from opx import fixboot as fx
+from opx.gui import theme
+from opx.gui.boxes import Dialog, QCheckBox, QRadioButton
 from opx.i18n import tr
 from opx.tools import Tool
 
 WORD = "FIX"
 
 
-class FixBootDialog(QDialog):
+class FixBootDialog(Dialog):
     def __init__(self, win, profile, android: str, model: str, hardware: str, adb: Tool | None):
         super().__init__(win)
         self.win, self.profile, self.model, self.adb = win, profile, model, adb
@@ -50,7 +49,7 @@ class FixBootDialog(QDialog):
         self.blocked = problems
         warn = QLabel("\n\n".join(tr(w) for w in (problems or warnings)))
         warn.setWordWrap(True)
-        warn.setStyleSheet("color:#ff6b63" if problems else "color:#f0c24b")
+        theme.tone(warn, "bad" if problems else "warn")
         layout.addWidget(warn)
 
         src = QGroupBox(tr("Images from the last Android 16: 16.0.10.501 (China) or 16.0.10.600 (Global)"))
@@ -71,7 +70,7 @@ class FixBootDialog(QDialog):
         self.confirm16 = QCheckBox(tr("These files are from 16.0.10.501 (China) or 16.0.10.600 (Global)"))
         self.manual_hint = QLabel(tr(fx.MANUAL_HINT))
         self.manual_hint.setWordWrap(True)
-        self.manual_hint.setStyleSheet("color:#9aa3b5")
+        theme.tone(self.manual_hint, "muted")
         for b in (self.src_catalog, self.src_backup, self.src_rom, self.src_files):
             self.src_group.addButton(b)
             sl.addWidget(b)

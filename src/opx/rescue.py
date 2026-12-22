@@ -75,7 +75,7 @@ def assess(devices: list[Device], edl_found: bool, has_full_backup: bool,
         if boot_completed == "1":
             return Assessment("android", "Android is running",
                               "The phone started normally. Nothing to rescue.",
-                              [Step("While it works, make a Full firmware backup (Backup tab), so a bad flash "
+                              [Step("While it works, make a Full firmware backup (Backup page), so a bad flash "
                                     "can always be undone.")])
         return Assessment("bootloop", "Android is starting but not finishing",
                           "The phone talks over ADB but Android hasn't finished starting (boot loop?).",

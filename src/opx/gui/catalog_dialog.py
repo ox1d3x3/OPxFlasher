@@ -11,8 +11,6 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QCheckBox,
-    QDialog,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
@@ -20,13 +18,14 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QRadioButton,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
 )
 
 from opx import catalog
+from opx.gui import theme
+from opx.gui.boxes import Dialog, QCheckBox, QRadioButton
 from opx.i18n import tr
 
 COLUMNS = ("Version", "Region", "Model", "Security patch", "Built", "Size", "")
@@ -36,7 +35,7 @@ def default_download_dir() -> Path:
     return Path.home() / "Downloads" / "OPxFlasher"
 
 
-class CatalogDialog(QDialog):
+class CatalogDialog(Dialog):
     """`run_job(fn, done, failed, event=None)` runs `fn` off the UI thread (the main
     window's job runner); with `event`, `fn` gets an `emit` keyword for progress.
     After a successful download, `downloaded` holds the zip."""
@@ -64,8 +63,7 @@ class CatalogDialog(QDialog):
         layout.addWidget(self.status)
 
         self.table = QTableWidget(0, len(COLUMNS))
-        self.table.setShowGrid(False)
-        self.table.setAlternatingRowColors(True)
+        theme.table(self.table)
         self.table.setHorizontalHeaderLabels(COLUMNS)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -84,12 +82,12 @@ class CatalogDialog(QDialog):
         self.progress.hide()
         layout.addWidget(self.progress)
 
-        credit = QLabel(f'<a style="color:#e6e8ee" href="{catalog.SITE}">{catalog.CREDIT}</a>. '
+        credit = QLabel(f'<a style="color:{theme.colour("info")}" href="{catalog.SITE}">{catalog.CREDIT}</a>. '
                         "Packages download straight from OPPO / OnePlus servers, the way the phone's "
                         "updater gets them; a stopped download resumes.")
         credit.setWordWrap(True)
         credit.setOpenExternalLinks(True)
-        credit.setStyleSheet("color:#9aa3b5")
+        theme.tone(credit, "muted")
         layout.addWidget(credit)
 
         conv = QHBoxLayout()
@@ -122,7 +120,7 @@ class CatalogDialog(QDialog):
             "working. Flash it in AERA / OrangeFox or with OPxFlasher. Don't take updates from the phone's own "
             "updater: it writes the ROM's abl / engineering_cdt, which break fastboot on China hardware."))
         self.hw_note.setWordWrap(True)
-        self.hw_note.setStyleSheet("color:#f0c24b")
+        theme.tone(self.hw_note, "warn")
         layout.addWidget(self.hw_note)
         mode = ""
         try:  # the hardware set for the phone that's connected, if any

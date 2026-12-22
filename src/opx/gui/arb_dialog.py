@@ -9,8 +9,6 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
-    QCheckBox,
-    QDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -21,12 +19,14 @@ from PySide6.QtWidgets import (
 
 from opx import arb
 from opx import flash as fl
+from opx.gui import theme
+from opx.gui.boxes import Dialog, QCheckBox
 from opx.i18n import tr
 
 READ_SECONDS = 60
 
 
-class ArbRiskDialog(QDialog):
+class ArbRiskDialog(Dialog):
     def __init__(self, parent, details: list[str], seconds: int = READ_SECONDS, rng: random.Random | None = None,
                  validation: arb.Validation | None = None,
                  validate: Callable[[], arb.Validation | None] | None = None,
@@ -43,7 +43,7 @@ class ArbRiskDialog(QDialog):
         layout = QVBoxLayout(self)
         head = QLabel(tr("OPxFlasher can't check anti-rollback for this flash. Read this carefully."))
         head.setObjectName("verdict")
-        head.setStyleSheet("background:#5c1d1b")
+        theme.fill(head, "bad")
         head.setWordWrap(True)
         layout.addWidget(head)
         for text in fl.ARB_WARNINGS:
@@ -53,7 +53,7 @@ class ArbRiskDialog(QDialog):
         for d in details:
             lb = QLabel(d)
             lb.setWordWrap(True)
-            lb.setStyleSheet("color:#9aa3b5")
+            theme.tone(lb, "muted")
             layout.addWidget(lb)
 
         v_row = QHBoxLayout()
@@ -82,7 +82,7 @@ class ArbRiskDialog(QDialog):
         unsure = QLabel(tr("Not sure which build is installed? Cancel, and flash the newest official ROM for your "
                            "phone instead: the newest can't be older than what's installed."))
         unsure.setWordWrap(True)
-        unsure.setStyleSheet("color:#f0c24b")
+        theme.tone(unsure, "warn")
         layout.addWidget(unsure)
 
         self.timer_label = QLabel()
@@ -140,14 +140,14 @@ class ArbRiskDialog(QDialog):
     def _show_validation(self) -> None:
         v = self.validation
         if v is None:
-            text, colour = (tr("Not validated. Start the phone in Android (USB debugging on), then click Validate "
-                               "ROM / ARB to compare this ROM with the installed build."), "#f0c24b")
+            text, level = (tr("Not validated. Start the phone in Android (USB debugging on), then click Validate "
+                               "ROM / ARB to compare this ROM with the installed build."), "warn")
         else:
             when = f"  ({v.checked_utc[:16].replace('T', ' ')} UTC)" if v.checked_utc else ""
             text = tr("Validated:") + " " + v.detail + when
-            colour = {arb.NEWER: "#5fd38d", arb.SAME: "#5fd38d", arb.OLDER: "#ff6b63"}.get(v.result, "#f0c24b")
+            level = {arb.NEWER: "good", arb.SAME: "good", arb.OLDER: "bad"}.get(v.result, "warn")
         self.validation_label.setText(text)
-        self.validation_label.setStyleSheet(f"color:{colour}")
+        theme.tone(self.validation_label, level)
 
     def _tick(self) -> None:
         self.left = max(0, self.left - 1)

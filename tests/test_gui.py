@@ -10,6 +10,12 @@ from PySide6.QtCore import QThreadPool  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox  # noqa: E402
 
 
+def gui_version():
+    from opx import __version__
+
+    return __version__
+
+
 def settle(app, cycles=200):
     for _ in range(cycles):
         QThreadPool.globalInstance().waitForDone(50)
@@ -350,7 +356,6 @@ def test_flash_dialog_offers_the_recovery_route(adb_env, fb_state, monkeypatch, 
     assert d.route == fdm.ROUTE_RECOVERY
     assert not d.route_pc.isChecked()  # one choice, though each radio sits in its own card
     assert d.route_box.card_rec.property("selected") and not d.route_box.card_pc.property("selected")
-    assert d.route_box.pulse.loopCount() == 3  # the box glows a few times when the window opens
     assert not d.wipe_box.isChecked() and not d.wipe_box.isVisibleTo(d)  # the recovery zip never wipes
     text = d.preview.toPlainText()
     assert "Copy it to the phone's internal storage" in text and "Restart into AERA" in text
@@ -517,7 +522,7 @@ def test_gui_official_roms_dialog(window, monkeypatch, tmp_path):
     dlg.download()
     settle(app)
     assert dlg.downloaded == tmp_path / releases[1].filename
-    assert dlg.result() == cd.QDialog.DialogCode.Accepted
+    assert dlg.result() == cd.Dialog.DialogCode.Accepted
 
 
 def test_gui_flash_image_tab(window, monkeypatch, tmp_path, fb_state):
@@ -1057,7 +1062,7 @@ def test_gui_about_and_menus(window, monkeypatch):
     app, win = window
     menus = [a.text().replace("&", "") for a in win.menuBar().actions()]
     assert menus == ["File", "Phone", "ROMs", "Tools", "Help"]
-    assert about.DEVELOPER in win.version_label.text() and "v" in win.version_label.text()
+    assert about.DEVELOPER in win.version_label.text() and gui_version() in win.version_label.text()
     win.show_about()
     settle(app)
     dlg = win.about_dialog
@@ -1087,24 +1092,26 @@ def test_gui_cancel_only_for_cancellable_jobs(window):
 
 def test_gui_connection_light(window, monkeypatch):
     from opx import device as dev
+    from opx.gui import theme
 
     app, win = window
     colour = lambda: win.status_dot.styleSheet()  # noqa: E731
+    shown = lambda state: theme.colour(win.STATUS_COLOURS[state])  # noqa: E731
     assert win.connection_state()[0] == "connected"
     assert "Connected" in win.status_text.text() and "Android" in win.status_text.text()
-    assert win.STATUS_COLOURS["connected"] in colour()
+    assert shown("connected") in colour()
 
     win.devices = [dev.Device("X1", "adb", "unauthorized")]
     win._update_status()
     assert win.connection_state()[0] == "waiting" and "allow USB debugging" in win.status_text.text()
-    assert win.STATUS_COLOURS["waiting"] in colour()
+    assert shown("waiting") in colour()
 
     win.devices = [dev.Device("X1", "fastboot", "bootloader")]
     assert win.connection_state() == ("connected", "Connected: Bootloader (fastboot)")
 
     win.devices = []
     win._update_status()
-    assert "Disconnected" in win.status_text.text() and win.STATUS_COLOURS["disconnected"] in colour()
+    assert "Disconnected" in win.status_text.text() and shown("disconnected") in colour()
     win.tools_ok = False
     assert "missing" in win.connection_state()[1]
 
@@ -1417,6 +1424,8 @@ def test_gui_rom_box_shows_what_the_rom_is_as_soon_as_it_is_chosen(window, tmp_p
     from test_convert import LOGICAL, make_ota
     from test_verify import boot_set
 
+    from opx.gui import theme
+
     app, win = window
     ota, _ = make_ota(tmp_path, parts={**boot_set(), **{n: os.urandom(8192) for n in LOGICAL}})
     named = ota.with_name("PJZ110_11.C.93_1930_202608031342.zip")
@@ -1437,21 +1446,29 @@ def test_gui_rom_box_shows_what_the_rom_is_as_soon_as_it_is_chosen(window, tmp_p
         settle(app, 5)
         if "OS:" not in win.rom_info.text() and "Reading" not in win.rom_info.text():
             break
-    assert "#ff6b63" in win.rom_info.text()  # not a ROM: said plainly, in the box
+    assert theme.colour("bad") in win.rom_info.text()  # not a ROM: said plainly, in the box
     win.rom_edit.setText("")
     settle(app, 80)
     assert win.rom_info.isHidden()
 
 
-def test_gui_style_sheet_finds_the_tick_image():
+def test_gui_style_sheet_finds_its_pictures_and_font(window):
+    import re
     from pathlib import Path
 
-    from opx.gui import app as gui
+    from opx.gui import theme
 
-    css = gui.style_sheet()
-    assert "CHECK_PNG" not in css
-    path = css.split("image: url(", 1)[1].split(")", 1)[0]
-    assert Path(path).is_file()
+    app, _ = window
+    try:
+        for look in ("light", "dark"):
+            theme.apply(app, look)
+            css = app.styleSheet()
+            assert "$" not in css and theme.FONT in css
+            images = re.findall(r"url\(([^)]+)\)", css)
+            assert len(images) >= 3 and all(Path(p).is_file() for p in images)
+        assert set(theme.DARK) == set(theme.LIGHT)
+    finally:
+        app.setStyleSheet("")
 
 
 def test_gui_panel_in_fastboot_shows_what_it_can(window, monkeypatch, fb_state):
@@ -1472,35 +1489,41 @@ def test_gui_panel_in_fastboot_shows_what_it_can(window, monkeypatch, fb_state):
     assert labels["access"].text() == "bootloader"
 
 
-def test_gui_phone_animation_follows_the_phone(window, monkeypatch, fb_state):
+def test_gui_phone_picture_follows_the_phone(window, monkeypatch, fb_state):
     import sys
 
     from conftest import FAKE_FASTBOOT, tool_cmd
 
-    from opx.gui import phone_anim
+    from opx.gui import phone_view
 
     app, win = window
     monkeypatch.setenv("OPX_FASTBOOT", tool_cmd(sys.executable, FAKE_FASTBOOT))
-    assert win.phone_anim.state == "android"
+    assert win.phone_view.state == "android"
     fb_state(mode="bootloader")
     win.refresh_devices()
     settle(app, 300)
-    assert win.phone_anim.state == "bootloader"
-    win.phone_anim.grab()  # paints without errors
-    assert phone_anim.state_for(None) == "none"
+    assert win.phone_view.state == "bootloader"
+    win.phone_view.grab()  # paints without errors
+    assert phone_view.state_for(None) == "none"
 
     class D:
         transport, state = "fastboot", "fastbootd"
-    assert phone_anim.state_for(D) == "fastbootd"
+    assert phone_view.state_for(D) == "fastbootd"
     D.transport, D.state = "adb", "unauthorized"
-    assert phone_anim.state_for(D) == "unauthorized"
+    assert phone_view.state_for(D) == "unauthorized"
 
 
 def test_gui_is_organised_by_task(window):
     app, win = window
     names = [win.tabs.tabText(i) for i in range(win.tabs.count())]
-    assert names == ["Backup", "ROMs", "Flash ROM", "Root", "Flash image", "Signal / region", "Apps", "Diagnostics"]
+    assert names == ["Phone", "Backup", "ROMs", "Flash ROM", "Root", "Flash image", "Signal / region", "Apps", "Diagnostics"]
     assert all(win.tabs.tabToolTip(i) for i in range(win.tabs.count()))
+    nav = [win.sidebar.nav.item(i).text() for i in range(win.sidebar.nav.count())]
+    assert nav == names[1:]  # the phone's own page opens from its card
+    win.sidebar.nav.setCurrentRow(nav.index("Root"))
+    assert win.tabs.current_page() is win.root_tab
+    win.tabs.setCurrentWidget(win.phone_tab)
+    assert win.sidebar.nav.currentRow() == -1 and win.sidebar.device.property("selected") == "true"
     menus = [a.text().replace("&", "") for a in win.menuBar().actions()]
     assert menus == ["File", "Phone", "ROMs", "Tools", "Help"]
     used = [a.text() for a in win.use_backup_btn.menu().actions()]
@@ -1774,7 +1797,7 @@ def test_gui_custom_recovery_from_the_owners_download(window, monkeypatch, tmp_p
             self.loaded = type("L", (), {"image": tmp_path / "w" / "custom-recovery.img"})()
 
         def exec(self):
-            return rd.QDialog.DialogCode.Accepted
+            return rd.Dialog.DialogCode.Accepted
 
     monkeypatch.setattr(rd, "RecoveryDialog", Fake)
     tab = win.image_tab

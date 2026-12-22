@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -16,10 +15,11 @@ from PySide6.QtWidgets import (
 )
 
 from opx import catalog
+from opx.gui.boxes import Dialog
 from opx.i18n import tr
 
 
-class MirrorsDialog(QDialog):
+class MirrorsDialog(Dialog):
     """`run_job(fn, done, failed)` runs `fn` off the UI thread (the main window's runner)."""
 
     def __init__(self, parent, run_job):

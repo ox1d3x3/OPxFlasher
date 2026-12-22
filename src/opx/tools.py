@@ -90,6 +90,83 @@ def app_dir() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def bundled_tools_dir() -> Path:
+    """adb and fastboot inside the portable builds (packaging/build.py puts them there)."""
+    return Path(__file__).resolve().parent / "platform-tools"
+
+
+def tested_fastboot_dir() -> Path:
+    """The known-good fastboot, kept next to the current one for when a bootloader can't work with that."""
+    return user_tools_dir().parent / f"fastboot-{KNOWN_GOOD_PLATFORM_TOOLS}"
+
+
+def tools_version(folder: Path) -> str:
+    """The release a platform-tools folder holds, from Google's source.properties ("" when unknown)."""
+    try:
+        text = (folder / "source.properties").read_text("utf-8", "replace")
+    except OSError:
+        return ""
+    m = re.search(r"^Pkg\.Revision\s*=\s*([\d.]+)", text, re.M)
+    return m[1] if m else ""
+
+
+def _numbers(version: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in version.split(".") if x.isdigit())
+
+
+CHOSEN = "opx-chosen"  # marks a release the owner picked in "Replace platform-tools": never swapped for ours
+
+
+def install_bundled_tools(source: Path | None = None) -> str:
+    """Put the built-in adb and fastboot in the per-user folder when it has none, or an older release.
+
+    They run from there, not from inside the app: the one-file .exe unpacks to a temporary folder that couldn't
+    be cleaned up while the adb server runs from it. Returns the release installed, "" when nothing changed.
+    """
+    source = source or bundled_tools_dir()
+    if not (source / f"fastboot{_EXE}").is_file():
+        return ""
+    tested = source / "tested"
+    if tested.is_dir() and not (tested_fastboot_dir() / f"fastboot{_EXE}").is_file():
+        _install_folder(tested, tested_fastboot_dir())
+    dest, new = user_tools_dir(), tools_version(source)
+    complete = all((dest / f"{n}{_EXE}").is_file() for n in ("adb", "fastboot"))
+    if complete and ((dest / CHOSEN).exists() or _numbers(tools_version(dest)) >= _numbers(new)):
+        return ""
+    _install_folder(source, dest, skip=("tested",))
+    return new
+
+
+def tested_fastboot(current: Tool) -> Tool | None:
+    """The known-good fastboot, unless it's missing or already the one in use."""
+    path = tested_fastboot_dir() / f"fastboot{_EXE}"
+    if not path.is_file() or current.prefix == [str(path)]:
+        return None
+    return Tool("fastboot", current.serial, [str(path)])
+
+
+def _install_folder(src: Path, dest: Path, skip: tuple[str, ...] = ()) -> None:
+    """Copy a tools folder into place whole: a failed copy never leaves half of one behind."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fresh = dest.with_name(dest.name + ".new")
+    shutil.rmtree(fresh, ignore_errors=True)
+    shutil.copytree(src, fresh, ignore=shutil.ignore_patterns(*skip) if skip else None)
+    if os.name != "nt":
+        for name in ("adb", "fastboot"):
+            if (fresh / name).exists():
+                (fresh / name).chmod(0o755)
+    if dest.exists():
+        # an adb server started from this folder keeps adb.exe locked on Windows: stop it first
+        old_adb = dest / f"adb{_EXE}"
+        if old_adb.is_file():
+            try:
+                subprocess.run([str(old_adb), "kill-server"], capture_output=True, timeout=15, **_no_window())
+            except (OSError, subprocess.SubprocessError):
+                pass
+        shutil.rmtree(dest)
+    fresh.replace(dest)
+
+
 def _candidates(name: str) -> list[Path]:
     dirs = [app_dir() / "platform-tools"]
     # An AppImage runs from a read-only mount; look next to the .AppImage file instead.
@@ -199,8 +276,8 @@ def _no_window() -> dict:
 def fetch_platform_tools(dest: Path | None = None, progress=None, version: str | None = None) -> Path:
     """Download Google's official platform-tools into the per-user folder.
 
-    The download is Google's Android SDK Platform-Tools and is covered by
-    Google's terms; OPxFlasher does not redistribute it.
+    The portable builds bring adb and fastboot with them; this is for the pipx install, and for changing
+    to another release.
     """
     if sys.platform.startswith("win"):
         key = "win32"
@@ -233,21 +310,7 @@ def fetch_platform_tools(dest: Path | None = None, progress=None, version: str |
         src = Path(tmp) / "platform-tools"
         if not (src / f"fastboot{_EXE}").is_file():
             raise RuntimeError(f"The download from {url} has no fastboot in it.")
-        if dest.exists():
-            # an adb server started from this folder keeps adb.exe locked on Windows: stop it first
-            old_adb = dest / f"adb{_EXE}"
-            if old_adb.is_file():
-                try:
-                    subprocess.run([str(old_adb), "kill-server"], capture_output=True, timeout=15,
-                                   **_no_window())
-                except (OSError, subprocess.SubprocessError):
-                    pass
-            shutil.rmtree(dest)
-        shutil.copytree(src, dest)
-
-    if os.name != "nt":
-        for name in ("adb", "fastboot"):
-            p = dest / name
-            if p.exists():
-                p.chmod(0o755)
+        if version:
+            (src / CHOSEN).write_text(f"{version}\n", "utf-8")
+        _install_folder(src, dest)
     return dest

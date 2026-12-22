@@ -51,7 +51,7 @@ RULES = [
      "network files (oplusstanvbk, my_region) don't match the phone; restore your own from a backup.",
      [r"subsys.*modem.*(crash|fatal|restart)", r"modem.*(crashed|SSR|fatal error)", r"mss.*fatal"]),
     ("removed-app", "warning", "A removed system app is still needed",
-     "Something tried to use a system app that isn't installed for this user. If you used the Apps tab, "
+     "Something tried to use a system app that isn't installed for this user. If you used the Apps page, "
      "restore what you removed.",
      [r"Unable to find (app|package).*for (intent|component)", r"package .* is not installed for user 0"]),
 ]

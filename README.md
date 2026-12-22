@@ -32,7 +32,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/backup.png" alt="OPxFlasher: the Backup tab with a connected OnePlus 13" width="860">
+  <img src="assets/screenshots/phone.png" alt="OPxFlasher: the Phone page with a connected OnePlus 13" width="860">
 </p>
 
 ---
@@ -69,12 +69,13 @@ firmware fits **your** phone, and it recommends a verified backup to return to.
 | **Region & signal** | Convert regions and restore the phone's own signal files from its backup. |
 | **Root assistant** | Magisk, KernelSU or APatch: matching stock image, patch on the phone, checked flash, unroot. |
 | **Debloat, with AI if you like** | Remove apps for your user (reversible, no root). Export the phone's apps for any AI, import its recommendations (safe / recommended / aggressive) and apply them in one run, or let **Claude Desktop** do it through OPxFlasher's MCP server. Protected apps are never removed. |
+| **One-click presets** | Flashing a ROM: *Update*, *Update, keep my recovery*, *Clean install*, *Full stock* or *Convert, keep my signal* set the options for you. Flash image: patched init_boot, custom kernel, recovery, vbmeta with checks off, vendor_boot, dtbo and more fill in the partition and slot. Every check still runs. |
 | **Everyday tools** | Reboot buttons, single-image flashing, official ROM downloads (download only, or download and convert), logs with problem hints, partition explorer. |
 | **Rescue** | *Phone won't start?* works out the phone's state (fastboot, recovery, boot loop, 9008 ...) and walks you through what to try. |
 
 <p align="center">
-  <img src="assets/screenshots/apps.png" alt="Apps tab: reversible debloat" width="49%">
-  <img src="assets/screenshots/diagnostics.png" alt="Diagnostics tab: logs and partition explorer" width="49%">
+  <img src="assets/screenshots/apps.png" alt="Apps page: reversible debloat" width="49%">
+  <img src="assets/screenshots/flash-image.png" alt="Flash image page: presets that fill in the form" width="49%">
 </p>
 <p align="center"><sub>Screenshots taken with OPxFlasher's built-in phone simulator.</sub></p>
 
@@ -92,12 +93,11 @@ Get the newest build from the **[Releases page](https://github.com/ox1d3x3/OPxFl
 The portable files are self-contained: no installer, no admin rights.
 The `opx` command-line tool comes with the pipx install.
 
-**adb and fastboot:** checked every time the app starts. If they're missing, OPxFlasher offers to
-download Google's official platform-tools (about 10 MB, a few seconds) and carries on. Decline, and
-a **Click here to download** link waits in the phone panel. They aren't bundled because Google's
-licence doesn't allow redistributing them; the download comes straight from Google. Command line:
-`opx tools fetch`. You can also put a `platform-tools` folder next to the app, or on macOS use
-`brew install android-platform-tools`.
+**adb and fastboot are built in** to the portable files: Google's platform-tools 37.0.3, set up for your
+user on the first start. The fastboot of 35.0.2 comes along too: some bootloaders (seen on a OnePlus 13)
+refuse the newer one before anything is written, and OPxFlasher then carries on with the older one by
+itself. The pipx install has none: it offers to download them from Google (or `opx tools fetch`; on macOS
+`brew install android-platform-tools`). A `platform-tools` folder next to the app is always used first.
 
 ### Verify your download
 
@@ -120,7 +120,7 @@ changed since. Alternatively, compare its SHA-256 with `SHA256SUMS.txt` in the r
 2. **Back up first (recommended).** Open the app, choose **Critical** (or **Full firmware** for an
    offline copy of the whole OS) and press **Start backup**. Every image is verified. No root? You
    can still flash: tick *I agree with the risk*.
-3. **Check the ROM.** On the **Flash ROM** tab, pick an OTA zip (or **ROMs → Official ROMs...** to
+3. **Check the ROM.** On the **Flash ROM** page, pick an OTA zip (or **ROMs → Official ROMs...** to
    download one). Nothing is flashed; you see exactly what would be written where.
 4. **Flash.** If every check passes, **Flash...** shows every step it will take and asks you to
    type `FLASH`. Each step is journaled: **Resume** carries on where an interrupted flash stopped.

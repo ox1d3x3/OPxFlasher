@@ -1,0 +1,97 @@
+"""Tick boxes, radio buttons and windows that never cut off their text.
+
+Qt's own tick boxes don't wrap: one long text makes the whole window's content wider than the window, and
+everything on the right is cut off. And a window opened at a fixed size squeezes wrapped texts that need more."""
+
+from __future__ import annotations
+
+from PySide6 import QtWidgets
+from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import QSizePolicy, QStyle, QStyleOptionButton, QStylePainter
+
+from opx.gui import theme
+
+GAP = 8  # between the box and its text
+FLAGS = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop) | int(Qt.TextFlag.TextWordWrap)
+
+
+class Dialog(QtWidgets.QDialog):
+    """A window that opens tall enough for its texts at this width, font and display scaling (up to the screen)."""
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt)
+        super().showEvent(event)
+        lay = self.layout()
+        if lay is None:
+            return
+        lay.setContentsMargins(20, 16, 20, 16)
+        lay.activate()
+        need = lay.totalHeightForWidth(self.width()) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
+        room = self.screen().availableGeometry().height() - 60 if self.screen() is not None else need
+        if self.height() < min(need, room):
+            self.resize(self.width(), min(need, room))
+
+
+class _Wrapping:
+    _element = QStyle.ControlElement.CE_CheckBox
+    _metric = QStyle.PixelMetric.PM_IndicatorWidth
+
+    def _prepare(self) -> None:
+        policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+
+    def _indent(self) -> int:
+        return self.style().pixelMetric(self._metric, None, self) + GAP
+
+    def _text_height(self, width: int) -> int:
+        return self.fontMetrics().boundingRect(QRect(0, 0, max(width, 1), 10000), FLAGS, self.text()).height()
+
+    def _line(self) -> int:
+        one = self.fontMetrics().boundingRect(QRect(0, 0, 10000, 10000), FLAGS, "Ag").height()
+        return max(one, self.style().pixelMetric(self._metric, None, self) + 2)
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802 (Qt)
+        return True
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802 (Qt)
+        return max(self._line(), self._text_height(width - self._indent())) + 6
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt)
+        self.ensurePolished()
+        text = self.fontMetrics().size(int(Qt.TextFlag.TextShowMnemonic), self.text()).width()
+        return QSize(self._indent() + text + 12, self._line() + 6)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt)
+        hint = self.sizeHint()
+        return QSize(min(hint.width(), 200), hint.height())
+
+    def hitButton(self, pos) -> bool:  # noqa: N802 (Qt)
+        return self.rect().contains(pos)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 (Qt)
+        opt = QStyleOptionButton()
+        self.initStyleOption(opt)
+        text, opt.text = opt.text, ""
+        opt.rect = QRect(0, 3, self.width(), self._line())
+        p = QStylePainter(self)
+        p.drawControl(self._element, opt)
+        QPainter.setPen(p, QColor(theme.colour("text" if self.isEnabled() else "faint")))
+        x = self._indent()
+        top = 3 + max(0, (self._line() - self.fontMetrics().height()) // 2)
+        p.drawText(QRect(x, top, self.width() - x, self.height() - top), FLAGS, text)
+
+
+class QCheckBox(_Wrapping, QtWidgets.QCheckBox):
+    def __init__(self, *args):
+        super().__init__(*args)
+        self._prepare()
+
+
+class QRadioButton(_Wrapping, QtWidgets.QRadioButton):
+    _element = QStyle.ControlElement.CE_RadioButton
+    _metric = QStyle.PixelMetric.PM_ExclusiveIndicatorWidth
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self._prepare()

@@ -395,6 +395,6 @@ def reroot_hint(plan: FlashPlan, saved: SavedRoot | None) -> str:
     if saved is not None:
         what = f"your kernel {saved.name} ({saved.kmi})" if saved.partition == "boot" else f"your {saved.name}"
         return ("The ROM's own boot images were written, so root is off. Once the phone has started Android: "
-                f"Root tab > Re-root with {what}. It's checked against the new build first.")
+                f"Root page > Re-root with {what}. It's checked against the new build first.")
     return ("The ROM's own boot images were written, so root is off. To root again once the phone has started: "
-            "Root tab, with this ROM as the stock image (it's now the build the phone runs).")
+            "Root page, with this ROM as the stock image (it's now the build the phone runs).")

@@ -9,8 +9,10 @@ misses the switch to fastbootd until the cable is plugged in again, so that's th
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
+from opx.gui import theme
+from opx.gui.boxes import Dialog
 from opx.i18n import tr
 
 AUTO_CONTINUE = 3  # seconds
@@ -29,23 +31,20 @@ SCREEN_HINT = {
 }
 
 STATE_TEXT = {
-    "": ("Not seen on USB", "#ff6b63"),
-    "silent": ("Listed, but not answering: unplug the cable and plug it back in", "#f0c24b"),
-    "bootloader": ("Seen in the bootloader", "#7fb2ff"),
-    "fastbootd": ("Seen in fastbootd", "#7fb2ff"),
-    "android": ("The phone started Android", "#f0c24b"),
-    "recovery": ("The phone is in a recovery (adb)", "#f0c24b"),
-    "sideload": ("The phone is in sideload mode", "#f0c24b"),
+    "": ("Not seen on USB", "bad"),
+    "silent": ("Listed, but not answering: unplug the cable and plug it back in", "warn"),
+    "bootloader": ("Seen in the bootloader", "info"),
+    "fastbootd": ("Seen in fastbootd", "info"),
+    "android": ("The phone started Android", "warn"),
+    "recovery": ("The phone is in a recovery (adb)", "warn"),
+    "sideload": ("The phone is in sideload mode", "warn"),
 }
-
-STATE_STYLE = ("font-size:14px; font-weight:700; padding:8px; border-radius:8px; "
-               "background:rgba(255,255,255,8); color:{colour}")
 
 REPLUG_AFTER = 8
 STUCK_AFTER = 45
 
 
-class WaitDialog(QDialog):
+class WaitDialog(Dialog):
     def __init__(self, parent, want: str, why: str, command):
         super().__init__(parent)
         self.setWindowTitle(tr("Waiting for the phone"))
@@ -55,8 +54,9 @@ class WaitDialog(QDialog):
         self.ok = False
         self.countdown = 0
         layout = QVBoxLayout(self)
+        muted = theme.colour("muted")
         head = QLabel(f"<h3>{tr('Waiting for the phone in')} {tr(WANT_TEXT.get(want, want))}</h3>"
-                      + (f"<span style='color:#9aa3b5'>{why[:1].upper() + why[1:]}.</span>" if why else ""))
+                      + (f"<span style='color:{muted}'>{why[:1].upper() + why[1:]}.</span>" if why else ""))
         head.setWordWrap(True)
         layout.addWidget(head)
         screen = QLabel(tr(SCREEN_HINT.get(want, "")))
@@ -64,16 +64,16 @@ class WaitDialog(QDialog):
         layout.addWidget(screen)
         self.state = QLabel()
         self.state.setWordWrap(True)
-        self.state.setStyleSheet(STATE_STYLE.format(colour="#cfd8ea"))
+        self.state.setObjectName("waitState")
         layout.addWidget(self.state)
         self.hint = QLabel()
         self.hint.setWordWrap(True)
-        self.hint.setStyleSheet("color:#cfd8ea")
+        theme.tone(self.hint, "soft")
         layout.addWidget(self.hint)
         layout.addStretch(1)
         row = QHBoxLayout()
         self.elapsed = QLabel()
-        self.elapsed.setStyleSheet("color:#9aa3b5")
+        theme.tone(self.elapsed, "muted")
         row.addWidget(self.elapsed)
         row.addStretch(1)
         self.stop_btn = QPushButton(tr("Stop flashing"))
@@ -93,11 +93,11 @@ class WaitDialog(QDialog):
         self.update_status("", False, 0)
 
     def update_status(self, state: str, ok: bool, elapsed: int) -> None:
-        text, colour = STATE_TEXT.get(state, (state, "#cfd8ea"))
+        text, level = STATE_TEXT.get(state, (state, "soft"))
         if ok:
-            text, colour = f"{text}: ready", "#5fd38d"
+            text, level = f"{text}: ready", "good"
         self.state.setText(text)
-        self.state.setStyleSheet(STATE_STYLE.format(colour=colour))
+        theme.tone(self.state, level)
         self.elapsed.setText(tr("Waiting") + f" {elapsed} s")
         self.hint.setText(tr("Found it. The flash carries on by itself in a moment, or press Continue flashing.")
                           if ok else self._hint(state, elapsed))

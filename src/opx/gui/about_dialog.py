@@ -7,7 +7,6 @@ from html import escape
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QDialog,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -17,16 +16,18 @@ from PySide6.QtWidgets import (
 )
 
 from opx import about
+from opx.gui import theme
+from opx.gui.boxes import Dialog
 from opx.gui.icon import app_icon
 from opx.i18n import tr
 
 
 def _link(url: str, label: str = "") -> str:
     text = about.shown(label or url.split("://", 1)[-1])
-    return f'<a href="{escape(url)}" style="color:#ff6a63">{escape(text)}</a>'
+    return f'<a href="{escape(url)}" style="color:{theme.colour("info")}">{escape(text)}</a>'
 
 
-class AboutDialog(QDialog):
+class AboutDialog(Dialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("About OPxFlasher"))
@@ -43,8 +44,9 @@ class AboutDialog(QDialog):
         icon.setPixmap(app_icon().pixmap(72, 72))
         icon.setAlignment(Qt.AlignTop)
         head.addWidget(icon)
+        muted = theme.colour("muted")
         title = QLabel(f"<div style='font-size:20pt; font-weight:700'>{about.APP}</div>"
-                       f"<div style='color:#9aa3b5'>{escape(tr(about.TAGLINE))}</div>"
+                       f"<div style='color:{muted}'>{escape(tr(about.TAGLINE))}</div>"
                        f"<div style='margin-top:6px'>{escape(tr('Version'))} <b>{escape(self.details['Version'])}</b></div>")
         head.addWidget(title, 1)
         layout.addLayout(head)
@@ -64,7 +66,7 @@ class AboutDialog(QDialog):
         grid.setVerticalSpacing(6)
         for i, (key, value) in enumerate(rows):
             name = QLabel(key)
-            name.setStyleSheet("color:#9aa3b5")
+            theme.tone(name, "muted")
             cell = QLabel(value)
             for lbl in (name, cell):  # rows never shrink below their text, at any display scaling
                 lbl.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
@@ -80,14 +82,15 @@ class AboutDialog(QDialog):
             + f", {self.details['System']}, {self.details['Packaged']}"))
         system.setWordWrap(True)
         system.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        system.setStyleSheet("color:#9aa3b5")
+        theme.tone(system, "muted")
         layout.addWidget(system)
 
         note = QLabel(escape(about.COPYRIGHT) + ". " + escape(tr(
             "Free software: you may share and change it under the GPL. It comes with no warranty; "
             "modifying phone firmware is at your own risk. Not affiliated with OnePlus or OPPO.")))
         note.setWordWrap(True)
-        note.setStyleSheet("color:#9aa3b5; font-size:9pt")
+        note.setObjectName("fine")
+        theme.tone(note, "muted")
         layout.addWidget(note)
 
         buttons = QHBoxLayout()

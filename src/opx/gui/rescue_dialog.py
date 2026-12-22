@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtWidgets import (
-    QDialog,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -16,10 +15,12 @@ from PySide6.QtWidgets import (
 )
 
 from opx import rescue
+from opx.gui import theme
+from opx.gui.boxes import Dialog
 from opx.i18n import tr
 
 
-class RescueDialog(QDialog):
+class RescueDialog(Dialog):
     def __init__(self, win):
         super().__init__(win)
         self.win = win
@@ -27,11 +28,11 @@ class RescueDialog(QDialog):
         self.setMinimumWidth(560)
         layout = QVBoxLayout(self)
         self.title = QLabel(tr("Looking at the phone..."))
-        self.title.setStyleSheet("font-size:15px; font-weight:600")
+        self.title.setObjectName("heading")
         layout.addWidget(self.title)
         self.summary = QLabel("")
         self.summary.setWordWrap(True)
-        self.summary.setStyleSheet("color:#9aa3b5")
+        theme.tone(self.summary, "muted")
         layout.addWidget(self.summary)
         self.steps_box = QWidget()
         self.steps = QGridLayout(self.steps_box)
@@ -74,7 +75,7 @@ class RescueDialog(QDialog):
         self.buttons = {}
         for i, step in enumerate(a.steps):
             num = QLabel(f"{i + 1}.")
-            num.setStyleSheet("color:#9aa3b5")
+            theme.tone(num, "muted")
             text = QLabel(step.text)
             text.setWordWrap(True)
             self.steps.addWidget(num, i, 0)

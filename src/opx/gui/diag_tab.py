@@ -1,4 +1,4 @@
-"""Diagnostics tab: partition explorer and saving logs (both read-only)."""
+"""Diagnostics page: partition explorer and saving logs (both read-only)."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from opx import bootlogs
 from opx import explorer as ex
+from opx.gui import theme
 from opx.i18n import tr
 
 
@@ -47,7 +48,7 @@ class DiagTab(QWidget):
                          "unexpected reboot as one zip, for a bug report. Serial numbers are hidden. "
                          "The kernel and crash logs need root."))
         text.setWordWrap(True)
-        text.setStyleSheet("color:#9aa3b5")
+        theme.tone(text, "muted")
         lv.addWidget(text)
         row = QHBoxLayout()
         self.logs_btn = QPushButton(tr("Save phone logs..."))
@@ -76,11 +77,9 @@ class DiagTab(QWidget):
         row.addWidget(self.summary)
         pv.addLayout(row)
         self.table = QTableWidget(0, 4)
-        self.table.setShowGrid(False)
-        self.table.setAlternatingRowColors(True)
+        theme.table(self.table)
         self.table.setHorizontalHeaderLabels([tr("Partition"), tr("Size"), tr("Type"), tr("Role")])
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
-        self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSortingEnabled(True)
         pv.addWidget(self.table, 1)

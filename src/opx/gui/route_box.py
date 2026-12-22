@@ -1,45 +1,24 @@
 """The "How to flash" choice at the top of the flash window, made to be seen.
 
-Two big cards (A: from the PC, B: inside the custom recovery), the chosen one lit up, a NEW badge on B, and a
-glowing border that pulses a few times when the window opens, so nobody scrolls past the choice.
+Two big cards (A: from the PC, B: inside the custom recovery), the chosen one lit up, a NEW badge on B.
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, Qt, QVariantAnimation, Signal
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QRadioButton, QVBoxLayout
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QFrame,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+)
 
+from opx.gui import theme
+from opx.gui.boxes import QRadioButton
 from opx.i18n import tr
-
-BLUE = QColor("#3d8bff")
-GLOW = QColor("#b3d4ff")
-PULSES = 3
-
-STYLE = """
-QFrame#routeBox { border: 2px solid %(border)s; border-radius: 12px;
-                  background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 rgba(61,139,255,%(bg)d),
-                              stop:1 rgba(61,139,255,8)); }
-QLabel#routeTitle { color: #ffffff; font-size: 15px; font-weight: 700; background: transparent; border: none; }
-QLabel#routeSub { color: #b9c8e6; background: transparent; border: none; }
-QFrame#routeCard { border: 1px solid #34405a; border-radius: 10px; background: rgba(255,255,255,6); }
-QFrame#routeCard:hover { border-color: #5b7fb8; }
-QFrame#routeCard[selected="true"] { border: 2px solid #3d8bff; background: rgba(61,139,255,38); }
-QFrame#routeCard[blocked="true"] { border-style: dashed; }
-QFrame#routeCard QRadioButton { font-size: 14px; font-weight: 700; color: #ffffff; background: transparent; }
-QFrame#routeCard QRadioButton:disabled { color: #7d869a; }
-QFrame#routeCard QLabel { background: transparent; border: none; }
-QFrame#routeCard QLabel#routeBadge { color: #0b1a33; background: #7fb6ff; border-radius: 8px; padding: 1px 8px;
-                    font-size: 11px; font-weight: 800; }
-QPushButton#routeInstall { background: #3d8bff; border: 1px solid #3d8bff; color: white; font-weight: 700;
-                           padding: 6px 14px; border-radius: 8px; }
-QPushButton#routeInstall:hover { background: #5a9dff; border-color: #5a9dff; }
-"""
-
-
-def _mix(a: QColor, b: QColor, t: float) -> str:
-    return QColor(int(a.red() + (b.red() - a.red()) * t), int(a.green() + (b.green() - a.green()) * t),
-                  int(a.blue() + (b.blue() - a.blue()) * t)).name()
 
 
 class RouteCard(QFrame):
@@ -63,13 +42,15 @@ class RouteCard(QFrame):
         lay.addLayout(top)
         note = QLabel(text)
         note.setWordWrap(True)
-        note.setStyleSheet("color:#aab3c5; margin-left:24px")
+        note.setContentsMargins(22, 0, 0, 0)
+        theme.tone(note, "muted")
         lay.addWidget(note)
         if blocked:
             radio.setEnabled(False)
             why = QLabel(tr("Not possible now:") + " " + blocked)
             why.setWordWrap(True)
-            why.setStyleSheet("color:#f0c24b; margin-left:24px")
+            why.setContentsMargins(22, 0, 0, 0)
+            theme.tone(why, "warn")
             lay.addWidget(why)
         self.setProperty("blocked", bool(blocked))
         radio.toggled.connect(self._sync)
@@ -86,24 +67,15 @@ class RouteCard(QFrame):
         super().mousePressEvent(event)
 
 
-class RouteBox(QFrame):
+class RouteBox(QGroupBox):
     install_recovery = Signal()
 
     def __init__(self, rec_name: str, blocker: str = ""):
-        super().__init__()
-        self.setObjectName("routeBox")
+        super().__init__(tr("Choose how to flash"))
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(8)
-
-        head = QHBoxLayout()
-        title = QLabel(tr("Choose how to flash"))
-        title.setObjectName("routeTitle")
-        head.addWidget(title)
-        head.addStretch(1)
-        lay.addLayout(head)
         sub = QLabel(tr("Two ways to get this ROM onto the phone. Pick one before you go on."))
-        sub.setObjectName("routeSub")
+        theme.tone(sub, "muted")
         sub.setWordWrap(True)
         lay.addWidget(sub)
 
@@ -130,33 +102,11 @@ class RouteBox(QFrame):
             "first (from its official page). It gave the cleanest flashes on the OnePlus 13. Skip it to keep the "
             "stock recovery (route A)."))
         rec_tip.setWordWrap(True)
-        rec_tip.setStyleSheet("color:#cfd8ea; background: transparent; border: none")
+        theme.tone(rec_tip, "soft")
         self.rec_btn = QPushButton(tr("Install") + f" {rec_name}...")
-        self.rec_btn.setObjectName("routeInstall")
-        self.rec_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.rec_btn.setToolTip(tr("Opens the official download page and loads the file you downloaded (zip or "
                                    "recovery.img); written to recovery on both slots"))
         self.rec_btn.clicked.connect(self.install_recovery)
         rec_row.addWidget(rec_tip, 1)
         rec_row.addWidget(self.rec_btn)
         lay.addLayout(rec_row)
-
-        # a glow that breathes a few times when the window opens, then settles
-        self.pulse = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=1300)
-        self.pulse.setKeyValueAt(0.5, 1.0)
-        self.pulse.setKeyValueAt(1.0, 0.0)
-        self.pulse.setEasingCurve(QEasingCurve.Type.InOutSine)
-        self.pulse.setLoopCount(PULSES)
-        self.pulse.valueChanged.connect(self._paint)
-        self._started = False
-        self._paint(0.0)
-
-    def _paint(self, t) -> None:
-        t = float(t or 0.0)
-        self.setStyleSheet(STYLE % {"border": _mix(BLUE, GLOW, t), "bg": int(22 + 40 * t)})
-
-    def showEvent(self, event):  # noqa: N802 (Qt)
-        super().showEvent(event)
-        if not self._started:
-            self._started = True
-            self.pulse.start()
