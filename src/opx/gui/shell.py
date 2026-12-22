@@ -247,6 +247,11 @@ class Pages(QTabWidget):
     def setCurrentWidget(self, page: QWidget) -> None:  # noqa: N802 (Qt)
         super().setCurrentWidget(self._holder.get(page, page))
 
+    def show_widget(self, page: QWidget, widget: QWidget) -> None:
+        """Scroll the page so that this part of it is in view (once it has its new size)."""
+        area = self._holder[page].findChild(QScrollArea)
+        QTimer.singleShot(0, lambda: area.ensureWidgetVisible(widget, 0, 12))
+
     def current_page(self) -> QWidget | None:
         return next((p for p, h in self._holder.items() if h is self.currentWidget()), None)
 

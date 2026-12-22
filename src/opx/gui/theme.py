@@ -90,6 +90,7 @@ QTableCornerButton::section { background: $field; border: none; }
 
 QProgressBar { background: $raised_down; border: none; border-radius: 9px; text-align: center; min-height: 18px; max-height: 18px; }
 QProgressBar::chunk { background: $accent; border-radius: 9px; }
+QProgressBar[fill="good"]::chunk { background: #2ea44f; }
 
 QLabel[tone="muted"] { color: $muted; }
 QLabel[tone="soft"] { color: $soft; }
