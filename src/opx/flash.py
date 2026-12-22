@@ -647,7 +647,12 @@ def verified_backup_files(plan: FlashPlan, emit: EventFn) -> dict[str, Path]:
     return files
 
 
-def extract_images(rom: RomInfo, names: list[str], workdir: Path, emit: EventFn, cancel: threading.Event) -> dict[str, Path]:
+def extract_images(rom: RomInfo, names: list[str], workdir: Path, emit: EventFn, cancel: threading.Event,
+                   hashes: dict[str, str] | None = None) -> dict[str, Path]:
+    """The image files to write. `hashes` is filled with their SHA-256, where the ROM has one to compare with: the
+    payload's, or for an image folder that of the file itself, which someone may have changed since it was built."""
+    hashes = {} if hashes is None else hashes
+    known = flashlog.rom_hashes(rom)
     workdir.mkdir(parents=True, exist_ok=True)
     files: dict[str, Path] = {}
     for i, name in enumerate(names, 1):
@@ -659,11 +664,18 @@ def extract_images(rom: RomInfo, names: list[str], workdir: Path, emit: EventFn,
         emit({"type": "extract", "name": name, "index": i, "total": len(names)})
         if img.file is not None and not img.pieces:
             files[name] = img.file  # fastboot takes raw and sparse images as they are
+            if getattr(img, "sha256", ""):
+                hashes[name] = sha256_file(img.file)
+                if hashes[name] != img.sha256:
+                    emit({"type": "log", "message": f"    {img.file.name} was changed since this ROM was built "
+                                                    "(its SHA-256 is another one). Writing it as it is."})
         else:
             target = workdir / f"{name}.img"
             if not (target.exists() and target.stat().st_size == img.size):
                 materialize(rom, name, target)  # payload, zip entry, split super, inside super.img
             files[name] = target
+            if name in known or getattr(img, "sha256", ""):
+                hashes[name] = known.get(name) or img.sha256  # checked while it was unpacked
     return files
 
 
@@ -1153,12 +1165,14 @@ class Runner:
         if rom_names and self.rom is None:
             raise FlashError("This plan needs the ROM, but none was given.")
         self._log_fastboot()
-        files = extract_images(self.rom, rom_names, self.workdir, self.emit, self.cancel) if rom_names else {}
+        written: dict[str, str] = {}
+        files = (extract_images(self.rom, rom_names, self.workdir, self.emit, self.cancel, written)
+                 if rom_names else {})
         self.backup_files = verified_backup_files(plan, self.emit)
         verified_step_images(plan)
         save_journal(plan, self.journal)
-        flashlog.began(self.serial)
         pending = [s for s in plan.steps if s.status != "done"]
+        flashlog.began(self.serial, plan, resumed=len(pending) < len(plan.steps))
         total = len(plan.steps)
         for step in pending:
             index = plan.steps.index(step) + 1
@@ -1208,7 +1222,7 @@ class Runner:
                 continue
             save_journal(plan, self.journal)
             self.emit({"type": "step_done", "index": index, "label": step.label, "status": "done", "detail": step.detail})
-        flashlog.finished(self.serial, plan, self.rom)
+        flashlog.finished(self.serial, plan, self.rom, written)
         self.emit({"type": "finished", "journal": str(self.journal)})
         return plan
 

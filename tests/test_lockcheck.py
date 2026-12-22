@@ -81,7 +81,7 @@ def run(adb, rom, **kw):
 
 
 def record(rom, **changes):
-    return {"rom": rom.path.name, "version": BUILD, "images": flashlog.rom_hashes(rom), "changed": [], **changes}
+    return {"rom": rom.path.name, "version": BUILD, "stamp": rom.metadata["post-timestamp"], "images": flashlog.rom_hashes(rom), "changed": [], **changes}
 
 
 def text(rep):
@@ -155,8 +155,8 @@ def test_a_changed_rom_file_cant_vouch_for_itself(adb, phone, tmp_path, monkeypa
 
 @pytest.mark.parametrize("change,verdict,words", [
     ({"unfinished": True}, lockcheck.CANT_TELL, "wasn't finished"),
-    ({"version": "PJZ110_16.0.2.400(CN01)"}, lockcheck.CANT_TELL, "updated some other way"),
-    ({"version": ""}, lockcheck.CANT_TELL, "updated some other way"),
+    ({"stamp": "1780000000"}, lockcheck.CANT_TELL, "updated some other way"),
+    ({"stamp": ""}, lockcheck.CANT_TELL, "updated some other way"),
     ({"changed": ["init_boot"]}, lockcheck.NOT_READY, "init_boot"),
     ({"changed": ["splash"]}, lockcheck.NOT_READY, "splash"),
     ({"images": {}}, lockcheck.CANT_TELL, "no record"),
@@ -272,28 +272,71 @@ def test_a_flash_is_remembered_with_what_it_left_out(adb, fastboot, phone, fb_st
     assert rec["images"]["boot"] == flashlog.rom_hashes(rom)["boot"]
 
 
+STOCK = {"include_optional": ["my_region"]}
+
+
+def after(adb, fb_state, rom, monkeypatch):
+    """The phone starts again, without root, and is checked."""
+    fb_state(mode="android")
+    monkeypatch.setenv("FAKE_ACCESS", "none")
+    rep = run(adb, rom, record=flashlog.get("FAKE0001"))
+    monkeypatch.setenv("FAKE_ACCESS", "su")
+    return rep
+
+
+def image_plan(partition):
+    return fl.FlashPlan("", {}, fl.FlashOptions(), [fl.Step("flash-image", partition, source="file", image="x.img")], [],
+                        [], None)
+
+
 def test_a_full_stock_flash_then_the_check(adb, fastboot, phone, fb_state, tmp_path, monkeypatch):
     rom = make_rom(tmp_path)
-    _plan, runner = flash(adb, fastboot, tmp_path, rom, include_optional=["my_region"])
-    runner.run()
-    fb_state(mode="android")
-    no_root(monkeypatch)
-    rep = run(adb, rom, record=flashlog.get("FAKE0001"))
+    flash(adb, fastboot, tmp_path, rom, **STOCK)[1].run()
+    rep = after(adb, fb_state, rom, monkeypatch)
     assert rep.verdict == lockcheck.NOTHING_FOUND, text(rep)
-    flashlog.began("FAKE0001")  # a root flash starts, and never finishes
-    assert run(adb, rom, record=flashlog.get("FAKE0001")).verdict == lockcheck.CANT_TELL
-    flashlog.changed("FAKE0001", ["init_boot"])
-    assert run(adb, rom, record=flashlog.get("FAKE0001")).custom == ["init_boot"]
+    flashlog.began("FAKE0001", image_plan("init_boot"))  # a root flash starts; how it ends doesn't matter
+    assert after(adb, fb_state, rom, monkeypatch).custom == ["init_boot"]
 
 
-def test_a_stopped_flash_leaves_no_usable_record(adb, fastboot, phone, fb_state, tmp_path):
+def test_flashing_the_built_folder_counts_and_a_changed_image_in_it_shows(adb, fastboot, phone, fb_state, tmp_path,
+                                                                         monkeypatch):
+    """The usual way: Official ROMs makes an image folder, and that is what's flashed."""
+    from opx import convert as cv
+
+    rom = make_rom(tmp_path)
+    folder = cv.convert(rom, tmp_path, make_zip=False, make_folder=True)["folder"]
+    flash(adb, fastboot, tmp_path, open_rom(folder), **STOCK)[1].run()
+    rep = after(adb, fb_state, rom, monkeypatch)
+    assert rep.verdict == lockcheck.NOTHING_FOUND, text(rep)
+
+    (folder / "init_boot.img").write_bytes(b"MAGISK" + b"I" * 4090)  # patched, put into the folder by hand
+    said = []
+    _plan, runner = flash(adb, fastboot, tmp_path, open_rom(folder), **STOCK)
+    runner.emit = said.append
+    runner.run()
+    assert any("init_boot.img was changed" in str(e.get("message", "")) for e in said)
+    rep = after(adb, fb_state, rom, monkeypatch)
+    assert rep.verdict == lockcheck.NOT_READY and rep.custom == ["init_boot"]
+
+
+def test_a_stopped_flash_stays_unfinished_whatever_comes_after_it(adb, fastboot, phone, fb_state, tmp_path, monkeypatch):
     rom = make_rom(tmp_path)
     flashlog._put("FAKE0001", record(rom))
     fb_state(fail_flash="boot_a")
-    _plan, runner = flash(adb, fastboot, tmp_path, rom)
+    _plan, runner = flash(adb, fastboot, tmp_path, rom, **STOCK)
     with pytest.raises(fl.FlashError):
         runner.run()
+    assert flashlog.get("FAKE0001")["unfinished"] and "images" not in flashlog.get("FAKE0001")
+    flashlog.began("FAKE0001", image_plan("vbmeta"))
+    flashlog.finished("FAKE0001", image_plan("vbmeta"), None, {})
     assert flashlog.get("FAKE0001")["unfinished"]
+    assert after(adb, fb_state, rom, monkeypatch).verdict == lockcheck.CANT_TELL
+
+    fb_state(fail_flash=None, mode="bootloader")  # resumed: complete, but vbmeta was written in between
+    fl.resume_runner(tmp_path / "j.json", runner.profile, adb, fastboot, wait_timeout=5).run()
+    rec = flashlog.get("FAKE0001")
+    assert "unfinished" not in rec and rec["changed"] == ["vbmeta"]
+    assert after(adb, fb_state, rom, monkeypatch).custom == ["vbmeta"]
 
 
 def test_writes_that_cant_be_followed_clear_the_record():
@@ -301,9 +344,25 @@ def test_writes_that_cant_be_followed_clear_the_record():
     flashlog._put("B", {"images": {"boot": "x"}})
     flashlog.forget("A")
     assert flashlog.get("A") is None and flashlog.get("B")
-    flashlog.began(None)  # which phone isn't known
+    flashlog.began(None, image_plan("boot"))  # which phone isn't known
     assert flashlog.get("B") is None
     assert flashlog.serial_of({"ro.serialno": "REAL"}, "192.168.1.5:5555") == "REAL"
+
+
+def test_settings_from_two_threads_dont_lose_each_other():
+    import threading
+
+    from opx import settings
+
+    def save(name):
+        for n in range(60):
+            settings.put(f"{name}{n % 6}", n)
+    threads = [threading.Thread(target=save, args=(c,)) for c in "abcd"]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert all(settings.get(f"{c}{k}") == 54 + k for c in "abcd" for k in range(6))
 
 
 def test_cli_lock_check(adb_env, phone, tmp_path, monkeypatch, capsys):
