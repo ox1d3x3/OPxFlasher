@@ -1390,6 +1390,8 @@ class MainWindow(QMainWindow):
         self.log_drawer.open_terminal()
         self.overall_bar.setValue(0)
         self.item_bar.setValue(0)
+        for b in (self.overall_bar, self.item_bar):
+            theme.fill(b, "")
         job = Job(
             bk.run_backup,
             self.session.shell,
@@ -1457,6 +1459,7 @@ class MainWindow(QMainWindow):
         bar.setRange(0, 100)
         bar.setValue(100)
         bar.setFormat(text)
+        theme.fill(bar, "good")
 
     def _backup_done(self, folder: Path) -> None:
         self._set_busy(False)
@@ -2139,6 +2142,7 @@ class MainWindow(QMainWindow):
         self._set_busy(True)
         stop_btn.setEnabled(True)
         bar.setValue(0)
+        theme.fill(bar, "")
         bar.show()
         label.show()
         label.setText("Preparing...")

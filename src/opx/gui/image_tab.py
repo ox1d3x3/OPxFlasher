@@ -276,6 +276,10 @@ class ImageTab(QWidget):
     # --- check and flash --------------------------------------------------------
 
     def check(self) -> None:
+        self._check()
+        self.win.tabs.show_widget(self, self.summary)  # read it before typing FLASH, which is always in view
+
+    def _check(self) -> None:
         device = self._device()
         if device is None:
             self.summary.setText("Connect the phone in Android, or put it in fastboot and choose its backup "
