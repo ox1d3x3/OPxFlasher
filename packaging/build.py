@@ -53,10 +53,10 @@ PLATFORM_TOOLS = "37.0.3"
 TESTED_FASTBOOT = "35.0.2"  # tools.KNOWN_GOOD_PLATFORM_TOOLS
 # (release, system) -> SHA-256 of Google's zip
 TOOLS_SHA256 = {
-    (PLATFORM_TOOLS, "windows"): "",
-    (PLATFORM_TOOLS, "linux"): "",
-    (TESTED_FASTBOOT, "windows"): "",
-    (TESTED_FASTBOOT, "linux"): "",
+    (PLATFORM_TOOLS, "windows"): "89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d",
+    (PLATFORM_TOOLS, "linux"): "214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1",
+    (TESTED_FASTBOOT, "windows"): "2975a3eac0b19182748d64195375ad056986561d994fffbdc64332a516300bb9",
+    (TESTED_FASTBOOT, "linux"): "acfdcccb123a8718c46c46c059b2f621140194e5ec1ac9d81715be3d6ab6cd0a",
 }
 
 # Qt pieces the app doesn't use; leaving them out keeps the download smaller.
