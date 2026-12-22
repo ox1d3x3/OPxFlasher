@@ -7,7 +7,7 @@ welcome.
 
 Open an [issue](https://github.com/ox1d3x3/OPxFlasher/issues/new/choose) and include:
 
-- the OPxFlasher build (shown in the window title, e.g. `0.7.0-rc.12`) and your OS;
+- the OPxFlasher build (shown in the window title, e.g. `0.8.0-rc.2`) and your OS;
 - the phone model and build (e.g. `PJZ110_16.0.3.501(CN01)`);
 - what you did, what you expected and what happened;
 - the zip from **Export log...** (serial numbers are hidden). For a phone that won't start, also

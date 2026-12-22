@@ -183,13 +183,13 @@ small JSON profiles; to add yours, see **[Adding a device](docs/ADDING_A_DEVICE.
 
 ## Project status
 
-OPxFlasher is in the **0.7.0 release-candidate** phase: every update is published as a
-pre-release (`v0.7.0-rc.N`) with signed builds, and the app's title shows the exact build.
-All features are covered by an automated test suite of about 590 tests, run on Windows,
+OPxFlasher is in the **0.8.0 release-candidate** phase: every update is published as a
+pre-release (`v0.8.0-rc.N`) with signed builds, and the app's title shows the exact build.
+All features are covered by an automated test suite of about 780 tests, run on Windows,
 Linux and macOS against a simulated phone and synthetic firmware that reproduces the real
 OnePlus 13's quirks. On a real OnePlus 13 (Nov 2026): region conversion, full PC flashes
 (Android 16, and Global 17 on China hardware) and recovery-zip installs in AERA are done;
-backup, root, signal restore and debloat on 17 come before the final 0.7.0.
+backup, root, signal restore and debloat on 17 come before the final 0.8.0.
 
 ## Documentation
 

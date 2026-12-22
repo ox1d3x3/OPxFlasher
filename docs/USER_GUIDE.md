@@ -650,6 +650,22 @@ holds the links. Command line: `opx ota snapshot --out <folder>`, `opx ota mirro
 
 Catalog answers are cached, and OPxFlasher only asks the catalog when you open it.
 
+## Activity: jobs in the background
+
+Downloading, building and verifying a ROM run in the background. The **Activity** button at the top right of the
+window shows how far the job is; click it (or press Ctrl+J) for every job, with its own log.
+
+- **Go on working:** back up, flash or browse meanwhile. One download runs at a time, and next to it one build or
+  check; the others wait their turn.
+- **Your files are safe:** *Replace* deletes an earlier build before making it again, so it waits while the phone is
+  in use, or while a stopped flash still has to be resumed from that folder. And a flash doesn't start from a folder
+  that's being rebuilt.
+- **Notifications:** when OPxFlasher isn't the window you're in, a desktop notification says that a download, build,
+  check, backup or flash is done or has stopped, or that a flash needs you (plug the cable in again, press Install).
+  Turn it off in **Tools → Notify me when a job is done**.
+- **Quitting** asks while a job runs. While the phone is being written OPxFlasher doesn't close: that could leave
+  the phone unable to start.
+
 ## Convert to a full ROM
 
 **ROMs → Build a full ROM...** (or `opx rom convert`) turns a ROM into a package you can
@@ -719,7 +735,7 @@ install from a custom recovery, keeping your data:
   super, `vbmeta` last) and reads everything back. Images over 1 GiB are stored in parts, because
   some recoveries can't unzip bigger files.
 - **Image folder** (`<name>-fullrom-<REGION>/`): plain images plus `opxflasher-rom.json`, for fastboot or
-  OPxFlasher. **Use in ROM check** loads the result, so OPxFlasher checks it against your phone
+  OPxFlasher. **Use this ROM** loads the result, so OPxFlasher checks it against your phone
   before flashing, with all the usual safety checks.
 - A ROM that doesn't say which phone it's for, or how new it is (some image kits), only gets an
   image folder: a recovery couldn't check it safely. Image kits often only carry the chip platform's

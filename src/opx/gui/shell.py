@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -321,6 +323,13 @@ class Sidebar(QFrame):
             self.nav.clearSelection()
         self.nav.blockSignals(False)
         self.device.set_selected(index == 0)
+
+
+def breakable(text: str) -> str:
+    """Lets a Windows path wrap (Qt doesn't break after a backslash), and a very long word too: either would
+    widen what it's in."""
+    text = text.replace("\\", "\\\u200b")
+    return re.sub(r"([^\s/\\\u200b-]{20})(?=[^\s/\\\u200b-])", "\\1\u200b", text)
 
 
 class ElidedLabel(QLabel):
