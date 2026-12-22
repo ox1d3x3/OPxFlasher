@@ -77,7 +77,11 @@ def test_flash_window_fits_and_presets_fill_it_in(styled, adb_env, tmp_path, reg
         put(adb_env, f"vbmeta{slot}", sized(rf.build_vbmeta(2)))
     win.rom_edit.setText(str(rom_zip(tmp_path, product="CPH2653" if region else "PJZ110").path))
     win.check_rom()
-    settle(app)
+    for _ in range(12):  # a busy CI machine can need more than one round
+        settle(app)
+        if win.report is not None:
+            break
+    assert win.report is not None, win.log.toPlainText()
     d = FlashDialog(win, win.check_rom_obj, win.check_device, win.report, "")
     d.show()
     settle(app, 3)
