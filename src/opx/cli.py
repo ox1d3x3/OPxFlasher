@@ -164,6 +164,29 @@ def cmd_ota(args) -> int:
     return 0
 
 
+def cmd_lock_check(args) -> int:
+    """Compare the phone with the official ROM of its build. 0: nothing custom found, 1: not ready, 3: can't tell."""
+    from opx import customrec, flashlog, hardware, lockcheck
+
+    serial = _pick_adb_serial(args.serial)
+    s = open_session(serial)
+    last = [""]
+
+    def show(what: str, _done: int, _total: int) -> None:
+        if what and what != last[0]:
+            last[0] = what
+            print(f"Checking {what}...")
+
+    try:
+        rep = lockcheck.check(s, open_rom(args.rom), hardware.get(serial), customrec.installed(serial),
+                              flashlog.get(flashlog.serial_of(s.props, serial)), progress=show)
+    except (lockcheck.LockCheckError, RomError, OSError) as e:
+        print(e)
+        return 2
+    print("\n" + "\n".join(rep.lines()))
+    return {lockcheck.NOTHING_FOUND: 0, lockcheck.NOT_READY: 1}.get(rep.verdict, 3)
+
+
 def cmd_update(args) -> int:
     """Check for an update for the connected phone: its own variant, newer than it runs."""
     from opx import catalog, hardware
@@ -1449,6 +1472,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="opx", description="OPxFlasher - AIO tool for OnePlus / OPPO devices")
     p.add_argument("--version", action="version", version=f"OPxFlasher {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
+
+    lk = sub.add_parser("lock-check", help="is anything custom left on the phone? Read-only, for someone who wants to "
+                                           "lock the bootloader (OPxFlasher doesn't lock it)")
+    lk.add_argument("rom", help="the official full OTA zip of the build the phone runs")
+    lk.add_argument("--serial")
+    lk.set_defaults(fn=cmd_lock_check)
 
     sub.add_parser("devices", help="list connected phones").set_defaults(fn=cmd_devices)
 

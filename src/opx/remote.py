@@ -53,6 +53,8 @@ def _assert_read_only(cmd: str) -> None:
     tokens = cmd.split()
     if not tokens:
         raise UnsafeCommand("empty command")
+    if cmd == "uname -r":  # the running kernel's version
+        return
     if cmd in LOG_COMMANDS.values() or PSTORE_CAT_RE.match(cmd) or cmd == f"ls -1 {PSTORE_DIR}":
         return
     allowed = {"getprop", "id", "ls", "blockdev", "sha256sum", "dd", "readlink"}

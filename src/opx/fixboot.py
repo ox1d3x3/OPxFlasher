@@ -28,6 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from opx import flashlog
 from opx.device import parse_fastboot_devices
 from opx.fastboot import Fastboot, FastbootError
 from opx.profile import Profile
@@ -305,6 +306,7 @@ def run_fastbootd(adb: Tool, fastboot: Tool, profile: Profile, fix: FixImages, e
         size = fb.partition_size(f"{name}_{active}")
         if size and fix.files[name].stat().st_size > size:
             raise FixBootError(f"{fix.files[name].name} is bigger than {name}. Nothing was written.")
+    flashlog.forget_all()
     for slot in (inactive, active):
         for name in IMAGES:
             emit(f"Writing {name}_{slot}...")
@@ -344,6 +346,7 @@ def run_root(adb: Tool, fastboot: Tool, profile: Profile, fix: FixImages, save_d
              wait: float = 180, cancel=None) -> bool:
     """In Android with root: save the current images, push, write inactive then active slot, read back."""
     w = RootWriter(adb, emit)
+    flashlog.forget_all()
     slot = w.sh("getprop ro.boot.slot_suffix").stdout.strip()
     inactive, active = _slots(slot.lstrip("_"))
     dev = {(n, s): f"/dev/block/by-name/{n}_{s}" for n in IMAGES for s in ("a", "b")}

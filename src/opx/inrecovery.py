@@ -24,6 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from opx import flashlog
 from opx.tools import Tool
 
 PHONE_DIR = "/sdcard/OPxFlasher"
@@ -358,6 +359,7 @@ class Runner:
         self.verify(remote, sha)
         self._check_stop()
         self._step(4)
+        flashlog.forget_all()  # the recovery's installer writes: what's on the phone isn't recorded here
         self.to_recovery()
         self._step(5)
         result = self.install(remote)

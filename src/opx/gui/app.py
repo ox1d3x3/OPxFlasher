@@ -56,6 +56,7 @@ from opx.gui.downloads_panel import DownloadsButton, DownloadsPanel
 from opx.gui.flash_dialog import FlashDialog
 from opx.gui.icon import app_icon, set_windows_app_id
 from opx.gui.image_tab import ImageTab
+from opx.gui.lock_page import LockPage
 from opx.gui.notify import Notifier
 from opx.gui.phone_view import PhoneView, state_for
 from opx.gui.root_tab import RootTab
@@ -203,7 +204,10 @@ class MainWindow(QMainWindow):
                                       "and what to try"))
         self.rescue_btn.clicked.connect(self.open_rescue)
         words.addLayout(button_row(self.update_btn, self.refresh_btn, self.tools_btn))
-        words.addLayout(button_row(self.usb_btn, self.rescue_btn))
+        self.lock_btn = QPushButton(tr("Lock check..."))
+        self.lock_btn.setToolTip(tr("Read-only: is anything custom left, before you lock the bootloader yourself?"))
+        self.lock_btn.clicked.connect(lambda: self.open_lock_check())
+        words.addLayout(button_row(self.usb_btn, self.rescue_btn, self.lock_btn))
         words.addStretch(1)
         hero.addLayout(words, 1)
         phone_layout.addLayout(hero)
@@ -558,6 +562,10 @@ class MainWindow(QMainWindow):
         for page in (self.verify_page, self.build_page):
             page.back_btn.clicked.connect(lambda: self.tabs.setCurrentWidget(self.build_tab))
         under = dict.fromkeys(range(self.tabs.count() - 3, self.tabs.count()), 2)
+        self.lock_page = LockPage(self)
+        self.lock_page.back_btn.clicked.connect(lambda: self.tabs.setCurrentIndex(0))
+        self.tabs.add_page(self.lock_page, tr("Lock check"), tr("Is anything custom left on this phone?"))
+        under[self.tabs.count() - 1] = 0
 
         self.version_label = QLabel()
         self.version_label.setObjectName("fine")
@@ -657,6 +665,8 @@ class MainWindow(QMainWindow):
         phone.addSeparator()
         act(phone, tr("Unlock bootloader..."), self.unlock_bootloader,
             tip=tr("Unlock with the phone maker's own command; erases the phone"))
+        act(phone, tr("Lock check..."), self.open_lock_check,
+            tip=tr("Read-only: is anything custom left, before you lock the bootloader yourself?"))
         phone.addSeparator()
         act(phone, tr("Phone not showing up?"), self.usb_check)
         act(phone, tr("Phone won't start?"), self.open_rescue)
@@ -889,6 +899,8 @@ class MainWindow(QMainWindow):
             self.apps_tab.refresh_buttons()
         if hasattr(self, "diag_tab"):
             self.diag_tab.refresh_buttons()
+        if hasattr(self, "lock_page"):
+            self.lock_page.refresh()
         if hasattr(self, "reboot_btns"):
             for c in rb.choices(self.selected_device(), self._blocked_for_reboot()):
                 btn = self.reboot_btns[c.target]
@@ -1755,6 +1767,10 @@ class MainWindow(QMainWindow):
             hardware = ""
         self.build_page.open(rom_path, hardware)
         self.tabs.setCurrentWidget(self.build_page)
+
+    def open_lock_check(self) -> None:
+        self.lock_page.open()
+        self.tabs.setCurrentWidget(self.lock_page)
 
     def _files_in_use(self, build) -> bool:
         """May a flash still need the files this build deletes? One that's running, or one that stopped halfway."""

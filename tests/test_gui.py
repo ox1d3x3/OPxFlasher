@@ -1509,10 +1509,10 @@ def test_gui_is_organised_by_task(window):
     app, win = window
     names = [win.tabs.tabText(i) for i in range(win.tabs.count())]
     assert names == ["Phone", "Backup", "ROMs", "Flash ROM", "Root", "Flash image", "Signal / region", "Apps", "Diagnostics",
-                     "Official ROMs", "Verify ROM", "Build a full ROM"]
+                     "Official ROMs", "Verify ROM", "Build a full ROM", "Lock check"]
     assert all(win.tabs.tabToolTip(i) for i in range(win.tabs.count()))
     nav = [win.sidebar.nav.item(i).text() for i in range(win.sidebar.nav.count())]
-    assert nav == names[1:-3]  # the phone's own page opens from its card, the last ones from the ROMs page
+    assert nav == names[1:-4]  # the phone's own page opens from its card, the last ones from the ROMs page
     win.tabs.setCurrentWidget(win.catalog_page)
     assert win.sidebar.nav.currentItem().text() == "ROMs"  # it belongs there
     win.sidebar.nav.itemClicked.emit(win.sidebar.nav.currentItem())

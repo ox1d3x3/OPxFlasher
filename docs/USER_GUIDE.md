@@ -560,6 +560,30 @@ checks. **Flash image > Fix bootloader fastboot...** (CLI: `opx fixboot`):
   stock first (no root, custom kernel or recovery, stock vbmeta): relocking with anything
   modified bricks it.
 
+#### Lock check: is anything custom left?
+
+**Phone → Lock check...** (or `opx lock-check <official ROM>`) compares the phone with the official full OTA of
+exactly the build it runs. It only reads: **OPxFlasher doesn't lock the bootloader, and it never says that locking is
+safe.** You lock at your own risk.
+
+| Result | What it means |
+|---|---|
+| **Not ready** | Something is custom, and it's named: root, a custom kernel or recovery, partitions that differ, or firmware made for other hardware (cross-flashed). |
+| **Can't tell** | Nothing custom was seen, but part of it can't be proved. |
+| **Nothing custom found** | Every image of the ROM is accounted for, and nothing else was seen. Still not a promise. |
+
+- **Rooted phone:** every partition of the active slot is read and compared (SHA-256). Root itself is custom, so a
+  rooted phone is always *Not ready*: use the list to see what has to go back to stock.
+- **Phone without root:** Android lets nobody read the partitions. The proof is then OPxFlasher's own record of a
+  complete flash of that ROM from the PC (Flash ROM → **Full stock**), with nothing written over it by OPxFlasher
+  since. What other tools or the phone's updater did, it can't know. Installing in a recovery, or the fastboot fix for
+  China hardware, clears the record.
+- The ROM file has to be the maker's own package too: before *Nothing custom found* its MD5 is looked up in the OTA
+  catalog (needs internet).
+- A matching `vbmeta` digest is mentioned but doesn't count: on an unlocked phone it stays the same with a patched
+  `init_boot`.
+- Only the active slot is looked at. Keep **OEM unlocking** switched on, so the phone can be unlocked again.
+
 #### Relocking China hardware on ColorOS 17 (community report)
 
 > **Not tested by OPxFlasher, and not supported. You relock at your own risk: OPxFlasher and its
