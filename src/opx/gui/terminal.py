@@ -159,7 +159,7 @@ class TerminalBox(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        head = QFrame()
+        head = self.head = QFrame()
         head.setObjectName("terminalHead")
         row = QHBoxLayout(head)
         row.setContentsMargins(12, 4, 6, 4)
@@ -181,7 +181,8 @@ class TerminalBox(QFrame):
         self.view = TerminalView()
         self.view.setMinimumHeight(height)
         self.clear_btn.clicked.connect(self.view.clear)
-        lay.addWidget(head)
+        if title:
+            lay.addWidget(head)  # without: the holder shows `state`, `copy_btn` and `clear_btn` in a bar of its own
         lay.addWidget(self.view, 1)
         self._clock = QTimer(self, interval=1000)  # runs only while a command does
         self._clock.timeout.connect(self._show_state)

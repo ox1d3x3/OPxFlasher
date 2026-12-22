@@ -1232,7 +1232,7 @@ def test_gui_convert_to_full_rom(window, tmp_path, monkeypatch):
     assert not win.busy  # in the background
     until(app, lambda: bool(dlg.made))
     assert set(dlg.made) == {"zip", "folder"} and dlg.made["zip"].exists()
-    assert "Recovery zip:" in dlg.status.text() and dlg.use_btn.isVisibleTo(dlg)
+    assert "Recovery zip:" in dlg.status.text() and dlg.use_btn.isVisibleTo(dlg.footer)
     assert dlg.job.result_path == dlg.made["folder"]
     log = win.log.toPlainText()
     assert "Convert: Full OTA zip" in log and "Recovery zip:" in log
@@ -1340,7 +1340,7 @@ def test_gui_verify_rom_then_offer_conversion(window, tmp_path, monkeypatch):
     until(app, lambda: dlg.report is not None)
     assert dlg.report.verdict.startswith("VERIFIED") and dlg.verdict.text().startswith("VERIFIED")
     assert dlg.table.rowCount() > 3 and "OrangeFox / AERA: After converting" in dlg.targets.text()
-    assert "Build a full ROM from it" in dlg.status.text() and dlg.build_btn.isVisibleTo(dlg)
+    assert "Build a full ROM from it" in dlg.status.text() and dlg.build_btn.isVisibleTo(dlg.footer)
     first = dlg.job
     win.open_verify()  # the result is still there: not checked again unless you ask
     assert dlg.job is first

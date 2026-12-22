@@ -331,6 +331,7 @@ def test_no_download_is_wider_than_the_panel(page, monkeypatch, points):
 def test_the_panel_stays_inside_the_window_and_closes_on_a_click_elsewhere(page, monkeypatch):
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QScrollArea
     from test_look import cut_off
 
     app, win, p = page
@@ -348,7 +349,7 @@ def test_the_panel_stays_inside_the_window_and_closes_on_a_click_elsewhere(page,
     assert win.menuBar().isNativeMenuBar() or win.downloads_btn.width() == win.downloads_btn.sizeHint().width()
     QTest.mouseClick(panel.cards[win.downloads.active].title, Qt.MouseButton.LeftButton)
     assert panel.isVisible()
-    QTest.mouseClick(win.tabs.currentWidget().viewport(), Qt.MouseButton.LeftButton, pos=QPoint(6, 6))
+    QTest.mouseClick(win.tabs.currentWidget().findChild(QScrollArea).viewport(), Qt.MouseButton.LeftButton, pos=QPoint(6, 6))
     assert not panel.isVisible() and not win.downloads_btn.isChecked()
 
 
@@ -391,7 +392,7 @@ def test_the_terminal_opens_at_its_newest_line_and_gives_its_room_back(window): 
     win.say("a new line")
     until(app, lambda: "a new line" in win.log_drawer.terminal.view.toPlainText())
     assert bar.value() == 0
-    split = win.log_drawer.parentWidget()
+    split = win.log_drawer.split
     win.log_drawer.toggle.setChecked(False)
     settle(app, 3)
     assert split.sizes()[1] <= win.log_drawer.bar.sizeHint().height()
@@ -470,7 +471,7 @@ def test_a_check_runs_next_to_a_download_and_shows_its_result(page, monkeypatch,
     assert "FAIL Integrity: boot is damaged" in win.log.toPlainText()
     card.use_btn.click()  # Show result
     assert win.tabs.current_page() is win.verify_page and "don't flash" in win.verify_page.verdict.text()
-    assert win.verify_page.table.rowCount() == 1 and not win.verify_page.build_btn.isVisibleTo(win.verify_page)
+    assert win.verify_page.table.rowCount() == 1 and not win.verify_page.build_btn.isVisibleTo(win.verify_page.footer)
 
 
 def test_a_check_can_be_stopped_from_its_page(page, monkeypatch, tmp_path):
@@ -482,10 +483,10 @@ def test_a_check_can_be_stopped_from_its_page(page, monkeypatch, tmp_path):
     win.open_verify()
     v = win.verify_page
     until(app, lambda: v.job.fraction == 0.25)
-    assert v.stop_btn.isVisibleTo(v) and not v.verify_btn.isVisibleTo(v)
+    assert v.stop_btn.isVisibleTo(v.footer) and not v.verify_btn.isVisibleTo(v.footer)
     v.stop_btn.click()
     until(app, lambda: not win.downloads.items)
-    assert v.verify_btn.isVisibleTo(v) and "Stopped" in v.verdict.text()
+    assert v.verify_btn.isVisibleTo(v.footer) and "Stopped" in v.verdict.text()
 
 
 def test_only_one_build_at_a_time_also_after_a_download(page, monkeypatch, tmp_path):

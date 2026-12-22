@@ -894,7 +894,8 @@ flash, wipe or reboot anything; protected apps stay protected, and every removal
 - **Phone page:** model and variant (e.g. *OnePlus 13 China (PJZ110)*), build, Android,
   security patch, active slot, bootloader locked/unlocked, root access and this phone's
   **last backup** (or a reminder to make one before flashing).
-- **Terminal** (bottom of the window, **Show terminal**): every adb and fastboot command OPxFlasher runs, live
+- **Terminal** (always open, in its own space: under the page, or next to it when the window is wide; drag its edge
+  to resize, **Hide terminal** to close it, both remembered): every adb and fastboot command OPxFlasher runs, live
   with its output, and OPxFlasher's own messages in between. It opens by itself when a backup or flash starts;
   drag its top edge to resize it. The windows that download, verify, build a ROM or fix the bootloader have one
   too. Long answers are cut after 40 lines, and a question repeated while waiting is shown once. **Log** next to

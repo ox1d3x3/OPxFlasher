@@ -30,7 +30,7 @@ from opx.gui import theme
 from opx.gui.boxes import KeepLogo, QCheckBox, QRadioButton
 from opx.gui.downloads import DONE, Download, release_needs_hardware
 from opx.gui.downloads_panel import state_text
-from opx.gui.shell import FlowLayout, Tile, button_row
+from opx.gui.shell import FlowLayout, Tile, action_bar
 from opx.i18n import tr
 
 COLUMNS = ("Version", "Region", "Model", "Security patch", "Built", "Size", "Status")
@@ -185,7 +185,7 @@ class CatalogPage(QWidget):
         self.download_btn = QPushButton(tr("Download only"))
         self.download_btn.setToolTip(tr("Download the full OTA zip (MD5 checked)"))
         self.download_btn.clicked.connect(self.download)
-        layout.addLayout(button_row(self.convert_btn, self.download_btn))
+        self.footer = action_bar(self.convert_btn, self.download_btn)
 
         self.credit = QLabel()
         self.credit.setWordWrap(True)

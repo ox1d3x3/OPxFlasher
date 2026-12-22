@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 from opx import apps as ap
 from opx.gui import theme
 from opx.gui.boxes import QCheckBox
-from opx.gui.shell import button_row
+from opx.gui.shell import action_bar, button_row
 from opx.i18n import tr
 
 
@@ -118,8 +118,8 @@ class AppsTab(QWidget):
         self.undo_run_btn.setToolTip(tr("Put back everything the last debloat run removed"))
         self.undo_run_btn.clicked.connect(self.restore_last_run)
         self.builtin_btn.setProperty("menu", True)
-        layout.addLayout(button_row(self.remove_btn, self.restore_btn, self.undo_run_btn, self.restore_all_btn,
-                                    self.builtin_btn, self.import_btn, self.export_btn))
+        layout.addLayout(button_row(self.builtin_btn, self.import_btn, self.export_btn))
+        self.footer = action_bar(self.remove_btn, self.restore_btn, self.undo_run_btn, self.restore_all_btn)
 
         # AI-assisted: export the phone's apps, let an AI (or anyone) recommend, import and apply
         self.ai_export_btn = QPushButton(tr("Export for AI..."))

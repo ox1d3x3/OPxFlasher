@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 from opx.gui import theme
 from opx.gui.boxes import QCheckBox
 from opx.gui.downloads import DONE, FAILED, WAITING, Verify
-from opx.gui.shell import breakable, button_row
+from opx.gui.shell import action_bar, breakable
 from opx.i18n import tr
 from opx.rom import verify as vf
 
@@ -87,7 +87,7 @@ class VerifyPage(QWidget):
         self.build_btn.clicked.connect(lambda: self.build.emit(str(self.rom_path)))
         self.save_btn = QPushButton(tr("Save report..."))
         self.save_btn.clicked.connect(self._save)
-        layout.addLayout(button_row(self.build_btn, self.verify_btn, self.stop_btn, self.save_btn))
+        self.footer = action_bar(self.build_btn, self.verify_btn, self.stop_btn, self.save_btn)
 
         self.targets = QLabel()
         self.targets.setWordWrap(True)
