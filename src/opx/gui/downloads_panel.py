@@ -53,8 +53,10 @@ def state_text(d: Download) -> str:
 
 
 def breakable(text: str) -> str:
-    """A very long word (a folder, a link in an error) may break too; else it would widen the card."""
-    return re.sub(r"([^\s/\\-]{20})(?=[^\s/\\-])", "\\1\u200b", text)
+    """Lets a Windows path wrap (Qt doesn't break after a backslash), and a very long word too: either would widen
+    the card past the panel."""
+    text = text.replace("\\", "\\\u200b")
+    return re.sub(r"([^\s/\\\u200b-]{20})(?=[^\s/\\\u200b-])", "\\1\u200b", text)
 
 
 class DownloadsButton(QPushButton):
@@ -194,7 +196,6 @@ class DownloadCard(QFrame):
         self.line = QLabel()
         self.line.setObjectName("fine")
         self.line.setWordWrap(True)
-        self.line.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.line)
 
         m = panel.manager
