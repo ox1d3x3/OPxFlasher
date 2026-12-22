@@ -26,7 +26,7 @@ from opx import customrec, flashlog, lockcheck
 from opx import hardware as hwm
 from opx import plan as pn
 from opx.gui import theme
-from opx.gui.shell import breakable, button_row
+from opx.gui.shell import action_bar, breakable
 from opx.i18n import tr
 from opx.rom.ota import open_rom
 
@@ -104,7 +104,7 @@ class LockPage(QWidget):
         self.get_btn.clicked.connect(lambda: win.open_catalog())
         self.save_btn = QPushButton(tr("Save report..."))
         self.save_btn.clicked.connect(self._save)
-        layout.addLayout(button_row(self.check_btn, self.stop_btn, self.get_btn, self.save_btn))
+        self.footer = action_bar(self.check_btn, self.stop_btn, self.get_btn, self.save_btn)
 
         self.warning = QLabel(tr(lockcheck.WARNING))
         self.warning.setWordWrap(True)

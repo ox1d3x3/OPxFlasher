@@ -26,7 +26,7 @@ from opx import presets
 from opx import single as sg
 from opx.gui import theme
 from opx.gui.boxes import QCheckBox
-from opx.gui.shell import FlowLayout, Tile, button_row
+from opx.gui.shell import FlowLayout, Tile, action_bar
 from opx.i18n import tr
 from opx.tools import Tool
 
@@ -122,35 +122,27 @@ class ImageTab(QWidget):
 
         self.check_btn = QPushButton(tr("Check"))
         self.check_btn.clicked.connect(self.check)
-        layout.addLayout(button_row(self.check_btn))
 
         self.summary = QLabel("")
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
 
-        row = button_row()
         self.confirm_label = QLabel(tr("Type FLASH:"))
-        row.addWidget(self.confirm_label)
         self.confirm = QLineEdit()
         self.confirm.setMaximumWidth(140)
         self.confirm.textChanged.connect(lambda _t: self.refresh_buttons())
-        row.addWidget(self.confirm)
         self.flash_btn = QPushButton(tr("Flash"))
         self.flash_btn.setObjectName("danger")
         self.flash_btn.clicked.connect(self.flash)
-        row.addWidget(self.flash_btn)
         self.stop_btn = QPushButton(tr("Stop after this step"))
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(win._stop_flash)
-        row.addWidget(self.stop_btn)
-        layout.addLayout(row)
-
         self.label = QLabel("")
         self.label.hide()
-        layout.addWidget(self.label)
         self.bar = QProgressBar()
         self.bar.hide()
-        layout.addWidget(self.bar)
+        self.footer = action_bar(self.check_btn, self.confirm_label, self.confirm, self.flash_btn, self.stop_btn,
+                                  above=(self.label, self.bar))
         layout.addStretch(1)
 
         for w in (self.image_edit, self.backup_edit):

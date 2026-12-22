@@ -163,7 +163,10 @@ def test_terminal_drawer(styled):
     drawer = win.log_drawer
     win.say("first\nlast line")
     assert "last line" in win.log.toPlainText() and drawer.last.toolTip() == "last line"
-    assert not drawer.box.isVisible() and drawer.height() < 60  # closed: one line
+    assert drawer.box.isVisible()  # open unless you hide it
+    drawer.toggle.click()
+    settle(app, 3)
+    assert not drawer.box.isVisible() and drawer.height() < 60  # hidden: one line
     drawer.toggle.click()
     tools.Tool("adb").run("shell", "getprop ro.product.model")
     for _ in range(60):
@@ -172,7 +175,7 @@ def test_terminal_drawer(styled):
             break
     shown = drawer.terminal.view.toPlainText()
     assert "last line" in shown and "$ adb shell" in shown  # messages and commands together, also earlier ones
-    assert drawer.height() >= 150
+    assert drawer.height() >= drawer.LOW
     drawer.log_btn.click()
     assert win.log.isVisible() and "$ adb" not in win.log.toPlainText()
     drawer.terminal_btn.click()
@@ -181,6 +184,56 @@ def test_terminal_drawer(styled):
     drawer.toggle.click()
     settle(app, 3)
     assert not drawer.box.isVisible() and drawer.height() < 60
+
+
+def test_the_terminal_never_covers_the_buttons(styled):
+    """It has its own room: under the page, or next to it in a wide window. A page's main buttons stay in view."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QScrollArea
+
+    app, win = styled
+    win.show()
+    main = {win.catalog_page: win.catalog_page.convert_btn, win.build_page: win.build_page.convert_btn,
+            win.verify_page: win.verify_page.verify_btn, win.lock_page: win.lock_page.check_btn,
+            win.rom_tab: win.check_btn, win.image_tab: win.image_tab.check_btn, win.apps_tab: win.apps_tab.remove_btn}
+    for size, beside in (((900, 620), False), ((1184, 888), False), ((1900, 1000), True), ((1184, 888), False)):
+        win.resize(*size)
+        settle(app, 4)
+        drawer = win.log_drawer
+        assert drawer.box.isVisible() and drawer.beside == beside
+        for page, button in main.items():
+            win.tabs.setCurrentWidget(page)
+            settle(app, 2)
+            assert button.isVisible(), (size, button.text())
+            assert win.tabs.currentWidget().rect().contains(button.mapTo(win.tabs.currentWidget(), QPoint(4, 4)))
+            area = win.tabs.currentWidget().findChild(QScrollArea)
+            assert not area.isAncestorOf(button) and area.height() > 150  # it can't scroll away, the page has room
+        assert not cut_off(win), cut_off(win)
+
+
+def test_the_terminals_size_and_choice_are_remembered(styled, monkeypatch):
+    from opx import settings
+    from opx.gui.shell import LogDrawer
+
+    app, win = styled
+    win.resize(1184, 888)
+    win.show()
+    settle(app, 4)
+    drawer = win.log_drawer
+    drawer.split.setSizes([400, 300])
+    drawer.split.splitterMoved.emit(0, 1)
+    drawer._remember_size()
+    height = drawer.split.sizes()[1]
+    assert settings.get("terminal_size")["under"] == height
+    win.resize(1900, 1000)  # next to the page it has a size of its own
+    settle(app, 4)
+    win.resize(1184, 888)
+    settle(app, 4)
+    assert abs(drawer.split.sizes()[1] - height) <= 2
+    drawer.toggle.click()
+    assert settings.get("terminal_open") is False
+    drawer.open_terminal()  # a job opens it, which isn't your choice
+    assert settings.get("terminal_open") is False and isinstance(drawer, LogDrawer)
 
 
 def test_terminal_opens_for_a_backup_and_is_exported(styled, tmp_path, monkeypatch):

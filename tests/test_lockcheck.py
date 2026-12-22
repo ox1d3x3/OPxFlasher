@@ -351,7 +351,7 @@ def test_gui_lock_check_page(adb_env, phone, tmp_path, monkeypatch, request):
         assert "doesn't lock" in page.warning.text()
 
         page.check_btn.click()
-        assert win.busy and page.stop_btn.isVisibleTo(page)
+        assert win.busy and page.stop_btn.isVisibleTo(page.footer)
         until(app, lambda: page.report is not None)
         assert page.report.verdict == lockcheck.CANT_TELL and not win.busy
         settle(app, 3)

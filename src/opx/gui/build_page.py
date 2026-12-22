@@ -25,7 +25,7 @@ from opx import convert as cv
 from opx.gui import theme
 from opx.gui.boxes import KeepLogo, QCheckBox, QRadioButton
 from opx.gui.downloads import DONE, FAILED, WAITING, Build, progress_text
-from opx.gui.shell import FlowLayout, Tile, breakable, button_row
+from opx.gui.shell import FlowLayout, Tile, action_bar, breakable
 from opx.gui.terminal import mono_font
 from opx.i18n import tr
 from opx.rom import detect
@@ -150,7 +150,7 @@ class BuildPage(QWidget):
         self.use_btn.clicked.connect(lambda: self.use.emit(self.job))
         self.open_btn = QPushButton(tr("Open folder"))
         self.open_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.job.folder))))
-        layout.addLayout(button_row(self.use_btn, self.convert_btn, self.stop_btn, self.open_btn))
+        self.footer = action_bar(self.use_btn, self.convert_btn, self.stop_btn, self.open_btn)
         layout.addStretch(1)
         self.manager.changed.connect(self._changed)
         self._update_buttons()

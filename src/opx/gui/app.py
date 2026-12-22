@@ -60,7 +60,7 @@ from opx.gui.lock_page import LockPage
 from opx.gui.notify import Notifier
 from opx.gui.phone_view import PhoneView, state_for
 from opx.gui.root_tab import RootTab
-from opx.gui.shell import FlowLayout, LogDrawer, Pages, Sidebar, Tile, button_row
+from opx.gui.shell import FlowLayout, LogDrawer, Pages, Sidebar, Tile, action_bar, button_row
 from opx.gui.terminal import feed
 from opx.gui.verify_page import VerifyPage
 from opx.i18n import tr
@@ -330,8 +330,6 @@ class MainWindow(QMainWindow):
         use_menu.setToolTipsVisible(True)
         self.use_backup_btn.setMenu(use_menu)
         self.use_backup_btn.setProperty("menu", True)
-        opt_layout.addLayout(button_row(self.start_btn, self.preview_btn, self.cancel_btn, self.open_btn,
-                                        self.use_backup_btn))
         backup_layout.addWidget(opt_box)
 
         self.item_label = QLabel(tr("Idle"))
@@ -340,8 +338,9 @@ class MainWindow(QMainWindow):
         self.overall_bar = QProgressBar()
         self.overall_bar.setFormat("Overall  %p%")
         for w in (self.item_label, self.item_bar, self.overall_bar):
-            backup_layout.addWidget(w)
             w.hide()  # shown once a backup runs
+        backup_tab.footer = action_bar(self.start_btn, self.preview_btn, self.cancel_btn, self.open_btn,
+                                        self.use_backup_btn, above=(self.item_label, self.item_bar, self.overall_bar))
 
         self.table = make_table(["Partition", "Size", "Path", "Status"], stretch=2)
         self.table.setMinimumHeight(200)
@@ -480,8 +479,6 @@ class MainWindow(QMainWindow):
         self.resume_flash_btn.setToolTip(tr("Continue a flash that stopped, from its journal: finished steps "
                                             "are skipped"))
         self.resume_flash_btn.clicked.connect(lambda: self.resume_flash())
-        rom_form.addLayout(button_row(self.check_btn, self.flash_btn, self.stop_flash_btn, self.resume_flash_btn,
-                                      self.save_report_btn))
         rom_layout.addWidget(rom_box)
 
         self.verdict = QLabel(tr("Choose a ROM and press Check ROM."))
@@ -509,8 +506,8 @@ class MainWindow(QMainWindow):
         self.flash_bar = QProgressBar()
         self.flash_bar.setFormat("Flashing  %p%")
         self.flash_bar.hide()
-        rom_layout.addWidget(self.flash_label)
-        rom_layout.addWidget(self.flash_bar)
+        rom_tab.footer = action_bar(self.check_btn, self.flash_btn, self.stop_flash_btn, self.resume_flash_btn,
+                                     self.save_report_btn, above=(self.flash_label, self.flash_bar))
         rom_split.setMinimumHeight(360)
         rom_split.setChildrenCollapsible(False)
         rom_split.hide()  # shown once a ROM is checked
@@ -597,7 +594,9 @@ class MainWindow(QMainWindow):
         split.setChildrenCollapsible(False)
         split.addWidget(self.tabs)
         split.addWidget(self.log_drawer)
-        split.setStretchFactor(0, 1)
+        split.setStretchFactor(0, 1)  # a bigger window is for the page; the terminal keeps its size
+        split.setStretchFactor(1, 0)
+        self.log_drawer.start()
         main.addWidget(split, 1)
         layout.addLayout(main, 1)
         theme.notifier.changed.connect(self._appearance_changed)
@@ -1678,6 +1677,11 @@ class MainWindow(QMainWindow):
         self.rom_edit.setText(str(path))
         self._flash_after_check = getattr(d, "is_update", False)
         self.check_rom()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt)
+        super().resizeEvent(event)
+        if hasattr(self, "log_drawer"):
+            self.log_drawer.place(event.size().width())
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt)
         if self.writing:
