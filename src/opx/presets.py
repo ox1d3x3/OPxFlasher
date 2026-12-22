@@ -32,6 +32,8 @@ def image_presets() -> list[ImagePreset]:
                     tr("Verity and verification disabled, for custom kernels that need it"), "vbmeta", "current", True),
         ImagePreset("vendor_boot", "layers", tr("vendor_boot"), tr("From the build the phone runs now"), "vendor_boot"),
         ImagePreset("dtbo", "display", tr("dtbo"), tr("Display overlays: stock, or the ones a kernel brings"), "dtbo"),
+        ImagePreset("logo", "picture", tr("Boot logo (splash)"), tr("Your own start-up picture, to both slots"),
+                    "splash", "both"),
         ImagePreset("signal", "signal", tr("Signal file (oplusstanvbk)"),
                     tr("Only from a backup of this same phone, to both slots"), "oplusstanvbk", "both"),
     ]
@@ -39,7 +41,7 @@ def image_presets() -> list[ImagePreset]:
 
 # partitions the Flash image page offers; any other name can be typed
 PARTITIONS = ("boot", "init_boot", "recovery", "vendor_boot", "dtbo", "vbmeta", "vbmeta_system", "vbmeta_vendor",
-              "oplusstanvbk")
+              "splash", "oplusstanvbk")
 # what root apps call the file they patched -> the partition it belongs to on these phones
 PATCHED = (("magisk_patched", "init_boot"), ("kernelsu_next_patched", "init_boot"), ("kernelsu_patched", "init_boot"),
            ("apatch_patched", "boot"))

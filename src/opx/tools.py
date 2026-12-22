@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.request
 import zipfile
 from contextlib import contextmanager
@@ -243,28 +244,104 @@ class Tool:
             return self._run(args, timeout)
 
     def _run(self, args: tuple[str, ...], timeout: float) -> Result:
+        """Run to the end. The output is read as it comes, so the terminal can show it live."""
+        console, key = _console_for(self.name, args)
         try:
-            proc = subprocess.run(
-                self.argv(*args),
-                capture_output=True,
-                timeout=timeout,
-                **_no_window(),
-            )
-        except subprocess.TimeoutExpired:
-            return Result(124, "", f"{self.name} timed out after {timeout}s")
-        return Result(
-            proc.returncode,
-            proc.stdout.decode("utf-8", "replace"),
-            proc.stderr.decode("utf-8", "replace"),
-        )
+            proc = subprocess.Popen(self.argv(*args), stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_no_window())
+        except OSError:
+            if console is not None:
+                console.end(key, -1)
+            raise
+        parts: tuple[list[bytes], list[bytes]] = ([], [])
+
+        def read(pipe, into: list[bytes]) -> None:
+            with pipe:
+                while data := pipe.read1(65536):
+                    into.append(data)
+                    if console is not None:
+                        console.output(key, data)
+
+        readers = [threading.Thread(target=read, args=(pipe, into), daemon=True)
+                   for pipe, into in zip((proc.stdout, proc.stderr), parts, strict=True)]
+        deadline = time.monotonic() + timeout
+        try:
+            for t in readers:
+                t.start()
+            try:
+                proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                if console is not None:
+                    console.end(key, 124)
+                return Result(124, "", f"{self.name} timed out after {timeout}s")
+            for t in readers:  # it ended; an adb server it started can keep the pipes open, so not for ever
+                t.join(max(1.0, deadline - time.monotonic()))
+        except BaseException:
+            proc.kill()
+            if console is not None:
+                console.end(key, -1)
+            raise
+        if console is not None:
+            console.end(key, proc.returncode)
+        out, err = (b"".join(p).decode("utf-8", "replace") for p in parts)
+        return Result(proc.returncode, out, err)
 
     def popen(self, *args: str) -> subprocess.Popen:
-        return subprocess.Popen(
-            self.argv(*args),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            **_no_window(),
-        )
+        console, key = _console_for(self.name, args)
+        return _Watched(console, key, self.argv(*args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        **_no_window())
+
+
+_console = None  # opx.console.Console while something shows the commands (the app's terminal)
+_quietly = threading.local()
+
+
+def show_commands(console) -> None:
+    """Report every command and its output to `console` from now on (None: to nobody)."""
+    global _console
+    _console = console
+
+
+@contextmanager
+def quietly():
+    """Commands of this thread aren't shown: the look for phones every few seconds."""
+    before, _quietly.on = getattr(_quietly, "on", False), True
+    try:
+        yield
+    finally:
+        _quietly.on = before
+
+
+def _console_for(name: str, args):
+    if _console is None or getattr(_quietly, "on", False):
+        return None, 0
+    return _console, _console.start(name, args)
+
+
+class _Watched(subprocess.Popen):
+    """A command whose output goes to the caller (a partition being read, a copy); the terminal hears when it ends."""
+
+    def __init__(self, console, key, *args, **kwargs):
+        self._opx = (console, key)
+        try:
+            super().__init__(*args, **kwargs)
+        except BaseException:
+            if console is not None:
+                console.end(key, -1)
+            raise
+
+    def _report(self, code):
+        if code is not None and self._opx[0] is not None:
+            (console, key), self._opx = self._opx, (None, 0)
+            console.end(key, code)
+        return code
+
+    def poll(self):
+        return self._report(super().poll())
+
+    def wait(self, timeout=None):
+        return self._report(super().wait(timeout))
 
 
 def _no_window() -> dict:

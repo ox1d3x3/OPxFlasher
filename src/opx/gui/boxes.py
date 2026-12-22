@@ -10,7 +10,9 @@ from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QSizePolicy, QStyle, QStyleOptionButton, QStylePainter
 
+from opx import settings
 from opx.gui import theme
+from opx.i18n import tr
 
 GAP = 8  # between the box and its text
 FLAGS = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop) | int(Qt.TextFlag.TextWordWrap)
@@ -30,6 +32,19 @@ class Dialog(QtWidgets.QDialog):
         room = self.screen().availableGeometry().height() - 60 if self.screen() is not None else need
         if self.height() < min(need, room):
             self.resize(self.width(), min(need, room))
+
+
+def scroll_body(layout, stretch: int = 1) -> tuple[QtWidgets.QScrollArea, QtWidgets.QVBoxLayout]:
+    """A part of a window that scrolls when the screen is too small for all of it: (the part, where to add things)."""
+    body = QtWidgets.QWidget()
+    inner = QtWidgets.QVBoxLayout(body)
+    inner.setContentsMargins(0, 0, 10, 0)
+    area = QtWidgets.QScrollArea()
+    area.setWidgetResizable(True)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setWidget(body)
+    layout.addWidget(area, stretch)
+    return area, inner
 
 
 class _Wrapping:
@@ -95,3 +110,17 @@ class QRadioButton(_Wrapping, QtWidgets.QRadioButton):
     def __init__(self, *args):
         super().__init__(*args)
         self._prepare()
+
+
+class KeepLogo(QCheckBox):
+    """"Keep my boot logo", the same everywhere: ticked once, it stays ticked for the next ROM too."""
+
+    def __init__(self):
+        super().__init__(tr("Keep my boot logo (don't write the ROM's splash)"))
+        self.setToolTip(tr("For a phone with its own start-up picture: splash is left as it is on the phone, in both "
+                           "slots. Remembered for next time."))
+        self.restore()
+        self.clicked.connect(lambda on: settings.put("keep_logo", bool(on)))  # the user's click, not a preset's
+
+    def restore(self) -> None:
+        self.setChecked(bool(settings.get("keep_logo", False)))

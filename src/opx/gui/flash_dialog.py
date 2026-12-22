@@ -26,7 +26,7 @@ from opx import hardware as hwm
 from opx import plan as pn
 from opx import presets
 from opx.gui import theme
-from opx.gui.boxes import Dialog, QCheckBox, QRadioButton
+from opx.gui.boxes import Dialog, KeepLogo, QCheckBox, QRadioButton
 from opx.gui.route_box import RouteBox
 from opx.gui.shell import FlowLayout, Tile
 from opx.i18n import tr
@@ -150,7 +150,12 @@ class FlashDialog(Dialog):
             "runs from, so the other slot is made active first. Firmware goes to both slots (the modem to the new "
             "one), the system into the new slot. Off = the usual route, tested on these phones."))
         self.slot_switch_box.setEnabled(has_logical and not fastbootd_blocked)
-        for w in (self.wipe_box, self.reboot_box, self.fastbootd_box, self.keep_recovery_box, self.slot_switch_box):
+        self.keep_logo_box = KeepLogo()  # both routes: the recovery zip can leave splash out too
+        if not any(i.partition == "splash" and i.action == "flash" for i in report.items):
+            self.keep_logo_box.setChecked(False)
+            self.keep_logo_box.setEnabled(False)
+        for w in (self.wipe_box, self.reboot_box, self.fastbootd_box, self.keep_recovery_box, self.keep_logo_box,
+                  self.slot_switch_box):
             o_layout.addWidget(w)
         layout.addWidget(o_box)
         self.pc_only = [self.wipe_box, self.fastbootd_box, self.keep_recovery_box, self.slot_switch_box,
@@ -339,7 +344,7 @@ class FlashDialog(Dialog):
         extra = [b for b in (self.keep_region_box, self.variant_box, self.not_updated_box, self.hw_cn,
                              self.hw_global, self.route_rec) if b is not None]
         for cb in [*self.optional_boxes.values(), self.wipe_box, self.reboot_box, self.fastbootd_box,
-                   self.keep_recovery_box, self.slot_switch_box, self.no_backup, *extra]:
+                   self.keep_recovery_box, self.keep_logo_box, self.slot_switch_box, self.no_backup, *extra]:
             cb.toggled.connect(self.refresh)
         for edit in (self.backup_edit, self.confirm_edit, self.net_edit):
             if edit is not None:
@@ -356,6 +361,11 @@ class FlashDialog(Dialog):
         self.keep_recovery_box.setChecked(item.keep_recovery and self.keep_recovery_box.isEnabled())
         self.slot_switch_box.setChecked(False)
         self.reboot_box.setChecked(True)
+        if self.keep_logo_box.isEnabled():  # Full stock means every partition; the others leave your choice alone
+            if item.region == "rom":
+                self.keep_logo_box.setChecked(False)
+            else:
+                self.keep_logo_box.restore()
         if self.keep_region_box is not None:  # region change: restore the phone's own; same region: nothing to restore
             self.keep_region_box.setChecked(item.region == "own" and fl.region_change(self.report))
         for cb in self.optional_boxes.values():
@@ -375,7 +385,8 @@ class FlashDialog(Dialog):
             region = ((rom_region or not self.optional_boxes) and not keep_own if p.region == "rom"
                       else no_region and keep_own == change)
             if (region and self.wipe_box.isChecked() == p.wipe and not self.slot_switch_box.isChecked()
-                    and self.keep_recovery_box.isChecked() == p.keep_recovery):
+                    and self.keep_recovery_box.isChecked() == p.keep_recovery
+                    and not (p.region == "rom" and self.keep_logo_box.isChecked())):
                 found = key
                 break
         for key, tile in self.preset_tiles.items():
@@ -492,6 +503,7 @@ class FlashDialog(Dialog):
             restore_from_backup=restore,
             network_backup=self.net_edit.text().strip() if self.net_edit is not None else "",
             keep_recovery=self.keep_recovery_box.isChecked(),
+            keep_splash=self.keep_logo_box.isChecked(),
             hardware=("cn" if self.hw_cn is not None and self.hw_cn.isChecked() else
                       "global" if self.hw_global is not None and self.hw_global.isChecked() else ""),
             no_backup=self.no_backup.isChecked(),
@@ -511,7 +523,8 @@ class FlashDialog(Dialog):
 
     def recovery_steps(self) -> list[str]:
         name = (getattr(self.device.profile, "custom_recoveries", None) or [{}])[0].get("name", "AERA")
-        steps = [tr("Make a recovery zip that keeps") + f" {name} " + tr("(or reuse one made before)"),
+        kept = name + (" " + tr("and your boot logo") if self.keep_logo_box.isChecked() else "")
+        steps = [tr("Make a recovery zip that keeps") + f" {kept} " + tr("(or reuse one made before)"),
                  tr("Copy it to the phone's internal storage (OPxFlasher folder) while Android runs"),
                  tr("Check its SHA-256 on the phone"),
                  tr("Restart into") + f" {name}",

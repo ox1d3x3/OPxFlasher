@@ -69,12 +69,14 @@ firmware fits **your** phone, and it recommends a verified backup to return to.
 | **Region & signal** | Convert regions and restore the phone's own signal files from its backup. |
 | **Root assistant** | Magisk, KernelSU or APatch: matching stock image, patch on the phone, checked flash, unroot. |
 | **Debloat, with AI if you like** | Remove apps for your user (reversible, no root). Export the phone's apps for any AI, import its recommendations (safe / recommended / aggressive) and apply them in one run, or let **Claude Desktop** do it through OPxFlasher's MCP server. Protected apps are never removed. |
-| **One-click presets** | Flashing a ROM: *Update*, *Update, keep my recovery*, *Clean install*, *Full stock* or *Convert, keep my signal* set the options for you. Flash image: patched init_boot, custom kernel, recovery, vbmeta with checks off, vendor_boot, dtbo and more fill in the partition and slot. Every check still runs. |
+| **One-click presets** | Flashing a ROM: *Update*, *Update, keep my recovery*, *Clean install*, *Full stock* or *Convert, keep my signal* set the options for you. Flash image: patched init_boot, custom kernel, recovery, vbmeta with checks off, vendor_boot, dtbo, boot logo and more fill in the partition and slot. Every check still runs. |
+| **Live terminal** | Every adb and fastboot command and its output as it happens, in the main window and in the windows that download, verify or build a ROM. It goes into the exported log too (serials hidden). |
+| **Keep what's yours** | Your custom recovery and your own boot logo (`splash`) can stay when you flash or build a ROM. |
 | **Everyday tools** | Reboot buttons, single-image flashing, official ROM downloads (download only, or download and convert), logs with problem hints, partition explorer. |
 | **Rescue** | *Phone won't start?* works out the phone's state (fastboot, recovery, boot loop, 9008 ...) and walks you through what to try. |
 
 <p align="center">
-  <img src="assets/screenshots/apps.png" alt="Apps page: reversible debloat" width="49%">
+  <img src="assets/screenshots/terminal.png" alt="Live terminal while flashing an image" width="49%">
   <img src="assets/screenshots/flash-image.png" alt="Flash image page: presets that fill in the form" width="49%">
 </p>
 <p align="center"><sub>Screenshots taken with OPxFlasher's built-in phone simulator.</sub></p>

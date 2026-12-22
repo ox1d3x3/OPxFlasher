@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from opx.gui import theme
 from opx.gui.boxes import Dialog, QCheckBox
+from opx.gui.terminal import TerminalBox
 from opx.i18n import tr
 from opx.rom import verify as vf
 
@@ -79,6 +80,9 @@ class VerifyDialog(Dialog):
         self.targets.setWordWrap(True)
         layout.addWidget(self.targets)
 
+        self.terminal = TerminalBox(height=110)  # shown while it checks
+        self.terminal.hide()
+        layout.addWidget(self.terminal, 1)
         self.progress = QProgressBar()
         self.progress.hide()
         layout.addWidget(self.progress)
@@ -89,7 +93,7 @@ class VerifyDialog(Dialog):
         row = QHBoxLayout()
         self.save_btn = QPushButton(tr("Save report..."))
         self.save_btn.clicked.connect(self._save)
-        self.convert_btn = QPushButton(tr("Convert..."))
+        self.convert_btn = QPushButton(tr("Build a full ROM..."))
         self.convert_btn.setToolTip(tr("Make an OPxFlasher image folder and/or an OrangeFox / AERA recovery zip"))
         self.convert_btn.clicked.connect(self._convert)
         self.verify_btn = QPushButton(tr("Verify"))
@@ -117,6 +121,7 @@ class VerifyDialog(Dialog):
         theme.fill(self.verdict, "")
         self.progress.setRange(0, 0)
         self.progress.show()
+        self.terminal.show()
         self._update_buttons()
         path, deep, cancel = self.rom_path, self.deep.isChecked(), self.cancel.is_set
         self.log(f"Verify: {path} ({'full' if deep else 'quick'} check)")

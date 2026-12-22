@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
+    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -25,7 +26,9 @@ from PySide6.QtWidgets import (
 
 from opx import catalog
 from opx.gui import theme
-from opx.gui.boxes import Dialog, QCheckBox, QRadioButton
+from opx.gui.boxes import Dialog, KeepLogo, QCheckBox, QRadioButton
+from opx.gui.shell import FlowLayout, Tile
+from opx.gui.terminal import TerminalBox
 from opx.i18n import tr
 
 COLUMNS = ("Version", "Region", "Model", "Security patch", "Built", "Size", "")
@@ -82,6 +85,10 @@ class CatalogDialog(Dialog):
         self.progress.hide()
         layout.addWidget(self.progress)
 
+        self.terminal = TerminalBox(height=130)  # shown while it downloads and builds
+        self.terminal.hide()
+        layout.addWidget(self.terminal, 1)
+
         credit = QLabel(f'<a style="color:{theme.colour("info")}" href="{catalog.SITE}">{catalog.CREDIT}</a>. '
                         "Packages download straight from OPPO / OnePlus servers, the way the phone's "
                         "updater gets them; a stopped download resumes.")
@@ -90,11 +97,12 @@ class CatalogDialog(Dialog):
         theme.tone(credit, "muted")
         layout.addWidget(credit)
 
-        conv = QHBoxLayout()
-        conv.addWidget(QLabel(tr("Convert for:")))
-        self.for_opx = QCheckBox(tr("OPxFlasher (image folder)"))
+        make = QGroupBox(tr("Build it for"))
+        make_lay = QVBoxLayout(make)
+        conv = FlowLayout(spacing=10, cell=260)
+        self.for_opx = Tile("folder", tr("OPxFlasher"), tr("An image folder, flashed from the PC"))
         self.for_opx.setChecked(True)
-        self.for_recovery = QCheckBox(tr("OrangeFox / AERA (recovery zip)"))
+        self.for_recovery = Tile("zip", tr("Custom recovery"), tr("A zip for AERA, OrangeFox or TWRP"))
         for box in (self.for_opx, self.for_recovery):
             box.toggled.connect(self._update_buttons)
             conv.addWidget(box)
@@ -102,9 +110,11 @@ class CatalogDialog(Dialog):
         self.keep_recovery.setToolTip(tr("The recovery zip leaves the ROM's recovery out, so AERA / OrangeFox stays "
                                          "on the phone after flashing it."))
         self.keep_recovery.toggled.connect(self._update_buttons)
-        conv.addWidget(self.keep_recovery)
-        conv.addStretch(1)
-        layout.addLayout(conv)
+        self.keep_logo = KeepLogo()
+        make_lay.addLayout(conv)
+        make_lay.addWidget(self.keep_recovery)
+        make_lay.addWidget(self.keep_logo)
+        layout.addWidget(make)
 
         # Android 17 OnePlus 13 zips: China hardware (PJZ110, also converted) keeps its own abl / engineering_cdt
         self.hw_row = QHBoxLayout()
@@ -248,7 +258,8 @@ class CatalogDialog(Dialog):
                                     and not (needed and not self.hardware))
         self.for_opx.setEnabled(not self.busy)
         self.for_recovery.setEnabled(not self.busy)
-        self.keep_recovery.setEnabled(not self.busy and self.for_recovery.isChecked())
+        for w in (self.keep_recovery, self.keep_logo):
+            w.setEnabled(not self.busy and self.for_recovery.isChecked())
         self.others.setEnabled(not self.busy and bool(self.releases))
         self.cancel_btn.setText("Cancel" if self.busy and self.progress.isVisible() else "Close")
 
@@ -258,6 +269,7 @@ class CatalogDialog(Dialog):
         self.convert_after = (self.for_opx.isChecked(), self.for_recovery.isChecked())
         self.convert_hardware = self.hardware if self.hardware_needed() else ""
         self.convert_keep_recovery = self.for_recovery.isChecked() and self.keep_recovery.isChecked()
+        self.convert_keep_logo = self.for_recovery.isChecked() and self.keep_logo.isChecked()
         self._start_download()
 
     def download(self) -> None:
@@ -292,6 +304,7 @@ class CatalogDialog(Dialog):
         self.rate = []
         self.progress.setRange(0, 0)
         self.progress.show()
+        self.terminal.show()
         self.status.setText(f"Downloading {rel.version} ({rel.size_text}) from the official server...")
         self.log(f"Official ROMs: downloading {rel.model} {rel.version} to {folder}")
         self._update_buttons()
@@ -342,13 +355,16 @@ class CatalogDialog(Dialog):
         self.status.setText(tr("Converting to a full ROM..."))
         hardware = getattr(self, "convert_hardware", "")
         keep_rec = getattr(self, "convert_keep_recovery", False)
+        keep_logo = getattr(self, "convert_keep_logo", False)
         self.log(f"Convert: {path.name} -> {path.parent}"
                  + (" (image folder" + (" + recovery zip)" if make_zip else ")") if make_folder else " (recovery zip)")
                  + (" for China hardware" if hardware == "cn" else " for Global hardware" if hardware else "")
-                 + (", keeping the custom recovery" if keep_rec and make_zip else ""))
+                 + (", keeping the custom recovery" if keep_rec and make_zip else "")
+                 + (", keeping the boot logo" if keep_logo and make_zip else ""))
         cancel = self.cancel.is_set
         self.run_job(
             lambda emit=None: convert_download(path, make_folder, make_zip, hardware=hardware, keep_recovery=keep_rec,
+                                               keep_splash=keep_logo,
                                                progress=lambda w, n, t: emit(("progress", n, t)),
                                                stage=lambda s: emit(("stage", s)), cancel=cancel),
             self._converted, self._convert_failed, event=self._event)
@@ -405,7 +421,7 @@ def release_needs_hardware(rel: catalog.Release) -> bool:
 
 
 def convert_download(path: Path, make_folder: bool, make_zip: bool, progress=None, stage=None, cancel=None,
-                     hardware: str = "", keep_recovery: bool = False) -> dict:
+                     hardware: str = "", keep_recovery: bool = False, keep_splash: bool = False) -> dict:
     """Convert a downloaded full OTA next to it. `hardware` ("cn" / "global") for a recovery zip that depends
     on it (OnePlus 13, Android 17+); without it that zip isn't made here."""
     from opx import convert as cv
@@ -414,19 +430,21 @@ def convert_download(path: Path, make_folder: bool, make_zip: bool, progress=Non
     rom = open_rom(path)
     if make_zip and cv.hardware_needed(rom) and hardware:
         return cv.convert_or_reuse(rom, path.parent, make_zip=True, make_folder=make_folder, progress=progress,
-                                   stage=stage, cancel=cancel, hardware=hardware, keep_recovery_zip=keep_recovery)
+                                   stage=stage, cancel=cancel, hardware=hardware, keep_recovery_zip=keep_recovery,
+                                   keep_splash=keep_splash)
     if make_zip and cv.hardware_needed(rom):
         # the zip needs the China / Global hardware choice: made from Convert, where it's asked
         if stage:
             stage("Recovery zip not made: for this ROM it depends on the phone's hardware (China or Global). "
-                  "Make it from ROMs > Convert.")
+                  "Make it from ROMs > Build a full ROM.")
         make_zip = False
         if not make_folder:
             raise cv.ConvertError("For this ROM the recovery zip depends on the phone's hardware (China or "
-                                  "Global): make it from ROMs > Convert, where it's asked.")
+                                  "Global): make it from ROMs > Build a full ROM, where it's asked.")
     return cv.convert_or_reuse(rom, path.parent, make_zip=make_zip, make_folder=make_folder,
                                progress=progress, stage=stage, cancel=cancel,
-                               keep_recovery_zip=keep_recovery and make_zip)
+                               keep_recovery_zip=keep_recovery and make_zip,
+                               keep_splash=keep_splash and make_zip)
 
 
 def published_text(ms: int) -> str:

@@ -536,6 +536,7 @@ fi
 
 ready=$(sed -n 's/^readyfile //p' "$TMP/list" | tr '\n' ' ' | sed 's/ *$//')
 keeprec=$(grep -c '^keeprecovery$' "$TMP/list")
+keeplogo=$(grep -c '^keeplogo$' "$TMP/list")
 cnkeep=$(sed -n 's/^cnkeep //p' "$TMP/list" | tr '\n' ' ' | sed 's/ *$//')
 kept=$(sed -n 's/^kept //p' "$TMP/list" | tr '\n' ' ' | sed 's/ *$//')
 written=$(sed -n 's/^netrom //p' "$TMP/list" | tr '\n' ' ' | sed 's/ *$//')
@@ -554,6 +555,9 @@ elif [ -n "$ready" ]; then
 fi
 if [ "$keeprec" -gt 0 ]; then
   ui "Recovery: left alone, your custom recovery stays."
+fi
+if [ "$keeplogo" -gt 0 ]; then
+  ui "Boot logo: left alone, yours stays."
 fi
 if [ -n "$cnkeep" ]; then
   ui "China hardware: kept the phone's own $cnkeep (Android 16)."

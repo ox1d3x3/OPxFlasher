@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from opx.tools import Tool, ToolNotFound
+from opx.tools import Tool, ToolNotFound, quietly
 
 ADB_STATES = {"device", "recovery", "sideload", "unauthorized", "offline", "rescue", "bootloader"}
 
@@ -122,8 +122,9 @@ def quick_scan(adb: Tool | None = None, fastboot: Tool | None = None) -> frozens
     try:
         adb = adb or Tool("adb")
         fastboot = fastboot or Tool("fastboot")
-        found = {(d.serial, "adb", d.state) for d in parse_adb_devices(adb.run("devices", timeout=10).stdout)}
-        res = fastboot.run("devices", timeout=10)
+        with quietly():
+            found = {(d.serial, "adb", d.state) for d in parse_adb_devices(adb.run("devices", timeout=10).stdout)}
+            res = fastboot.run("devices", timeout=10)
         found |= {(s, "fastboot", "fastboot") for s in parse_fastboot_devices(res.stdout + "\n" + res.stderr)}
     except ToolNotFound:
         return None

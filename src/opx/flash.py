@@ -79,6 +79,7 @@ class FlashOptions:
     allow_fastbootd: bool = False
     overrides: list[str] = field(default_factory=list)
     restore_from_backup: list[str] = field(default_factory=list)  # region files written from YOUR backup
+    keep_splash: bool = False  # don't write splash: the phone's own boot logo stays
     keep_recovery: bool = False  # don't write recovery: a custom recovery (AERA, OrangeFox) stays
     no_backup: bool = False  # the user typed NO BACKUP: a backup is recommended, not required
     network_backup: str = ""  # where restore_from_backup comes from, if not the main backup (Network essentials)
@@ -248,9 +249,10 @@ class Step:
     def label(self) -> str:
         if self.kind == "flash-current":
             return f"Flash {self.source} {self.partition} to the current slot"
-        if self.kind == "flash-image":
+        if self.kind in ("flash-image", "flash-image-fw"):
             where = {"current": "the current slot", "other": "the other slot", "both": "both slots"}[self.slot]
             extra = " with verity disabled" if self.flags else ""
+            where += ", in fastbootd" if self.kind == "flash-image-fw" else ""
             return f"Flash {Path(self.image).name} to {self.partition} ({where}){extra}"
         if self.source == "backup":
             where = {"flash": "both slots", "flash-any": "both slots", "flash-bl": "both slots",
@@ -286,7 +288,7 @@ class Step:
         if self.kind in ("preflight", "flash", "flash-bl", "flash-super", "flash-current", "flash-image", "to-fastbootd",
                          "wipe", "reboot"):
             return "bootloader"
-        if self.kind in ("snapshot", "flash-fw", "free-super", "flash-logical", "back-to-bootloader",
+        if self.kind in ("snapshot", "flash-fw", "flash-image-fw", "free-super", "flash-logical", "back-to-bootloader",
                          "reboot-from-fastbootd", "switch-slot", "flash-sw"):
             return "fastbootd"
         return None
@@ -373,6 +375,12 @@ def prepare(
     kept_recovery = options.keep_recovery and "recovery" in physical
     if kept_recovery:
         physical = [n for n in physical if n != "recovery"]
+
+    if options.keep_splash and "splash" in physical:
+        physical = [n for n in physical if n != "splash"]
+        warnings.append("Your boot logo stays: the ROM's splash isn't written."
+                        + (" The other slot becomes the active one: yours shows only if it's there too."
+                           if options.slot_switch else ""))
 
     if region_change(report) and not options.wipe_data:
         problems.append(
@@ -993,7 +1001,7 @@ class Runner:
                 raise FlashError(f"{image.name} is larger than {target}")
             fb.flash(target, image)
             return f"wrote {target}"
-        if step.kind == "flash-image":
+        if step.kind in ("flash-image", "flash-image-fw"):  # -fw: one this phone's bootloader refuses
             image = Path(step.image)
             if sha256_file(image) != step.sha256:
                 raise FlashError(f"{image.name} changed since it was checked; not writing it")
@@ -1001,7 +1009,7 @@ class Runner:
             if fb.has_slot(step.partition):
                 cur = fb.getvar("current-slot")
                 if cur not in ("a", "b"):
-                    raise FlashError("Can't read the current slot from the bootloader.")
+                    raise FlashError(f"Can't read the current slot from {step.mode}.")
                 other = "b" if cur == "a" else "a"
                 slots = {"current": [cur], "other": [other], "both": [cur, other]}[step.slot]
                 targets = [f"{step.partition}_{s}" for s in slots]

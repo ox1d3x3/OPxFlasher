@@ -143,7 +143,8 @@ def mask(text: str, serials: list[str]) -> str:
 
 
 def export_log(dest: Path, log_text: str, facts: dict[str, str] | None = None,
-               serials: list[str] | None = None, journals: list[Path] | None = None) -> Path:
+               serials: list[str] | None = None, journals: list[Path] | None = None,
+               terminal: str = "") -> Path:
     """Write a support zip: app log, phone facts and recent journals, serials masked."""
     facts = dict(facts or {})
     serials = list(serials or []) + [facts.get("serial", "")]
@@ -166,6 +167,8 @@ def export_log(dest: Path, log_text: str, facts: dict[str, str] | None = None,
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("about.json", mask(json.dumps(info, indent=2), serials))
         zf.writestr("log.txt", mask(log_text, serials))
+        if terminal:  # the commands that ran, with their output
+            zf.writestr("terminal.txt", mask(terminal, serials))
         for j in journals or []:
             try:
                 zf.writestr(f"journals/{j.parent.name}-{j.name}", mask(j.read_text("utf-8"), serials))

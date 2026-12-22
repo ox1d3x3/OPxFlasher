@@ -55,7 +55,8 @@ from opx.gui.icon import app_icon, set_windows_app_id
 from opx.gui.image_tab import ImageTab
 from opx.gui.phone_view import PhoneView, state_for
 from opx.gui.root_tab import RootTab
-from opx.gui.shell import LogDrawer, Pages, Sidebar, button_row
+from opx.gui.shell import FlowLayout, LogDrawer, Pages, Sidebar, Tile, button_row
+from opx.gui.terminal import feed
 from opx.i18n import tr
 from opx.profile import MODE_TEXT, MODES
 from opx.rom.ota import open_rom
@@ -267,13 +268,17 @@ class MainWindow(QMainWindow):
         opt_box = QGroupBox(tr("What to back up"))
         opt_layout = QVBoxLayout(opt_box)
         self.mode_group = QButtonGroup(self)
+        modes = FlowLayout(spacing=10, cell=230)
         for i, mode in enumerate(MODES):
-            rb = QRadioButton(MODE_TEXT[mode])
-            rb.setProperty("mode", mode)
+            name, _, what = MODE_TEXT[mode].partition(" (")
+            tile = Tile({"network": "signal", "critical": "shield"}.get(mode, "layers"), tr(name),
+                        (what if what.startswith("oplus") else what[:1].upper() + what[1:]).rstrip(")"))
+            tile.setProperty("mode", mode)
             if mode == "critical":
-                rb.setChecked(True)
-            self.mode_group.addButton(rb, i)
-            opt_layout.addWidget(rb)
+                tile.setChecked(True)
+            self.mode_group.addButton(tile, i)
+            modes.addWidget(tile)
+        opt_layout.addLayout(modes)
         self.mode_group.buttonToggled.connect(lambda *_: self._invalidate_plan())
 
         out_row = QHBoxLayout()
@@ -345,30 +350,35 @@ class MainWindow(QMainWindow):
         b_row.addWidget(b_file)
         b_row.addWidget(b_folder)
         b_form.addLayout(b_row)
-        self.catalog_btn = QPushButton(tr("Official ROMs..."))
+        self.catalog_btn = Tile("download", tr("Official ROMs..."),
+                                tr("Download the newest one for your phone from the maker's own servers"), checkable=False)
         self.catalog_btn.setToolTip("Download an official ROM for your phone (OTA catalog by Daniel Springer)")
         self.catalog_btn.clicked.connect(self.open_catalog)
-        self.verify_btn = QPushButton(tr("Verify ROM..."))
+        self.verify_btn = Tile("check", tr("Verify ROM..."), tr("Every byte checked: complete, undamaged, and who can install it"),
+                               checkable=False)
         self.verify_btn.setToolTip(tr("Is this ROM complete and undamaged, and can OPxFlasher / OrangeFox / AERA "
                                       "install it? No phone needed."))
         self.verify_btn.clicked.connect(self.open_verify)
-        self.convert_btn = QPushButton(tr("Convert to full ROM..."))
+        self.convert_btn = Tile("layers", tr("Build a full ROM..."),
+                                tr("An image folder to flash from here, or a recovery zip that keeps what's yours"),
+                                checkable=False)
         self.convert_btn.setToolTip(tr("Make a recovery zip (OrangeFox / TWRP / AERA) or an image folder "
                                        "from this ROM"))
         self.convert_btn.clicked.connect(self.open_convert)
-        b_form.addLayout(button_row(self.catalog_btn, self.verify_btn, self.convert_btn))
         self.build_rom_info = QLabel("")
         self.build_rom_info.setObjectName("romInfo")
         self.build_rom_info.setWordWrap(True)
         self.build_rom_info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.build_rom_info.hide()
         b_form.addWidget(self.build_rom_info)
-        b_help = QLabel(tr("1. Get a ROM: Official ROMs downloads one for your phone.  2. Verify ROM checks it's "
-                           "complete.  3. Convert to full ROM makes an image folder (to flash from OPxFlasher) or a "
-                           "recovery zip.  Then flash it on the Flash ROM page."))
+        b_help = QLabel(tr("Already have one? Choose it here, then Verify or Build. Flash it on the Flash ROM page."))
         b_help.setWordWrap(True)
         theme.tone(b_help, "muted")
         b_form.addWidget(b_help)
+        tools_row = FlowLayout(spacing=10, cell=244)
+        for tile in (self.catalog_btn, self.verify_btn, self.convert_btn):
+            tools_row.addWidget(tile)
+        build_layout.addLayout(tools_row)
         build_layout.addWidget(b_box)
         build_layout.addStretch(1)
 
@@ -547,8 +557,12 @@ class MainWindow(QMainWindow):
         banner_row.addWidget(self.banner)
         self.banner_gap = banner_row
         main.addLayout(banner_row)
-        main.addWidget(self.tabs, 1)
-        main.addWidget(self.log_drawer)
+        split = QSplitter(Qt.Vertical)
+        split.setChildrenCollapsible(False)
+        split.addWidget(self.tabs)
+        split.addWidget(self.log_drawer)
+        split.setStretchFactor(0, 1)
+        main.addWidget(split, 1)
         layout.addLayout(main, 1)
         theme.notifier.changed.connect(self._appearance_changed)
         self._appearance_changed()
@@ -668,8 +682,9 @@ class MainWindow(QMainWindow):
 
     # --- helpers ----------------------------------------------------------
 
-    def say(self, text: str) -> None:
-        self.log_drawer.say(text)
+    def say(self, text: str, terminal: bool = True) -> None:
+        """A line for the log and the terminal (`terminal` False: it's there already)."""
+        self.log_drawer.say(text, terminal)
 
     def _appearance_changed(self) -> None:
         """Texts with a colour of their own inside (links) and the light: redone for dark / light."""
@@ -749,7 +764,7 @@ class MainWindow(QMainWindow):
         serials = [d.serial for d in self.devices] + [facts.get("serial", "")]
         root = Path(self.out_edit.text()).expanduser()
         journals = sorted(root.glob("*/journal.json"), key=lambda p: p.stat().st_mtime)[-3:] if root.is_dir() else []
-        out = support.export_log(Path(path), self.log.toPlainText(), facts, serials, journals)
+        out = support.export_log(Path(path), self.log.toPlainText(), facts, serials, journals, terminal=feed().text())
         self.say(f"Log saved to {out} (serial numbers hidden). Attach it to a GitHub issue.")
 
     def check_updates(self) -> None:
@@ -1313,6 +1328,7 @@ class MainWindow(QMainWindow):
         self.cancel_flag = threading.Event()
         self._set_busy(True, cancellable=True)
         self._show_progress()
+        self.log_drawer.open_terminal()
         self.overall_bar.setValue(0)
         self.item_bar.setValue(0)
         job = Job(
@@ -1647,7 +1663,7 @@ class MainWindow(QMainWindow):
 
         rom_path = self.rom_edit.text().strip()
         if not rom_path:
-            QMessageBox.information(self, tr("Convert to full ROM"), tr("Choose a ROM file or folder first."))
+            QMessageBox.information(self, tr("Build a full ROM"), tr("Choose a ROM file or folder first."))
             return
         dlg = ConvertDialog(self, self._dialog_job, rom_path)
         self.convert_dialog = dlg
@@ -1974,7 +1990,7 @@ class MainWindow(QMainWindow):
         from opx import inrecovery as ir
 
         serial = self.check_device.facts.get("serial", "")
-        opts = ir.Options(hardware=dialog.options().hardware, reboot_after=dialog.reboot_box.isChecked())
+        opts = ir.Options(keep_splash=dialog.options().keep_splash, hardware=dialog.options().hardware, reboot_after=dialog.reboot_box.isChecked())
         out = Path(self.check_rom_obj.path).parent  # the recovery zip goes next to the ROM (reused next time)
         runner = ir.Runner(self.check_rom_obj, Tool("adb"), serial, out, work, opts, cancel=self.flash_cancel)
         self._launch(runner, None, self.flash_label, self.flash_bar, self.stop_flash_btn, "Install in recovery",
@@ -2003,12 +2019,21 @@ class MainWindow(QMainWindow):
         bar.show()
         label.show()
         label.setText("Preparing...")
+        self.log_drawer.open_terminal()
         self.say(f"{what} started." + (f" Journal: {journal}" if journal else ""))
         self._runner = runner
         if hasattr(runner, "interactive"):
             runner.interactive = True  # mode switches that take a while open the waiting window, no timeout
         job = Job(runner.run)
-        runner.emit = job.signals.event.emit
+
+        def tell(event: dict) -> None:
+            # into the terminal right away, from the thread that runs the commands: in order with them
+            line = flash_line(event)
+            if line:
+                feed().console.note(line)
+            job.signals.event.emit(event)
+
+        runner.emit = tell
         self.run_job(job, done or self._flash_done, self._flash_failed, self._flash_event)
 
     def resume_flash(self, journal: Path | None = None) -> None:
@@ -2063,6 +2088,9 @@ class MainWindow(QMainWindow):
     def _flash_event(self, e: dict) -> None:
         label, bar, _stop, _what = self._active
         t = e["type"]
+        line = flash_line(e)
+        if line:
+            self.say(line, terminal=False)
         if t in ("wait", "wait_status", "wait_done"):
             self._wait_event(e)
             return
@@ -2071,20 +2099,14 @@ class MainWindow(QMainWindow):
         elif t == "step_start":
             label.setText(f"Step {e['index']}/{e['total']}: {e['label']}")
             bar.setValue(int(100 * (e["index"] - 1) / e["total"]))
-            self.say(f"[{e['index']}/{e['total']}] {e['label']}")
         elif t == "step_done":
-            self.say(f"    {e['status']}: {e['detail']}")
             if self.banner.isVisible() and "plug it back in" in self.banner.text():
                 self._show_banner("", "info")  # the phone answered again
-        elif t == "log":
-            self.say(e["message"])
         elif t == "replug":
             # Windows misses the switch to fastbootd (or loses it): the one thing the user has to do
-            self.say(e["message"])
             self._show_banner(tr("Unplug the USB cable and plug it back in.") + " " + e["message"], "warning")
             QApplication.alert(self)
         elif t == "replug_done":
-            self.say(e["message"])
             self._show_banner("", "info")
         elif t == "transfer":
             pct = int(100 * e["done"] / e["total"]) if e["total"] else 0
@@ -2093,7 +2115,6 @@ class MainWindow(QMainWindow):
         elif t == "on_phone":
             # the next thing happens on the phone's screen (route B: unlock, press Install)
             if e["message"]:
-                self.say(e["message"])
                 self._show_banner(e["message"], "warning")
                 QApplication.alert(self)
             else:
@@ -2113,7 +2134,6 @@ class MainWindow(QMainWindow):
             runner = getattr(self, "_runner", None)
             self.wait_dialog = WaitDialog(self, e["want"], e.get("why", ""),
                                           lambda cmd: runner.wait_command(cmd) if runner is not None else None)
-            self.say(f"Waiting for the phone in {e['want']}" + (f" ({e['why']})" if e.get("why") else "") + "...")
             self.wait_dialog.setModal(True)
             self.wait_dialog.show()
             QApplication.alert(self)
@@ -2315,6 +2335,20 @@ class MainWindow(QMainWindow):
                            work / "journal.json", work / "images", cancel=self.flash_cancel)
         self.sig_confirm.clear()
         self._launch(runner, work / "journal.json", self.sig_label, self.sig_bar, self.stop_restore_btn, "Restore")
+
+
+def flash_line(e: dict) -> str:
+    """What a flash event says in the log and the terminal ("" for progress)."""
+    t = e["type"]
+    if t == "step_start":
+        return f"[{e['index']}/{e['total']}] {e['label']}"
+    if t == "step_done":
+        return f"    {e['status']}: {e['detail']}"
+    if t in ("log", "replug", "replug_done", "on_phone"):
+        return e["message"]
+    if t == "wait":
+        return f"Waiting for the phone in {e['want']}" + (f" ({e['why']})" if e.get("why") else "") + "..."
+    return ""
 
 
 def run_rom_check(rom_path: str, backup: str, session: Session | None, serial: str = "",

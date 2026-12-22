@@ -42,7 +42,7 @@ class InRecoveryError(RuntimeError):
 
 NO_RECOVERY = (
     "The phone didn't come back in a custom recovery with USB (adb). If it shows the stock recovery, AERA isn't "
-    "installed: install it first (Single images > Install a custom recovery (AERA)...), then try again. If AERA "
+    "installed: install it first (Flash image > Install AERA recovery...), then try again. If AERA "
     "is on the screen, unplug and replug the cable and press Resume.")
 DROPPED = ("The phone stopped answering during the copy. Plug it straight into the PC (a rear / motherboard "
            "port, not the case's front port) and start again: the copy restarts, nothing was written.")
@@ -50,6 +50,7 @@ DROPPED = ("The phone stopped answering during the copy. Plug it straight into t
 
 @dataclass
 class Options:
+    keep_splash: bool = False  # leave the phone's boot logo alone
     hardware: str = ""  # "cn" / "global" when the ROM needs it (Android 17 on a OnePlus 13)
     reboot_after: bool = True
     delete_after: bool = True  # remove the zip from the phone after a good install (it's ~10 GB)
@@ -82,6 +83,15 @@ def zip_keeps_recovery(path: Path) -> tuple[bool, str]:
         return False, ""
     cnkeep = " ".join(line[len("cnkeep "):] for line in lines if line.startswith("cnkeep "))
     return "keeprecovery" in lines, cnkeep
+
+
+def zip_writes_logo(path: Path) -> bool:
+    """Does this OPxFlasher recovery zip write the boot logo (splash)?"""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return " splash " in zf.read("opx/rom.list").decode("utf-8", "replace")
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return False
 
 
 def sha256_file(path: Path, cancel: Callable[[], bool] = lambda: False) -> str:
@@ -177,23 +187,26 @@ class Runner:
         path = Path(self.rom.path)
         if self.rom.kind == "fullrom" and path.suffix.lower() == ".zip":
             keeps, cnkeep = zip_keeps_recovery(path)
-            if keeps and (bool(cnkeep) == (self.options.hardware == "cn") or not cv.hardware_needed(self.rom)):
+            logo_ok = not (self.options.keep_splash and zip_writes_logo(path))
+            if keeps and logo_ok and (bool(cnkeep) == (self.options.hardware == "cn")
+                                      or not cv.hardware_needed(self.rom)):
                 self._done(f"using {path.name} (it keeps your custom recovery)")
                 return path
         stage = (lambda s: self.emit({"type": "log", "message": f"    {s}"}))
 
-        def progress(done, total):
+        def progress(_what, done, total):
             if total:
                 self.emit({"type": "transfer", "what": "Making the recovery zip", "done": done, "total": total})
 
         try:
             made = cv.convert_or_reuse(self.rom, self.out_dir, make_zip=True, make_folder=False, progress=progress,
                                        stage=stage, cancel=self._stopped, keep_recovery_zip=True,
-                                       hardware=self.options.hardware)
+                                       hardware=self.options.hardware, keep_splash=self.options.keep_splash)
         except cv.ConvertError as e:
             raise InRecoveryError(str(e)) from e
         zip_path = made["zip"]
-        self._done(f"{zip_path.name} (keeps your custom recovery)")
+        self._done(f"{zip_path.name} (keeps your custom recovery"
+                   + (" and boot logo)" if self.options.keep_splash else ")"))
         return zip_path
 
     # --- 2./3. copy and check ----------------------------------------------------------------

@@ -21,7 +21,8 @@ from PySide6.QtWidgets import (
 
 from opx import fixboot as fx
 from opx.gui import theme
-from opx.gui.boxes import Dialog, QCheckBox, QRadioButton
+from opx.gui.boxes import Dialog, QCheckBox, QRadioButton, scroll_body
+from opx.gui.terminal import TerminalBox
 from opx.i18n import tr
 from opx.tools import Tool
 
@@ -37,8 +38,9 @@ class FixBootDialog(Dialog):
         self.cancel = threading.Event()
         self.work = Path(tempfile.mkdtemp(prefix="opx-fixboot-"))
         self.setWindowTitle(tr("Fix bootloader fastboot"))
-        self.resize(720, 640)
-        layout = QVBoxLayout(self)
+        self.resize(720, 800)
+        window = QVBoxLayout(self)
+        _, layout = scroll_body(window, 3)
 
         head = QLabel("<h3>" + tr("Fix bootloader fastboot (China hardware, ColorOS 17)") + "</h3>"
                       + tr("Writes Android 16's abl and engineering_cdt back to both slots. Nothing else is "
@@ -97,9 +99,13 @@ class FixBootDialog(Dialog):
             hl.addWidget(b)
         layout.addWidget(how)
 
-        self.log = QPlainTextEdit()
+        self.log = QPlainTextEdit()  # what this window said (the terminal shows it with the commands)
         self.log.setReadOnly(True)
-        layout.addWidget(self.log, 1)
+        self.log.hide()
+        self.terminal = TerminalBox(height=130)
+        layout.addStretch(1)
+        layout = window
+        layout.addWidget(self.terminal, 1)
 
         row = QHBoxLayout()
         row.addWidget(QLabel(tr("Type") + f" {WORD}:"))
