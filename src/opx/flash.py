@@ -28,7 +28,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from opx import __version__
+from opx import __version__, flashlog
 from opx.backup import manifest_file
 from opx.fastboot import (
     Fastboot,
@@ -1157,6 +1157,7 @@ class Runner:
         self.backup_files = verified_backup_files(plan, self.emit)
         verified_step_images(plan)
         save_journal(plan, self.journal)
+        flashlog.began(self.serial)
         pending = [s for s in plan.steps if s.status != "done"]
         total = len(plan.steps)
         for step in pending:
@@ -1207,6 +1208,7 @@ class Runner:
                 continue
             save_journal(plan, self.journal)
             self.emit({"type": "step_done", "index": index, "label": step.label, "status": "done", "detail": step.detail})
+        flashlog.finished(self.serial, plan, self.rom)
         self.emit({"type": "finished", "journal": str(self.journal)})
         return plan
 
