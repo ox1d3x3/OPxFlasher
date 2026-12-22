@@ -97,11 +97,19 @@ def test_the_phones_region_is_picked_and_columns_sort(page):
         "17.0.1.20", "17.0.0.10", "17.0.0.10", "16.0.10.6", "16.0.10.6", "16.0.3.50"]
 
 
-def test_an_update_is_selected_even_when_its_region_is_not_shown(page):
+def test_an_update_starts_by_itself_once(page, monkeypatch):
     app, win, p = page
+    server = Server(monkeypatch)
     p.open("CPH2653", region="GLO", select_id="e2", headline="Update for your phone: X")
     settle(app)
-    assert p.selected().id == "e2" and "Update for your phone" in p.status.text()
+    assert p.selected().id == "e2" and "Update for your phone" in p.status.text()  # though it's another region
+    d = win.downloads.active
+    assert d.is_update and not d.converts and "Check and install" in win.downloads_panel.cards[d].use_btn.text()
+    win.downloads.remove(d)
+    until(app, lambda: not win.downloads.items)
+    p.load()  # the list again: not the download again
+    settle(app)
+    assert not win.downloads.items and server.order == ["e2"]
 
 
 def test_a_late_answer_for_another_phone_is_ignored(page):
@@ -327,6 +335,12 @@ def test_no_room_on_the_disk_is_said_before_it_starts(page, monkeypatch):
     monkeypatch.setattr(catalog_page.shutil, "disk_usage", lambda _p: namedtuple("U", "free")(10))
     p.download()
     assert "Not enough space" in said[0] and not win.downloads.items
+
+    # enough for the package but not for building from it as well: only a guess, so it asks
+    monkeypatch.setattr(catalog_page.shutil, "disk_usage", lambda _p: namedtuple("U", "free")(4000))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: said.append(a[2]) or QMessageBox.StandardButton.Cancel)
+    p.download_and_convert()
+    assert "may not fit" in said[1] and not win.downloads.items
 
 
 def test_the_terminal_opens_at_its_newest_line_and_gives_its_room_back(window):  # noqa: F811
