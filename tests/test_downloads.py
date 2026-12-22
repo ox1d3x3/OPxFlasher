@@ -1,6 +1,7 @@
 """ROM downloads in the background: the manager, the button and panel, and the Official ROMs page around them."""
 
 import threading
+from pathlib import Path
 
 import pytest
 from test_gui import rom_page, settle, until, window  # noqa: F401
@@ -303,16 +304,21 @@ def test_no_download_is_wider_than_the_panel(page, monkeypatch, points):
     """Large text, and on Windows' CI a much wider font than ours."""
     from test_look import bigger, cut_off
 
+    from opx.gui import theme
+
     app, win, p = page
     Server(monkeypatch)
     before = app.styleSheet()
+    theme.apply(app, "dark")
     bigger(app, points)
     try:
         win.resize(900, 620)
         win.show()
         p.download()
         until(app, lambda: win.downloads.active.fraction == 0.25)
-        win.downloads.items.append(dl.Download(ROMS[0], p.folder / ("a_long_folder_name" * 5), state=dl.DONE))
+        for i, folder in enumerate((p.folder / ("a_long_folder_name" * 5),
+                                    r"C:\Users\somebody\AppData\Local\Temp\folders\in\folders\Downloads\OPxFlasher")):
+            win.downloads.items.append(dl.Download(ROMS[i], Path(folder), state=dl.DONE))
         win.downloads.changed.emit(None)
         win.downloads_panel.open()
         settle(app, 5)
