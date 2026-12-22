@@ -117,7 +117,10 @@ class LockPage(QWidget):
         for column in (0, 1):
             head.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         head.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        head.sectionResized.connect(lambda *_: QTimer.singleShot(0, self._fit_rows))
+        # one timer of the page's own: a call queued from here for each change outlived the page and crashed Qt
+        self._fit_soon = QTimer(self, interval=0, singleShot=True)
+        self._fit_soon.timeout.connect(self._fit_rows)
+        head.sectionResized.connect(self._columns_changed)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setWordWrap(True)
         self.table.setMinimumHeight(240)
@@ -125,6 +128,9 @@ class LockPage(QWidget):
         layout.addStretch(0)
         self._message = ""
         self.refresh()
+
+    def _columns_changed(self, *_sizes) -> None:
+        self._fit_soon.start()
 
     def _fit_rows(self) -> None:
         self.table.resizeRowsToContents()
@@ -238,7 +244,7 @@ class LockPage(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt)
         super().showEvent(event)
-        QTimer.singleShot(0, self._fit_rows)  # the width is only known now
+        self._fit_soon.start()  # the width is only known now
 
     def _save(self) -> None:
         if self.report is None:

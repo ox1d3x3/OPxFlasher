@@ -382,6 +382,7 @@ def test_cli_lock_check(adb_env, phone, tmp_path, monkeypatch, capsys):
 
 
 def test_gui_lock_check_page(adb_env, phone, tmp_path, monkeypatch, request):
+    from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QApplication
     from test_gui import settle, until
     from test_look import bigger, cut_off
@@ -434,4 +435,4 @@ def test_gui_lock_check_page(adb_env, phone, tmp_path, monkeypatch, request):
         win.downloads.shutdown()
         win.close()
         win.deleteLater()
-        settle(app, 2)
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
