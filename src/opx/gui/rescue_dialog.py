@@ -102,7 +102,8 @@ class RescueDialog(Dialog):
             win.restore_full_rom()
         elif action == "restore-zip":
             win.make_restore_zip()
-        elif action == "official-roms":
+        elif action == "official-roms":  # a page of the main window: this one makes way
+            self.accept()
             win.open_catalog()
         elif action == "save-logs":
             win.diag_tab.save_logs()

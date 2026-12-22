@@ -117,8 +117,6 @@ def test_custom_recovery_is_remembered_per_phone():
 def test_gui_check_for_update(window, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 
-    from opx.gui import app as gui
-
     app, win = window
     assert win.session is not None and win.update_btn.isEnabled()
     fake = up.Result(installed=up.installed(props(), op13()), candidates=[RELEASES[2]], update=None)
@@ -132,18 +130,12 @@ def test_gui_check_for_update(window, monkeypatch):
     fake.update = RELEASES[2]
     opened = {}
 
-    class FakeCatalog:
-        def __init__(self, parent, run_job, model, android="", build="", select_id="", headline=""):
-            opened.update(model=model, select_id=select_id, headline=headline)
-            self.downloaded = None
-
-        def exec(self):
-            return 0
-
-    monkeypatch.setattr(gui, "CatalogDialog", FakeCatalog)
+    monkeypatch.setattr(win.catalog_page, "open", lambda model, android, build, region, hardware, select_id, headline:
+                        opened.update(model=model, select_id=select_id, headline=headline))
     monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
     monkeypatch.setattr(QMessageBox, "clickedButton", lambda self: self.defaultButton())  # "Download and install"
     win.check_for_update()
     settle(app)
     assert opened == {"model": "CPH2653", "select_id": "g3",
                       "headline": "Update for your phone: CPH2653_17.0.1.200(EX01)"}
+    assert win.tabs.current_page() is win.catalog_page

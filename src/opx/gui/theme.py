@@ -153,6 +153,12 @@ QFrame#routeCard[blocked="true"] { border-style: dashed; }
 QFrame#routeCard QRadioButton { font-weight: 600; }
 QLabel#routeBadge { color: white; background: $highlight; border-radius: 8px; padding: 1px 8px; font-size: 8pt; font-weight: 700; }
 
+QFrame#downloadsPanel { background: $sidebar; border: 1px solid $line_strong; border-radius: 12px; }
+QFrame#downloadCard { background: $card; border: 1px solid $line; border-radius: 10px; }
+QProgressBar#thin { min-height: 6px; max-height: 6px; border-radius: 3px; }
+QProgressBar#thin::chunk { background: $focus; border-radius: 3px; }
+QPlainTextEdit#cardLog { background: #0c0d10; color: #a9b1bd; border: none; border-radius: 8px; padding: 6px 8px; }
+
 QSplitter::handle { background: transparent; }
 QSplitter::handle:hover { background: $line; }
 QScrollBar:vertical, QScrollBar:horizontal { background: transparent; border: none; width: 10px; height: 10px; margin: 2px; }

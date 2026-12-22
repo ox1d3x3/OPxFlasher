@@ -600,8 +600,14 @@ How the download works:
   needed.
 - **Fast and resumable.** Big packages download over 4 connections at once. A dropped
   connection is retried, and an expired download link (they last about an hour) is renewed
-  automatically. **Cancel** pauses: press **Resume download** later, even after closing the
-  app, and it carries on from where it stopped (the partial file is `<name>.zip.part`).
+  automatically. **Pause** keeps what's there (`<name>.zip.part`), and **Resume** carries on from
+  there, also after closing the app: unfinished downloads are listed again, paused, at the next start.
+  A package that's already in the folder is checked (MD5), not downloaded again.
+- **In the background.** The button at the **top right** shows how far it is and the time left; click it
+  (or press Ctrl+J) for the speed, Pause, Cancel and that download's log. Go on using OPxFlasher
+  meanwhile, also for a backup or a flash. More than one download? They run one after the other.
+  When it's done the button says **Ready**: **Use this ROM** checks it against your phone. Nothing is
+  chosen or flashed by itself.
 - **Checked.** The MD5 comes from the catalog, or from the server when the catalog has none.
   A package that fails the MD5 or isn't a complete zip is deleted.
 - **Logged.** Every step goes into the app's log, so **Export log...** shows what happened.
@@ -614,18 +620,21 @@ same API, e.g. your own copy of opx-ota-mirror), then the last list it downloade
 different one). Downloads always come straight from OPPO / OnePlus servers; the snapshot only
 holds the links. Command line: `opx ota snapshot --out <folder>`, `opx ota mirrors --add <host>`.
 
-- **App:** ROMs page → **Official ROMs...** (or the ROMs menu) (connect the phone first). ROMs for your
-  own model are listed first; other variants (regions) are marked and ask before
-  downloading, because flashing them changes the region and needs a data wipe.
-  - **Download only** saves the full OTA zip (MD5 checked) and runs the ROM check on it. The file is
+- **App:** ROMs page → **Official ROMs...** (or the ROMs menu). With the phone connected it lists that
+  phone's ROMs with its own region already picked; without a phone, type the model number. The
+  newest is on top and each region is kept together: pick one region above the list, or click a
+  column heading to sort by it. The last column says what's latest, downloaded or on its way. Other
+  variants are marked and ask before downloading, because flashing them changes the region and
+  needs a data wipe. **Save to** is remembered.
+  - **Download only** saves the full OTA zip (MD5 checked). The file is
     OPPO's package name followed by the OS version, so you can see which build it is, e.g.
     `PJZ110_11.F.07_2070_202610080010-17-0-1-202.zip` for PJZ110_17.0.1.202(CN01).
-  - **Download and convert** also makes the full ROM you tick under *Convert for*:
+  - **Download and convert** also makes the full ROM you tick under *Build it for*:
     **OPxFlasher (image folder)** is ticked by default; tick **OrangeFox / AERA (recovery zip)**
     to get a recovery zip as well. If converting fails or is stopped, the download is kept.
     Untick the image folder to get only the recovery zip; tick **Keep my custom recovery** so the
     zip leaves AERA / OrangeFox on the phone (its name gets `-keeprec`). For an Android 17 OnePlus 13 ROM the
-    zip depends on the phone's hardware, so the window asks: **China hardware** (PJZ110, also
+    zip depends on the phone's hardware, so the page asks: **China hardware** (PJZ110, also
     converted to Global) leaves out the ROM's `abl` and `engineering_cdt`, so the phone keeps its
     own and fastboot keeps working (the zip's name ends in `-cnhw`). The choice is filled in from
     the hardware set for the connected phone. Flash it in AERA / OrangeFox or with OPxFlasher, and

@@ -318,7 +318,7 @@ class _Job:
             self.stop.set()
 
 
-def _verify(path: Path, md5: str, size: int, progress: Progress | None, cancel) -> None:
+def verify_package(path: Path, md5: str, size: int, progress: Progress | None, cancel) -> None:
     if md5:
         h = hashlib.md5()
         done = 0
@@ -337,6 +337,17 @@ def _verify(path: Path, md5: str, size: int, progress: Progress | None, cancel) 
             zf.namelist()
     except (zipfile.BadZipFile, OSError) as e:
         raise DownloadError("The downloaded file isn't a complete zip, so it was deleted. Try again.") from e
+
+
+def saved_progress(out: Path) -> tuple[int, int]:
+    """(bytes done, size) of a paused download of `out`; (0, 0) when there's nothing to resume."""
+    try:
+        state = json.loads(out.with_name(out.name + ".part.json").read_text(encoding="utf-8"))
+        if not out.with_name(out.name + ".part").exists():
+            return 0, 0
+        return sum(int(s[2]) for s in state["segments"]), int(state["key"]["size"])
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return 0, 0
 
 
 def fetch(url: str, out: Path, headers: dict[str, str], *, size: int = 0, md5: str = "",
@@ -390,7 +401,7 @@ def fetch(url: str, out: Path, headers: dict[str, str], *, size: int = 0, md5: s
 
     stage("Checking the package (MD5 and zip)..." if md5 else "Checking the package (zip)...")
     try:
-        _verify(job.part, md5, total, progress, cancel)
+        verify_package(job.part, md5, total, progress, cancel)
     except Paused:
         raise
     except DownloadError:
