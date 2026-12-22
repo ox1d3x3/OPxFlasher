@@ -6,7 +6,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QThreadPool  # noqa: E402
+from PySide6.QtCore import QEvent, QThreadPool  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox  # noqa: E402
 
 
@@ -39,6 +39,8 @@ def window(adb_env, monkeypatch):
     win.close()
     win.deleteLater()
     settle(app, 5)
+    # processEvents() alone never deletes: every window of every test stayed, and each new look restyled them all
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def test_gui_connects_and_backs_up(window, tmp_path):
