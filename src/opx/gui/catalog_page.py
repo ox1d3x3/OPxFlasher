@@ -74,7 +74,7 @@ SORT_KEYS = (version_key, lambda r: region_name(region_of(r)), lambda r: r.model
 NEWEST_FIRST = (0, 3, 4, 5)  # the first click on these: the biggest on top
 
 
-ROWS_HEIGHT = 150  # four ROMs at least; all the room the page has over is the table's
+ROWS_HEIGHT = 136  # the heading and three ROMs at least; all the room the page has over is the table's
 
 
 class _Table(QTableWidget):
@@ -210,7 +210,7 @@ class CatalogPage(QWidget):
     def _show_credit(self) -> None:
         self.credit.setText(
             f'<a style="color:{theme.colour("info")}" href="{catalog.SITE}">{catalog.CREDIT}</a>. '
-            "Packages download straight from OPPO / OnePlus servers, the way the phone's updater gets them.")
+            "Packages come straight from OPPO / OnePlus servers.")
 
     # --- which phone ----------------------------------------------------------
 

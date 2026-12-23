@@ -238,8 +238,9 @@ class MoreBelow(QPushButton):
     HIGH = 24
     MARGIN = 24  # a page that's only this much too long hides nothing but its margin
 
-    def __init__(self, area: QScrollArea):
+    def __init__(self, area: QScrollArea, footer: QWidget | None = None):
         super().__init__()
+        self.footer = footer
         self.setObjectName("moreBelow")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # the page itself scrolls with the keyboard
@@ -259,8 +260,12 @@ class MoreBelow(QPushButton):
         bar.setValue(0 if self._at_end() else bar.value() + max(80, self.area.viewport().height() - 60))
 
     def _update(self, *_range) -> None:
-        longer = self.area.verticalScrollBar().maximum() - (0 if self.isHidden() else self.HIGH)  # without the strip
-        self.setVisible(longer > self.MARGIN)
+        # The page's length against all the room there is without this strip: the scroll range alone changes with the
+        # strip itself, and the two would take turns.
+        long = self.area.viewport().height() + self.area.verticalScrollBar().maximum()
+        holder = self.parentWidget()
+        others = sum(w.height() for w in (self.footer,) if w is not None and not w.isHidden())
+        self.setVisible(holder is not None and long - (holder.height() - others) > self.MARGIN)
         self.setText(tr("Back to the top") + "  ⌃" if self._at_end() else tr("More below") + "  ⌄")
 
 
@@ -311,7 +316,7 @@ class Pages(QTabWidget):
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
         column.addWidget(scroll, 1)
-        column.addWidget(MoreBelow(scroll))
+        column.addWidget(MoreBelow(scroll, getattr(page, "footer", None)))
         if getattr(page, "footer", None) is not None:
             column.addWidget(page.footer)
         self._holder[page] = holder

@@ -338,12 +338,14 @@ def test_the_terminal_folds_for_a_long_page_and_comes_back(styled, monkeypatch):
     # at rest: it must not go to and fro between two sizes
     arranged = []
     monkeypatch.setattr(type(drawer), "_show", lambda self, on: arranged.append(on))
-    for size in ((1180, 860), (1180, 740), (1500, 800), (1000, 700)):
-        win.resize(*size)
-        settle(app, 30)
-        arranged.clear()
-        settle(app, 40)
-        assert not arranged, size
+    for page in (win.catalog_page, win.image_tab, win.root_tab):
+        win.tabs.setCurrentWidget(page)
+        for size in ((1180, 860), (1500, 800), (1000, 700), *((w, h) for w in (1180, 1500) for h in range(706, 778, 6))):
+            win.resize(*size)
+            settle(app, 10)
+            arranged.clear()
+            settle(app, 8)
+            assert not arranged, (win.tabs.tabText(win.tabs.currentIndex()), size)
 
 
 def test_a_window_thats_too_small_says_theres_more(styled, monkeypatch):
