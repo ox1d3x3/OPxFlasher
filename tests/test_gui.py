@@ -896,7 +896,8 @@ def test_gui_connects_ai_programs(window, monkeypatch, tmp_path):
     rows["claude"].btn.click()
     rows["lmstudio"].btn.click()
     assert rows["claude"].state.text() == rows["lmstudio"].state.text() == "Connected"
-    assert json.loads((tmp_path / "lmstudio" / "mcp.json").read_text())["mcpServers"]["opxflasher"]["args"][-1] == "mcp"
+    assert json.loads((tmp_path / "lmstudio" / "mcp.json").read_text())["mcpServers"]["opxflasher"]["args"] == [
+        "mcp", "--confirm"]
     rows["hermes"].btn.click()
     assert app.clipboard().text().startswith("hermes mcp add opxflasher") and "PowerShell" in rows["hermes"].about.text()
     d.other_btn.click()
