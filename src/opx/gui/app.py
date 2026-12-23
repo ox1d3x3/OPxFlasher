@@ -135,6 +135,7 @@ class MainWindow(QMainWindow):
         # serial -> props from Android (not a recovery): what the phone is and runs, to compare a ROM
         # with it while it's in fastboot / recovery, where Android can't be asked
         self.android_props: dict[str, dict[str, str]] = {}
+        self.unlocked: dict[str, bool] = {}  # serial -> what its bootloader said last
         self.plan: bk.Plan | None = None
         self.cancel_flag = threading.Event()
         self.last_folder: Path | None = None
@@ -1322,6 +1323,8 @@ class MainWindow(QMainWindow):
         if d is None or d.transport != "fastboot" or d.serial != getattr(self, "fastboot_serial", None):
             return  # another phone was picked meanwhile
         last = self.android_props.get(d.serial)
+        if info.get("unlocked") in ("yes", "no"):
+            self.unlocked[d.serial] = info["unlocked"] == "yes"
         if info.get("_raw"):
             self.say(f"The bootloader didn't say which phone this is ({info['_raw']})")
         for key, text in support.fastboot_panel(info, last).items():
@@ -1353,7 +1356,8 @@ class MainWindow(QMainWindow):
         self.info_labels["access"].setText(access_text)
         self.info_labels["profile"].setText(session.profile.name)
         self.info_labels["variant"].setText(session.profile.phone_variant(facts) or "-")
-        self.info_labels["bootloader"].setText(support.bootloader_text(session.props))
+        self.info_labels["bootloader"].setText(support.bootloader_text(
+            session.props, session.access.usable or self.unlocked.get(session.serial)))
         self._refresh_last_backup()
         self._name_device()
 
@@ -1425,7 +1429,15 @@ class MainWindow(QMainWindow):
             verify_on_device=self.verify_box.isChecked(),
             cancel=self.cancel_flag,
         )
-        job.kwargs["on_event"] = job.signals.event.emit
+
+        def tell(event: dict) -> None:
+            # into the terminal right away, from the thread that runs the commands: in order with them
+            line = backup_line(event)
+            if line:
+                feed().console.note(line)
+            job.signals.event.emit(event)
+
+        job.kwargs["on_event"] = tell
         self.run_job(job, self._backup_done, self._backup_failed, self._backup_event)
 
     def cancel(self) -> None:
@@ -1447,6 +1459,9 @@ class MainWindow(QMainWindow):
 
     def _backup_event(self, e: dict) -> None:
         t = e["type"]
+        line = backup_line(e)
+        if line:
+            self.say(line, terminal=False)
         if t == "item_start":
             self.item_label.setText(f"[{e['index']}/{e['total']}] Reading {e['name']} ({human(e['size'])})")
             self.item_bar.setValue(0)
@@ -1464,9 +1479,6 @@ class MainWindow(QMainWindow):
             if row >= 0:
                 label = {"ok": "verified", "unverified": "saved (not verified)", "failed": "FAILED"}[e["status"]]
                 self.table.item(row, 3).setText(label + (f" - {e['error']}" if e["error"] else ""))
-            self.say(f"{e['name']}: {e['status']} {e['error']}".strip())
-        elif t == "log":
-            self.say(e["message"])
         elif t == "finished":
             self.overall_bar.setValue(100)
             self.last_folder = Path(e["folder"])
@@ -1745,6 +1757,10 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self, tr("Unlock bootloader"),
                 tr("Connect the phone first: started normally with USB debugging on, or in the bootloader."))
+            return
+        rooted = self.session is not None and self.session.serial == d.serial and self.session.access.usable
+        if rooted or self.unlocked.get(d.serial):  # whatever Android says: root modules hide it
+            QMessageBox.information(self, tr("Already unlocked"), tr("This phone's bootloader is already unlocked."))
             return
         dlg = UnlockDialog(self)
         self.unlock_dialog = dlg
@@ -2507,6 +2523,13 @@ class MainWindow(QMainWindow):
                            work / "journal.json", work / "images", cancel=self.flash_cancel)
         self.sig_confirm.clear()
         self._launch(runner, work / "journal.json", self.sig_label, self.sig_bar, self.stop_restore_btn, "Restore")
+
+
+def backup_line(e: dict) -> str:
+    """What a backup's event says in the log and the terminal ("" = nothing)."""
+    if e["type"] == "item_done":
+        return f"{e['name']}: {e['status']} {e['error'] or ''}".strip()
+    return e["message"] if e["type"] == "log" else ""
 
 
 def flash_line(e: dict) -> str:

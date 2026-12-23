@@ -179,7 +179,7 @@ def check(session, rom: RomInfo, hardware_code: str = "", recovery: str = "", re
                              "Only that has the maker's own hash of every partition.")
     official = flashlog.rom_hashes(rom)
     rep = LockReport(rom.path.name)
-    _state(rep, props)
+    _state(rep, props, session.access.usable)
     if not _same_build(rep, props, rom):
         return rep  # comparing with another build would call everything custom
     _hardware(rep, props, rom, hardware_code)
@@ -207,9 +207,14 @@ def check(session, rom: RomInfo, hardware_code: str = "", recovery: str = "", re
     return rep
 
 
-def _state(rep: LockReport, props: dict[str, str]) -> None:
-    if props.get("ro.boot.flash.locked") == "1" or props.get("ro.boot.vbmeta.device_state") == "locked":
-        rep.add(INFO, "Bootloader", "It's locked already.")
+def _state(rep: LockReport, props: dict[str, str], rooted: bool) -> None:
+    says_locked = props.get("ro.boot.flash.locked") == "1" or props.get("ro.boot.vbmeta.device_state") == "locked"
+    if says_locked and rooted:
+        rep.add(INFO, "Bootloader", "Unlocked. Android says it's locked, but the phone is rooted: a root module hides it "
+                                    "from apps.")
+    elif says_locked:
+        rep.add(INFO, "Bootloader", "Android says it's locked. Only the bootloader itself knows for sure: a root module "
+                                    "can hide that it's unlocked.")
     else:
         rep.add(INFO, "Bootloader", "Unlocked.")
 
