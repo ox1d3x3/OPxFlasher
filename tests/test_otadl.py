@@ -11,6 +11,7 @@ import http.server
 import io
 import json
 import os
+import pathlib
 import threading
 import time
 import urllib.error
@@ -296,6 +297,7 @@ def test_cancel_doesnt_wait_for_a_server_that_went_quiet(tmp_path, monkeypatch):
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     monkeypatch.setattr(otadl, "CHUNK", 16 * 1024)
     monkeypatch.setattr(otadl, "SEGMENT_MIN", 64 * 1024)
+    monkeypatch.setattr(otadl, "_cut", lambda resp: None)  # as on Windows: the reads go on until their time-out
     said, stopped = [], []
     seen = [0]
 
@@ -308,11 +310,14 @@ def test_cancel_doesnt_wait_for_a_server_that_went_quiet(tmp_path, monkeypatch):
         with pytest.raises(otadl.Paused):
             otadl.fetch(f"http://127.0.0.1:{srv.server_address[1]}/ota.zip", tmp_path / "ota.zip", {}, cancel=cancel,
                         progress=lambda n, t: seen.__setitem__(0, n), stage=said.append)
-        assert time.monotonic() - stopped[0] < otadl.CUT_SECONDS + 3
+        assert time.monotonic() - stopped[0] < 3
         assert "Closing the connections..." in said
         assert otadl.saved_progress(tmp_path / "ota.zip")[0] >= 32 * 1024  # what's there is kept
+        monkeypatch.setattr(otadl, "DELETE_TRIES", 0)
         otadl.delete_partial(tmp_path / "ota.zip")  # and nothing holds the file any more
         assert not list(tmp_path.iterdir())
+        holding = pathlib.Path("/proc/self/fd")  # Linux lets you delete a file that's open: look
+        assert not holding.exists() or not [f for f in holding.iterdir() if "ota.zip" in os.path.realpath(f)]
     finally:
         quiet.set()
         srv.shutdown()

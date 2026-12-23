@@ -43,7 +43,6 @@ SEGMENT_MIN = 64 << 20  # don't split anything smaller than this per connection
 CONNECTIONS = 4
 RETRIES = 6
 SAVE_EVERY = 2.0  # seconds between progress saves (for resume)
-CUT_SECONDS = 3.0  # how long a cut connection gets to end by itself
 DELETE_STEP = 128 << 20  # an unfinished download is deleted in steps of this size
 DELETE_TRIES = 20  # half a second apart: a virus scanner may still hold the file
 
@@ -182,8 +181,8 @@ def _make_sparse(fh) -> bool:
 
 
 def _cut(resp) -> None:
-    """End a connection another thread is reading from: its read returns at once instead of after a time-out.
-    (Closing the response would wait for that very read.)"""
+    """End a connection another thread is reading from, so that thread ends soon. (Closing the response would wait for
+    that very read.) On Windows the read may go on until its time-out all the same: nothing may depend on this."""
     raw = getattr(getattr(resp, "fp", None), "raw", None)
     sock = getattr(raw, "_sock", None)
     try:
@@ -237,7 +236,8 @@ class _Job:
         self.renewals = 0
         self.reading: set = set()  # responses being read, to cut when stopped
         self.connecting: set[threading.Thread] = set()  # waiting for the server's answer: these have no file open
-        self.receiving: set[threading.Thread] = set()  # waiting for data; what comes after the stop isn't written
+        # waiting for data, with the file it writes to: what comes after the stop isn't written
+        self.receiving: dict[threading.Thread, object] = {}
         self.segments = self._resume(connections)
 
     # --- resume -------------------------------------------------------------
@@ -281,11 +281,18 @@ class _Job:
 
     def halt(self) -> None:
         """Stop now: cut what's being read."""
-        self.stop.set()
         with self.lock:
+            self.stop.set()
             reading = list(self.reading)
         for resp in reading:
             _cut(resp)
+
+    def let_go(self) -> None:
+        """After halt(): close the file for threads still waiting for data. They won't write any more, and may take
+        until the connection's time-out to end; meanwhile the file couldn't be deleted (Windows)."""
+        with self.lock:
+            for fh in self.receiving.values():
+                fh.close()
 
     # --- links --------------------------------------------------------------
 
@@ -340,10 +347,13 @@ class _Job:
                             want = CHUNK if unknown else min(CHUNK, end - (start + seg[2]) + 1)
                             if want <= 0:
                                 return
-                            self.receiving.add(me)
+                            with self.lock:
+                                if self.stop.is_set():
+                                    return
+                                self.receiving[me] = fh
                             chunk = resp.read(want)
                             with self.lock:
-                                self.receiving.discard(me)
+                                self.receiving.pop(me, None)
                                 if self.stop.is_set():
                                     return
                             if not chunk:
@@ -373,7 +383,7 @@ class _Job:
             finally:
                 with self.lock:
                     self.reading.discard(resp)
-                    self.receiving.discard(me)
+                    self.receiving.pop(me, None)
             if attempts > RETRIES:
                 raise DownloadError("The download keeps failing; check your connection and start it again "
                                     "(it resumes where it stopped).")
@@ -480,25 +490,27 @@ def fetch(url: str, out: Path, headers: dict[str, str], *, size: int = 0, md5: s
     for t in threads:
         t.start()
     last_save = time.monotonic()
-    halted = 0.0
+    halted = False
 
     def needed(t: threading.Thread) -> bool:
         """Once stopped, only writing is waited for: never the network."""
-        return t.is_alive() and not (halted and (t in job.connecting or (
-            t in job.receiving and time.monotonic() - halted > CUT_SECONDS)))
+        return t.is_alive() and not (halted and (t in job.connecting or t in job.receiving))
 
     while any(needed(t) for t in threads):
         for t in threads:
             t.join(0.05)
-        if cancel and cancel() and not halted:
-            halted = time.monotonic()
-            stage("Closing the connections...")
+        if not halted and (job.stop.is_set() or (cancel and cancel())):  # one connection failed for good, or cancelled
+            if cancel and cancel():
+                stage("Closing the connections...")
             job.halt()
+            halted = True
         if progress and not halted:
             progress(job.done, total)
         if time.monotonic() - last_save > SAVE_EVERY:
             job.save()
             last_save = time.monotonic()
+    if halted:
+        job.let_go()
     job.save()
     if progress:
         progress(job.done, total)
