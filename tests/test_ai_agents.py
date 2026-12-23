@@ -263,9 +263,19 @@ def test_confirm_asks_through_the_program_when_it_can(adb_env, coloros, tmp_path
     assert len(questions) == 1 and "PJZ110" in questions[0]["message"] and out["status"] == status
 
 
-def test_without_confirm_the_program_asks_itself(adb_env, coloros, tmp_path):
+def test_the_question_with_the_list_comes_even_without_confirm(adb_env, coloros, tmp_path):
+    # "allow debloat_apply?" with an id in it tells nobody what's going to be removed
     questions, out = _talk(adb_env, tmp_path, "decline")
-    assert not questions and out["status"] == "done"
+    assert "OPPO Ads Service" in questions[0]["message"] and out["status"] == "declined"
+
+
+def test_a_phone_that_doesnt_answer_is_not_a_yes(adb, coloros, monkeypatch):
+    monkeypatch.setenv("FAKE_SILENT", "1")
+    srv = mcp.Server(adb)
+    out = call(srv, "debloat_start")
+    assert "keyboard" in out["not_checked"] and "drafts" in out["about_the_lists"]
+    out = call(srv, "debloat_preview", packages=["com.oplus.unknown2.service", "com.opos.ads"])
+    assert len(out["will_remove"]) == 1 and "didn't say" in out["not_removed"]["com.oplus.unknown2.service"]
 
 
 # --- connecting the programs ------------------------------------------------------------------------------------

@@ -96,7 +96,7 @@ opx apps restore <package>... | --all
 opx apps export debloat.txt                  # what OPxFlasher removed on this phone
 
 opx mcp [--confirm]                          # MCP server over stdio, for any AI program: debloat only
-                                             # --confirm: OPxFlasher asks you itself before anything is removed
+                                             # --confirm: OPxFlasher shows the apps and asks you in a window first
 opx mcp --clients                            # the AI programs OPxFlasher knows, and which are connected
 opx mcp --install [claude|codex|lmstudio|anythingllm|cursor]   # connect one (keeps a .bak)
 opx mcp --print-config [PROGRAM]             # the entry or command for a program (also claude-code, hermes, openclaw)
