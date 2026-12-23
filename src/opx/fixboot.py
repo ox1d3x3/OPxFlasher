@@ -12,7 +12,7 @@ ColorOS17"), done with checks:
 - abl must be a signed ELF and both must fit their partitions;
 - both slots are written, the inactive one first, so a fall-back to the other slot doesn't break fastboot
   again;
-- two ways: fastbootd from the PC (unlocked bootloader, no root), or root over adb (su + dd), where the
+- two ways, both for an unlocked bootloader: fastbootd from the PC (no root), or root over adb (su + dd), where the
   phone's current images are saved to the PC first and every write is read back and compared.
 
 Nothing else is ever written. OPxFlasher doesn't relock the bootloader.
@@ -300,7 +300,8 @@ def run_fastbootd(adb: Tool, fastboot: Tool, profile: Profile, fix: FixImages, e
         if fb is None:
             raise FixBootError("fastbootd didn't show up. Nothing was written.")
     if fb.query("unlocked") == "no":
-        raise FixBootError("The bootloader is locked: fastbootd won't write abl. Use the root way, or unlock first.")
+        raise FixBootError("The bootloader is locked: nothing was written. This fix is only for unlocked phones; if "
+                           "it goes wrong on a locked one, nothing can bring the phone back.")
     inactive, active = _slots(fb.getvar("current-slot") or "")
     for name in IMAGES:
         size = fb.partition_size(f"{name}_{active}")
@@ -342,10 +343,25 @@ class RootWriter:
         return m.group(1).lower()
 
 
+def _root_needs_unlocked(w: RootWriter) -> None:
+    """Root isn't proof of an unlocked bootloader (GhostLock and other exploits give it to locked phones), and a
+    locked phone can't be flashed back if its abl is wrong. The bootloader can't be asked here: its fastboot is what's
+    broken. fastbootd can, so whoever is really unlocked but hides it still has that way."""
+    from opx import lockstate
+    from opx.remote import Access, RemoteShell
+
+    shell = RemoteShell(w.adb, Access(w.access))
+    if lockstate.judge(shell.getprops(), True, lockstate.kernel_says_unlocked(shell)) != lockstate.UNLOCKED:
+        raise FixBootError("Nothing was written: it isn't certain that this phone's bootloader is unlocked. Root "
+                           "alone doesn't prove it, as exploits give temporary root to locked phones too, and a locked "
+                           "phone can't be repaired if this goes wrong. Use the fastbootd way: it asks the phone itself.")
+
+
 def run_root(adb: Tool, fastboot: Tool, profile: Profile, fix: FixImages, save_dir: Path, emit: Emit,
              wait: float = 180, cancel=None) -> bool:
     """In Android with root: save the current images, push, write inactive then active slot, read back."""
     w = RootWriter(adb, emit)
+    _root_needs_unlocked(w)
     flashlog.forget_all()
     slot = w.sh("getprop ro.boot.slot_suffix").stdout.strip()
     inactive, active = _slots(slot.lstrip("_"))

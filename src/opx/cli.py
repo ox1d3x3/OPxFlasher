@@ -1698,7 +1698,7 @@ def build_parser() -> argparse.ArgumentParser:
     fx_.add_argument("--android16", action="store_true",
                      help="with --abl: confirm the files are from 16.0.10.501 (China) or 16.0.10.600 (Global)")
     fx_.add_argument("--via", choices=("fastbootd", "root"), default="fastbootd",
-                     help="fastbootd from the PC (unlocked bootloader) or root over adb")
+                     help="fastbootd from the PC or root over adb; both need an unlocked bootloader")
     fx_.add_argument("-s", "--serial")
     fx_.add_argument("--dry-run", action="store_true")
     fx_.set_defaults(fn=cmd_fixboot)

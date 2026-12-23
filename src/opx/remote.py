@@ -31,6 +31,9 @@ DD_BLOCK = 4 * 1024 * 1024
 PSTORE_DIR = "/sys/fs/pstore"
 LOG_COMMANDS = {"logcat": "logcat -d -b all", "dmesg": "dmesg", "last_kmsg": "cat /proc/last_kmsg"}
 PSTORE_CAT_RE = re.compile(r"^cat /sys/fs/pstore/[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$")
+# what the bootloader told the kernel about its lock, and nothing else from there (serial numbers are next to it)
+KERNEL_LOCK_COMMAND = ("grep -ohs -e androidboot.verifiedbootstate[^a-z]*[a-z]* "
+                       "-e androidboot.vbmeta.device_state[^a-z]*[a-z]* /proc/bootconfig /proc/cmdline")
 
 
 class UnsafeCommand(ValueError):
@@ -53,7 +56,7 @@ def _assert_read_only(cmd: str) -> None:
     tokens = cmd.split()
     if not tokens:
         raise UnsafeCommand("empty command")
-    if cmd == "uname -r":  # the running kernel's version
+    if cmd in ("uname -r", KERNEL_LOCK_COMMAND):  # the running kernel's version; the bootloader's lock
         return
     if cmd in LOG_COMMANDS.values() or PSTORE_CAT_RE.match(cmd) or cmd == f"ls -1 {PSTORE_DIR}":
         return

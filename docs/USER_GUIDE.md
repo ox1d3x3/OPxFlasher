@@ -552,7 +552,9 @@ checks. **Flash image > Fix bootloader fastboot...** (CLI: `opx fixboot`):
     Needs an unlocked bootloader, no root.
   - **root over adb** (KernelSU / Magisk, allow root for Shell): the phone's current `abl` /
     `engineering_cdt` (both slots) are saved to `OPxFlasher-backups/fixboot-<date>` first, then
-    each slot is written with `dd` and read back.
+    each slot is written with `dd` and read back. It also needs an unlocked bootloader. Root doesn't
+    prove that: exploits such as GhostLock (CVE-2026-43499) give temporary root to locked phones. If
+    the phone hides its state too well to be sure, use the fastbootd way, which asks the phone.
 - Both slots, the inactive one first, so falling back to the other slot doesn't break fastboot
   again. Nothing else is written. Afterwards the phone restarts to the bootloader, and OPxFlasher
   checks that fastboot answers.
@@ -941,7 +943,8 @@ paste the new command). OPxFlasher's log tells you when that's needed.
   only). **Download** fetches them with a progress bar and then looks for your phone; **Decline**
   opens the app with a *Tools not downloaded* banner and a **Click here to download** link.
 - **Phone page:** model and variant (e.g. *OnePlus 13 China (PJZ110)*), build, Android,
-  security patch, active slot, bootloader locked/unlocked, root access and this phone's
+  security patch, active slot, bootloader locked/unlocked (*Not sure* when Android says locked but the phone is
+  rooted: a module may hide the unlock, or the root is a temporary one on a locked phone), root access and this phone's
   **last backup** (or a reminder to make one before flashing).
 - **Terminal** (always open, in its own space: under the page, or next to it when the window is wide; drag its edge
   to resize, **Hide terminal** to close it, both remembered): every adb and fastboot command OPxFlasher runs, live

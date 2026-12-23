@@ -504,7 +504,7 @@
     "Root": "",
     "Root access": "",
     "Root is off after an update. Save your custom kernel's boot.img once: after each update, Re-root checks that it fits the new build and flashes it to the current slot.": "",
-    "Root over adb (KernelSU / Magisk): your current images are saved to the PC first, and every write is read back": "",
+    "Root over adb (unlocked bootloader, KernelSU / Magisk): your current images are saved to the PC first, and every write is read back": "",
     "Root with Magisk, KernelSU or APatch, or undo it": "",
     "Root: the image your root app patched": "",
     "Rooted phones: hand the ticked apps to the OP Debloater module (systemless, re-applies after OTAs, boot-loop guard) instead of removing them here": "",

@@ -27,20 +27,6 @@ RELEASES_PAGE = "https://github.com/ox1d3x3/OPxFlasher/releases"
 # --- dashboard ------------------------------------------------------------------
 
 
-def bootloader_text(props: dict[str, str], unlocked: bool | None = None) -> str:
-    """`unlocked`: what's known for sure (the bootloader said it, or the phone is rooted). Android's own word isn't:
-    root modules make an unlocked phone report "green", so that banking apps work."""
-    state = props.get("ro.boot.verifiedbootstate", "")
-    if unlocked:
-        return "Unlocked (hidden from apps)" if state in ("green", "yellow") else "Unlocked"
-    return {
-        "orange": "Unlocked",
-        "green": "Locked",
-        "yellow": "Locked (custom key)",
-        "red": "Verification failed",
-    }.get(state, "Unknown")
-
-
 def fastboot_info(serial: str, retries: int = 4, delay: float = 1.5) -> dict[str, str]:
     """What the bootloader / fastbootd tells about the phone (read-only getvars)."""
     import time

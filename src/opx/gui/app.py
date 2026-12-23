@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from opx import __version__, customrec, settings, support
+from opx import __version__, customrec, lockstate, settings, support
 from opx import backup as bk
 from opx import device as dev
 from opx import flash as fl
@@ -1330,6 +1330,7 @@ class MainWindow(QMainWindow):
         for key, text in support.fastboot_panel(info, last).items():
             if key in self.info_labels:
                 self.info_labels[key].setText(text)
+        self.info_labels["bootloader"].setToolTip("")
 
     def _fastboot_info_failed(self, exc: BaseException) -> None:
         if isinstance(exc, PhoneBusy):
@@ -1356,8 +1357,10 @@ class MainWindow(QMainWindow):
         self.info_labels["access"].setText(access_text)
         self.info_labels["profile"].setText(session.profile.name)
         self.info_labels["variant"].setText(session.profile.phone_variant(facts) or "-")
-        self.info_labels["bootloader"].setText(support.bootloader_text(
-            session.props, session.access.usable or self.unlocked.get(session.serial)))
+        session.bootloader_said = self.unlocked.get(session.serial)
+        lock = (session.lock_state, session.props, session.access.usable)
+        self.info_labels["bootloader"].setText(lockstate.label(*lock))
+        self.info_labels["bootloader"].setToolTip(lockstate.explain(*lock))
         self._refresh_last_backup()
         self._name_device()
 
@@ -1758,8 +1761,9 @@ class MainWindow(QMainWindow):
                 self, tr("Unlock bootloader"),
                 tr("Connect the phone first: started normally with USB debugging on, or in the bootloader."))
             return
-        rooted = self.session is not None and self.session.serial == d.serial and self.session.access.usable
-        if rooted or self.unlocked.get(d.serial):  # whatever Android says: root modules hide it
+        s = self.session if self.session is not None and self.session.serial == d.serial else None
+        # root alone proves nothing: an exploit gives it to locked phones too, and those may want to unlock
+        if self.unlocked.get(d.serial) or (s is not None and s.lock_state == lockstate.UNLOCKED):
             QMessageBox.information(self, tr("Already unlocked"), tr("This phone's bootloader is already unlocked."))
             return
         dlg = UnlockDialog(self)

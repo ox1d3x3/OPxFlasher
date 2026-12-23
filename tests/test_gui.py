@@ -872,26 +872,53 @@ def test_gui_ai_debloat(window, monkeypatch, tmp_path):
     assert not state["com.heytap.browser"]["removed"] and not state["com.oplus.games"]["removed"]
 
 
-def test_gui_a_rooted_phone_that_hides_its_unlocked_bootloader(window, monkeypatch):
-    """A real OnePlus 13: Android says green / locked, its bootloader says unlocked: yes."""
+def test_gui_root_doesnt_prove_an_unlocked_bootloader(window, monkeypatch):
+    """Root + Android says locked: a root module hides the unlock, or an exploit (GhostLock) rooted a locked phone."""
     import json
     import os
     from pathlib import Path
 
+    from PySide6.QtWidgets import QDialog
+
     from opx.gui import unlock_dialog
 
     app, win = window
-    f = Path(os.environ["FAKE_DEVICE_DIR"]) / "props.json"
+    d = Path(os.environ["FAKE_DEVICE_DIR"])
+    f = d / "props.json"
     f.write_text(json.dumps({**json.loads(f.read_text()), "ro.boot.verifiedbootstate": "green",
                              "ro.boot.flash.locked": "1"}))
-    win.refresh_devices()
-    settle(app)
-    assert win.info_labels["bootloader"].text() == "Unlocked (hidden from apps)"
-    said = []
+    said, asked = [], []
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: said.append(a[2]))
-    monkeypatch.setattr(unlock_dialog, "UnlockDialog", None)  # no countdown, and no restart into the bootloader
+
+    class Dialog:
+        def __init__(self, *a):
+            asked.append(1)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(unlock_dialog, "UnlockDialog", Dialog)
+
+    def shown():
+        win.refresh_devices()
+        settle(app)
+        return win.info_labels["bootloader"].text()
+
+    assert shown() == "Not sure (says locked, but rooted)"
+    assert "GhostLock" in win.info_labels["bootloader"].toolTip()
     win.unlock_bootloader()
-    assert "already unlocked" in said[0]
+    assert asked and not said  # it may be locked, so it may be unlocked
+
+    serial = win.session.serial
+    win.unlocked[serial] = False  # the bootloader said so
+    assert shown() == "Locked (temporary root)"
+    win.unlocked[serial] = True
+    assert shown() == "Unlocked (hidden from apps)"
+    win.unlocked.clear()
+    (d / "bootconfig").write_text('androidboot.verifiedbootstate = "orange\n')  # the kernel knows
+    assert shown() == "Unlocked (hidden from apps)"
+    win.unlock_bootloader()
+    assert "already unlocked" in said[0] and len(asked) == 1
 
 
 def test_gui_connects_ai_programs(window, monkeypatch, tmp_path):
