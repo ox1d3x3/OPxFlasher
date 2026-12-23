@@ -25,7 +25,7 @@ from opx import plan as pn
 from opx import root as rt
 from opx.gui import theme
 from opx.gui.boxes import QCheckBox, QRadioButton
-from opx.gui.shell import button_row
+from opx.gui.shell import action_bar, button_row
 from opx.i18n import tr
 from opx.rom.ota import open_rom
 from opx.tools import Tool
@@ -66,14 +66,13 @@ class RootTab(QWidget):
         self.work: Path | None = None
         self.pull_problems: list[str] | None = None
         layout = QVBoxLayout(self)
+        layout.setSpacing(2)
 
         # re-root after an update: your own image, saved once
         g0 = QGroupBox(tr("Re-root after an update"))
         l0 = QVBoxLayout(g0)
-        hint0 = QLabel(tr("An update writes the ROM's own boot images, so root is off afterwards. Save your custom "
-                          "kernel's boot.img once (or a patched init_boot, which only fits the build it was patched "
-                          "on); after each update, Re-root flashes it to the current slot, after checking that it "
-                          "fits the new build. Otherwise patch the new build with your root app (steps 1-4)."))
+        hint0 = QLabel(tr("Root is off after an update. Save your custom kernel's boot.img once: after each update, "
+                          "Re-root checks that it fits the new build and flashes it to the current slot."))
         hint0.setWordWrap(True)
         theme.tone(hint0, "muted")
         l0.addWidget(hint0)
@@ -83,6 +82,8 @@ class RootTab(QWidget):
         self.save_kernel_btn = QPushButton(tr("Save my kernel (boot.img)..."))
         self.save_kernel_btn.clicked.connect(lambda: self._save_image("boot"))
         self.save_init_btn = QPushButton(tr("Save a patched init_boot..."))
+        self.save_init_btn.setToolTip(tr("A patched init_boot only fits the build it was patched on. For a new build, "
+                                         "use steps 1-4."))
         self.save_init_btn.clicked.connect(lambda: self._save_image("init_boot"))
         self.reroot_btn = QPushButton(tr("Re-root now"))
         self.reroot_btn.setObjectName("primary")
@@ -129,11 +130,10 @@ class RootTab(QWidget):
         self.prepare_btn = QPushButton(tr("Check and send to phone"))
         self.prepare_btn.clicked.connect(self.prepare)
         row.addWidget(self.prepare_btn)
-        row.addStretch(1)
-        l2.addLayout(row)
         self.prepare_status = QLabel("")
         self.prepare_status.setWordWrap(True)
-        l2.addWidget(self.prepare_status)
+        row.addWidget(self.prepare_status, 1)
+        l2.addLayout(row)
         layout.addWidget(g2)
 
         # 3. patch on the phone
@@ -141,16 +141,16 @@ class RootTab(QWidget):
         l3 = QVBoxLayout(g3)
         self.hint = QLabel(tr("Send the stock image first."))
         self.hint.setWordWrap(True)
-        l3.addWidget(self.hint)
         row = QHBoxLayout()
+        row.addWidget(self.hint, 1)
         self.pull_btn = QPushButton(tr("I've patched it - find and check it"))
         self.pull_btn.clicked.connect(self.pull)
         row.addWidget(self.pull_btn)
-        row.addStretch(1)
-        l3.addLayout(row)
         self.pull_status = QLabel("")
         self.pull_status.setWordWrap(True)
+        l3.addLayout(row)
         l3.addWidget(self.pull_status)
+        self.pull_status.hide()  # takes no room before there's something to say
         layout.addWidget(g3)
 
         # 4. flash
@@ -172,12 +172,9 @@ class RootTab(QWidget):
                                      "right after rooting."))
         self.no_backup.toggled.connect(self._no_backup_toggled)
         l4.addWidget(self.no_backup)
-        row = button_row()
         self.confirm_label = QLabel(tr("Type ROOT or UNROOT:"))
-        row.addWidget(self.confirm_label)
         self.confirm = QLineEdit()
         self.confirm.setMaximumWidth(140)
-        row.addWidget(self.confirm)
         self.root_btn = QPushButton(tr("Flash patched image"))
         self.root_btn.setObjectName("primary")
         self.root_btn.clicked.connect(lambda: self.flash("root"))
@@ -186,16 +183,13 @@ class RootTab(QWidget):
         self.stop_btn = QPushButton(tr("Stop after this step"))
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(win._stop_flash)
-        for w in (self.root_btn, self.unroot_btn, self.stop_btn):
-            row.addWidget(w)
-        l4.addLayout(row)
         self.label = QLabel("")
         self.label.hide()
         self.bar = QProgressBar()
         self.bar.setFormat("%p%")
         self.bar.hide()
-        l4.addWidget(self.label)
-        l4.addWidget(self.bar)
+        self.footer = action_bar(self.confirm_label, self.confirm, self.root_btn, self.unroot_btn, self.stop_btn,
+                                 above=(self.label, self.bar))
         layout.addWidget(g4)
         layout.addStretch(1)
 
@@ -214,6 +208,7 @@ class RootTab(QWidget):
         self.pull_problems = None
         self.prepare_status.setText("")
         self.pull_status.setText("")
+        self.pull_status.hide()
         self.hint.setText("Send the stock image first.")
         self.refresh_buttons()
 
@@ -237,6 +232,7 @@ class RootTab(QWidget):
     def _status(self, label: QLabel, ok: bool, text: str) -> None:
         theme.tone(label, "good" if ok else "bad")
         label.setText(text)
+        label.show()
 
     def _no_backup_toggled(self, on: bool) -> None:
         if on:
@@ -288,7 +284,7 @@ class RootTab(QWidget):
         self._status(self.prepare_status, True,
                      f"Stock {session.partition} matches build {session.device.get('build')} ({session.source}). "
                      f"Sent to {session.remote_stock}.")
-        self.hint.setText(PATCH_HINT[session.manager].format(name=name) + "<br>Then press the button below.")
+        self.hint.setText(PATCH_HINT[session.manager].format(name=name) + "<br>Then press the button here.")
         self.win.say(f"Stock {session.partition} sent to {session.remote_stock}")
         self.win._update_buttons()
 

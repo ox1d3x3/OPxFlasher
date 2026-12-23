@@ -32,6 +32,9 @@ class Dialog(QtWidgets.QDialog):
         room = self.screen().availableGeometry().height() - 60 if self.screen() is not None else need
         if self.height() < min(need, room):
             self.resize(self.width(), min(need, room))
+        elif self.height() > max(room, 300):  # its buttons would be below the edge of a small screen
+            self.resize(self.width(), max(room, 300))
+            self.move(self.x(), self.screen().availableGeometry().y() + 30)
 
 
 def scroll_body(layout, stretch: int = 1) -> tuple[QtWidgets.QScrollArea, QtWidgets.QVBoxLayout]:

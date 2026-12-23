@@ -114,7 +114,8 @@ class FlowLayout(QLayout):
             x = rect.x()
             for i, w in row:
                 if move:
-                    h = height if self._cell else i.sizeHint().height()
+                    own = i.heightForWidth(w) if i.hasHeightForWidth() else i.sizeHint().height()
+                    h = height if self._cell else own
                     i.setGeometry(QRect(QPoint(x, y + (height - h) // 2), QSize(w, h)))
                 x += w + self.spacing()
             y += height
@@ -201,10 +202,74 @@ class Tile(QPushButton):
         return self.layout().totalHeightForWidth(width)
 
 
+class _Body(QWidget):
+    """What a page scrolls. Says so when its contents need another height."""
+
+    changed = Signal()
+
+    def event(self, event) -> bool:
+        if event.type() == event.Type.LayoutRequest:
+            self.changed.emit()
+        return super().event(event)
+
+    def needs(self, width: int) -> int:
+        lay = self.layout()
+        least = lay.totalMinimumSize().height()
+        return max(least, lay.totalHeightForWidth(width)) if lay.hasHeightForWidth() else least
+
+
+class _About(QLabel):
+    """A page's description: one line where it fits, else it wraps (a wrapping QLabel would ask for a narrow block)."""
+
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.setWordWrap(True)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt)
+        self.ensurePolished()
+        m = self.fontMetrics()
+        return QSize(m.horizontalAdvance(self.text()) + 4, m.height())
+
+
+class MoreBelow(QPushButton):
+    """A thin strip of its own under a page that goes on below: nobody has to guess that there's more, and it covers
+    nothing. At the end it leads back up."""
+
+    HIGH = 24
+    MARGIN = 24  # a page that's only this much too long hides nothing but its margin
+
+    def __init__(self, area: QScrollArea):
+        super().__init__()
+        self.setObjectName("moreBelow")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # the page itself scrolls with the keyboard
+        self.setFixedHeight(self.HIGH)
+        self.area = area
+        self.hide()
+        self.clicked.connect(self._go)
+        area.verticalScrollBar().rangeChanged.connect(self._update)
+        area.verticalScrollBar().valueChanged.connect(self._update)
+
+    def _at_end(self) -> bool:
+        bar = self.area.verticalScrollBar()
+        return bar.maximum() - bar.value() <= self.MARGIN
+
+    def _go(self) -> None:
+        bar = self.area.verticalScrollBar()
+        bar.setValue(0 if self._at_end() else bar.value() + max(80, self.area.viewport().height() - 60))
+
+    def _update(self, *_range) -> None:
+        longer = self.area.verticalScrollBar().maximum() - (0 if self.isHidden() else self.HIGH)  # without the strip
+        self.setVisible(longer > self.MARGIN)
+        self.setText(tr("Back to the top") + "  ⌃" if self._at_end() else tr("More below") + "  ⌄")
+
+
 class Pages(QTabWidget):
     """The window's pages. The sidebar picks one, so the tab bar is hidden. Each page scrolls when the window is
     too small for it, instead of pushing the window past the edge of the screen; its action bar (`page.footer`)
     stays below it."""
+
+    needs_changed = Signal()  # the page in view got longer or shorter
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -217,18 +282,20 @@ class Pages(QTabWidget):
         self._wanted_until.timeout.connect(self._forget_wanted)
 
     def add_page(self, page: QWidget, name: str, about: str, header: bool = True) -> None:
-        body = QWidget()
+        body = _Body()
+        body.changed.connect(self.needs_changed)
         lay = QVBoxLayout(body)
-        lay.setContentsMargins(26, 18, 26, 18)
+        lay.setContentsMargins(26, 14, 26, 14)
         lay.setSpacing(2)
         if header:
             title = QLabel(name)
             title.setObjectName("title")
-            text = QLabel(about)
-            text.setWordWrap(True)
+            text = _About(about)
             theme.tone(text, "muted")
-            lay.addWidget(title)
-            lay.addWidget(text)
+            head = FlowLayout(spacing=14)  # on one line when there's room: the page needs the height more
+            head.addWidget(title)
+            head.addWidget(text)
+            lay.addLayout(head)
             lay.addSpacing(8)
         if page.layout() is not None:
             page.layout().setContentsMargins(0, 0, 0, 0)
@@ -238,11 +305,13 @@ class Pages(QTabWidget):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(body)
         scroll.verticalScrollBar().rangeChanged.connect(self._show_wanted)
+        scroll.verticalScrollBar().rangeChanged.connect(self.needs_changed)
         holder = QWidget()
         column = QVBoxLayout(holder)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
         column.addWidget(scroll, 1)
+        column.addWidget(MoreBelow(scroll))
         if getattr(page, "footer", None) is not None:
             column.addWidget(page.footer)
         self._holder[page] = holder
@@ -266,6 +335,17 @@ class Pages(QTabWidget):
     def _forget_wanted(self) -> None:
         self._show_wanted()
         self._wanted = None
+
+    def missing(self, width: int) -> int:
+        """How much higher the page in view would have to be to show all of itself at this width (negative: room left)."""
+        area = self.currentWidget().findChild(QScrollArea) if self.currentWidget() else None
+        if area is None:
+            return 0
+        return max(area.widget().needs(width) - area.viewport().height(), area.verticalScrollBar().maximum() or -99999)
+
+    def needs(self, width: int) -> int:
+        area = self.currentWidget().findChild(QScrollArea) if self.currentWidget() else None
+        return area.widget().needs(width) if area is not None else 0
 
     def current_page(self) -> QWidget | None:
         return next((p for p, h in self._holder.items() if h is self.currentWidget()), None)
@@ -400,10 +480,15 @@ class ElidedLabel(QLabel):
 class LogDrawer(QWidget):
     """The live terminal (every command and its output) or the plain log, open unless the user hides it: a strip under
     the page, or a column next to it when the window is wide enough for both. Hidden, the newest line stays in view.
-    It lives in a splitter, which gives it room of its own; the size and the choice are remembered."""
+    It lives in a splitter, which gives it room of its own; the size and the choice are remembered.
+
+    The page comes first: what it needs to show everything, the terminal gives up, down to its least size, and folds
+    to its one line when even that isn't enough. It opens again on the next page that leaves room. When the user or
+    a job opens it on such a page it stays open there, and the page scrolls."""
 
     BESIDE = 1460  # window width from which the terminal goes next to the page
     LOW, NARROW = 120, 380  # the least it needs: under the page, next to it
+    PAGE = 940  # next to it, the page gets this width before the terminal gets more than its least
 
     def __init__(self, export_btn: QPushButton):
         super().__init__()
@@ -417,6 +502,11 @@ class LogDrawer(QWidget):
         self.toggle = QPushButton(tr("Show terminal"))
         self.toggle.setObjectName("link")
         self.toggle.setCheckable(True)
+        self.open = False  # wanted, by the user or a job; it may be folded all the same
+        self.insist = False  # opened by hand (or a job) on this page: not folded here
+        self.pages: Pages | None = None
+        self._arranging = False
+        self._last: tuple = ()  # what the last arrangement was made for
         self.toggle.toggled.connect(self._toggled)
         self.toggle.clicked.connect(lambda on: settings.put("terminal_open", on))  # the user's choice, not a job's
         self.last = ElidedLabel()
@@ -459,6 +549,8 @@ class LogDrawer(QWidget):
         lay.addWidget(self.box, 1)
         self._save_size = QTimer(self, interval=400, singleShot=True)
         self._save_size.timeout.connect(self._remember_size)
+        self._soon = QTimer(self, interval=0, singleShot=True)
+        self._soon.timeout.connect(self.arrange)
         self._fit()
 
     def _pick(self, log: bool) -> None:
@@ -477,18 +569,74 @@ class LogDrawer(QWidget):
     def beside(self) -> bool:
         return self.split is not None and self.split.orientation() == Qt.Orientation.Horizontal
 
-    def start(self) -> None:
+    def start(self, pages: Pages) -> None:
         """In its splitter: as the user left it, open the first time."""
-        self.split.splitterMoved.connect(lambda *_: self._save_size.start())
+        self.pages = pages
+        self.split.splitterMoved.connect(self._moved)
+        pages.currentChanged.connect(self._other_page)
+        pages.needs_changed.connect(self._soon.start)
         self.toggle.setChecked(settings.get("terminal_open", True) is not False)
+        self.insist = False
+
+    def _moved(self, *_where) -> None:
+        self.insist = True  # by hand: it stays like that on this page
+        self._save_size.start()
+
+    def _other_page(self, *_index) -> None:
+        self.insist = False
+        self._soon.start()
 
     def place(self, window_width: int) -> None:
         """Next to the page or under it: called when the window's size changes."""
-        beside = self.toggle.isChecked() and window_width >= self.BESIDE - (60 if self.beside else 0)  # no flicker
+        beside = self.open and window_width >= self.BESIDE - (60 if self.beside else 0)  # no flicker
         if self.split is not None and beside != self.beside:
             self.split.setOrientation(Qt.Orientation.Horizontal if beside else Qt.Orientation.Vertical)
             self._fit()
-            self._apply_size()
+        self.arrange()
+
+    def arrange(self) -> None:
+        """Share the room: the page what it needs, the terminal the rest."""
+        split = self.split
+        if split is None or self._arranging or not self.isVisible():
+            return
+        self._arranging = True
+        try:
+            total = split.width() if self.beside else split.height()
+            bar = self.bar.sizeHint().height()
+            own = bar
+            if self.open:
+                saved = settings.get("terminal_size", {})
+                saved = saved.get("beside" if self.beside else "under") if isinstance(saved, dict) else None
+                own = saved if isinstance(saved, int) else round(total * 0.36) if self.beside else 180
+                own = max(self._narrow() if self.beside else self.LOW, min(own, total // 2))  # the page keeps half
+                own_wish = own
+                if self.insist:
+                    self._last = ()
+                elif self.beside:
+                    own = max(self._narrow(), min(own, total - self.PAGE))
+                elif self.pages is not None:
+                    have = split.sizes()[1]
+                    room = have - self.pages.missing(split.width())  # what the page doesn't need
+                    own = min(own, room) if room >= self.LOW else bar
+                    now = (split.size(), self.pages.currentIndex(), self.pages.height() + have, own_wish,
+                           self.pages.needs(split.width()))
+                    if now == self._last and own > have:  # nothing changed but our own arrangement: no to and fro
+                        own = have
+                    self._last = now
+            self._show(own > bar)
+            if abs(split.sizes()[1] - own) > 1:
+                split.setSizes([max(0, total - own), own])
+        finally:
+            self._arranging = False
+
+    def _show(self, on: bool) -> None:
+        """Open or folded: the look only, what the user wants stays."""
+        if self.toggle.isChecked() != on:
+            self.toggle.blockSignals(True)
+            self.toggle.setChecked(on)
+            self.toggle.blockSignals(False)
+            self._dress()
+        self._fit()
 
     def _narrow(self) -> int:
         return max(self.NARROW, self.bar.minimumSizeHint().width())
@@ -499,20 +647,6 @@ class LogDrawer(QWidget):
         self.setMinimumSize(self._narrow() if on and self.beside else 0, self.LOW if on and not self.beside else 0)
         self.setMaximumHeight(free if on else self.bar.sizeHint().height())
 
-    def _apply_size(self) -> None:
-        split = self.split
-        if split is None:
-            return
-        total = split.width() if self.beside else split.height()
-        if not self.toggle.isChecked():
-            own = self.bar.sizeHint().height()
-        else:
-            saved = settings.get("terminal_size", {})
-            saved = saved.get("beside" if self.beside else "under") if isinstance(saved, dict) else None
-            own = saved if isinstance(saved, int) else round(total * 0.36) if self.beside else 180
-            own = max(self._narrow() if self.beside else self.LOW, min(own, total // 2))  # the page keeps half
-        split.setSizes([max(0, total - own), own])
-
     def _remember_size(self) -> None:
         if self.toggle.isChecked():
             saved = settings.get("terminal_size", {})
@@ -520,6 +654,13 @@ class LogDrawer(QWidget):
                                            "beside" if self.beside else "under": self.split.sizes()[1]})
 
     def _toggled(self, on: bool) -> None:
+        self.open = self.insist = on
+        self._dress()
+        self._fit()
+        self.place(self.window().width())
+
+    def _dress(self) -> None:
+        on = self.toggle.isChecked()
         self.box.setVisible(on)
         self.toggle.setText(tr("Hide terminal") if on else tr("Show terminal"))
         for b in (self.terminal_btn, self.log_btn):
@@ -527,15 +668,14 @@ class LogDrawer(QWidget):
         self._pick(self.log_btn.isChecked())
         self.last.quiet = on  # the terminal has it
         self.last.set_full(self.last.toolTip())
-        if self.split is not None:
-            self.place(self.window().width())
-        self._fit()
-        self._apply_size()
 
     def open_terminal(self) -> None:
         """An operation starts: show what it does."""
         self.terminal_btn.setChecked(True)
-        self.toggle.setChecked(True)
+        if self.toggle.isChecked():
+            self.insist = True
+        else:
+            self.toggle.setChecked(True)
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt): the splitter has its real size from now on
         super().showEvent(event)
@@ -543,7 +683,6 @@ class LogDrawer(QWidget):
 
     def _shown(self) -> None:
         self.place(self.window().width())
-        self._apply_size()
 
     def changeEvent(self, event) -> None:  # noqa: N802 (Qt): another font: the bar's height changes with it
         super().changeEvent(event)

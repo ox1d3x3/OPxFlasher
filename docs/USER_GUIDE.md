@@ -927,6 +927,9 @@ paste the new command). OPxFlasher's log tells you when that's needed.
   links, support links, licence and credits. **Copy details** copies the version and system details
   for a bug report.
 - **Appearance** (*Tools → Appearance*): dark, light, or the same as the system.
+- **Interface size** (*Tools → Interface size*): automatic fits the interface to the screen, so every page shows all of
+  its options on a 1080p laptop, whatever Windows' own scaling is. Pick 80% to 150% if you like it smaller or bigger.
+  The window opens as big as suits the screen the first time, and after that where you left it.
 - **adb and fastboot:** built in to the portable .exe / AppImage (platform-tools 37.0.3) and set up for
   your user on the first start; a newer OPxFlasher brings them up to date. If a phone's bootloader refuses
   the new fastboot (nothing is written then), the flash carries on with the tested 35.0.2 by itself.
@@ -941,7 +944,7 @@ paste the new command). OPxFlasher's log tells you when that's needed.
 - **Terminal** (always open, in its own space: under the page, or next to it when the window is wide; drag its edge
   to resize, **Hide terminal** to close it, both remembered): every adb and fastboot command OPxFlasher runs, live
   with its output, and OPxFlasher's own messages in between. It opens by itself when a backup or flash starts;
-  drag its top edge to resize it. The windows that download, verify, build a ROM or fix the bootloader have one
+  on a page that needs the room it gets smaller or folds to one line, and opens again on the next page. The windows that download, verify, build a ROM or fix the bootloader have one
   too. Long answers are cut after 40 lines, and a question repeated while waiting is shown once. **Log** next to
   it shows OPxFlasher's messages only.
 - **Export log...** (next to it): saves the log, the terminal, app/OS versions, phone details and the

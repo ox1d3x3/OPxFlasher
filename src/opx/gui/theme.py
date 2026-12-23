@@ -103,7 +103,7 @@ QLabel[fill="warn"] { background: $fill_warn; color: $on_fill; }
 QLabel[fill="bad"] { background: $fill_bad; color: $on_fill; }
 QLabel[fill="info"] { background: $fill_info; color: $on_fill; }
 QLabel[fill="ask"] { background: $fill_ask; color: $on_fill; }
-QLabel#banner { border-radius: 10px; padding: 10px 14px; }
+QLabel#banner { border-radius: 10px; padding: 7px 14px; }
 QLabel#title { font-size: 20pt; font-weight: 700; }
 QLabel#deviceName { font-size: 18pt; font-weight: 700; }
 QLabel#heading { font-size: 12pt; font-weight: 600; }
@@ -154,6 +154,8 @@ QFrame#routeCard[blocked="true"] { border-style: dashed; }
 QFrame#routeCard QRadioButton { font-weight: 600; }
 QLabel#routeBadge { color: white; background: $highlight; border-radius: 8px; padding: 1px 8px; font-size: 8pt; font-weight: 700; }
 
+QPushButton#moreBelow { background: $sidebar; border: none; border-top: 1px solid $line; border-radius: 0; padding: 0; color: $soft; font-size: 9pt; }
+QPushButton#moreBelow:hover { color: $text; }
 QFrame#actionBar { background: $window; border-top: 1px solid $line; }
 QFrame#downloadsPanel { background: $sidebar; border: 1px solid $line_strong; border-radius: 12px; }
 QFrame#downloadCard { background: $card; border: 1px solid $line; border-radius: 10px; }
