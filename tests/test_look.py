@@ -473,6 +473,12 @@ def test_terminal_opens_for_a_backup_and_is_exported(styled, tmp_path, monkeypat
     with zipfile.ZipFile(tmp_path / "log.zip") as zf:
         text = zf.read("terminal.txt").decode()
     assert "$ adb exec-out" in text and "FAKE0001" not in text
+    # in the order it happened: a message before the commands it announces, a result after them
+    name = win.table.item(0, 0).text()
+    text = text[text.rindex("Backing up "):]  # the terminal is shared: earlier tests' backups are in it too
+    at = [text.index(t) for t in ("Backing up ", "$ adb exec-out", f"Verifying {name}", f"{name}: ok")]
+    assert at == sorted(at), text
+    assert text.count(f"{name}: ok") == 1 == win.log.toPlainText().count(f"{name}: ok")
 
 
 def test_the_terminal_keeps_steps_and_commands_in_order(styled, fb_state, tmp_path, monkeypatch):

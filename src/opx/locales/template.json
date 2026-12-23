@@ -614,6 +614,7 @@
     "This flash changes region: data must be formatted, which needs the PC route.": "",
     "This phone has NOT installed any update since this backup": "",
     "This phone was converted from another region: also write my own network files from my backup (Network essentials or Critical)": "",
+    "This phone's bootloader is already unlocked.": "",
     "This phone's hardware:": "",
     "This usually takes a few seconds.": "",
     "Tick:": "",

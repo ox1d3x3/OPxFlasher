@@ -872,6 +872,28 @@ def test_gui_ai_debloat(window, monkeypatch, tmp_path):
     assert not state["com.heytap.browser"]["removed"] and not state["com.oplus.games"]["removed"]
 
 
+def test_gui_a_rooted_phone_that_hides_its_unlocked_bootloader(window, monkeypatch):
+    """A real OnePlus 13: Android says green / locked, its bootloader says unlocked: yes."""
+    import json
+    import os
+    from pathlib import Path
+
+    from opx.gui import unlock_dialog
+
+    app, win = window
+    f = Path(os.environ["FAKE_DEVICE_DIR"]) / "props.json"
+    f.write_text(json.dumps({**json.loads(f.read_text()), "ro.boot.verifiedbootstate": "green",
+                             "ro.boot.flash.locked": "1"}))
+    win.refresh_devices()
+    settle(app)
+    assert win.info_labels["bootloader"].text() == "Unlocked (hidden from apps)"
+    said = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: said.append(a[2]))
+    monkeypatch.setattr(unlock_dialog, "UnlockDialog", None)  # no countdown, and no restart into the bootloader
+    win.unlock_bootloader()
+    assert "already unlocked" in said[0]
+
+
 def test_gui_connects_ai_programs(window, monkeypatch, tmp_path):
     import json
 

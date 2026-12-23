@@ -104,6 +104,14 @@ def test_a_rooted_phone_is_never_ready_and_the_list_says_what_differs(adb, phone
     assert sorted(rep.custom) == ["init_boot", "my_region"] and rep.unproved == ["abl"]
 
 
+def test_what_android_says_about_the_bootloader_isnt_the_truth():
+    says = {"ro.boot.flash.locked": "1", "ro.boot.vbmeta.device_state": "locked"}
+    for rooted, words in ((True, "Unlocked. Android says it's locked"), (False, "Only the bootloader itself knows")):
+        rep = lockcheck.LockReport("rom.zip")
+        lockcheck._state(rep, says, rooted)
+        assert words in rep.findings[0].text
+
+
 def test_nothing_is_written_while_checking(adb, phone, tmp_path):
     before = {p: p.read_bytes() for d in ("by-name", "mapper") for p in (phone / d).iterdir()}
     run(adb, make_rom(tmp_path))
