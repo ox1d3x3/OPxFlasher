@@ -26,7 +26,7 @@ class Client:
     title: str
     how: str  # "json", "toml": we add the entry; "command": the user pastes a command
     after: str  # what to do once it's added
-    asks: bool = True  # the program asks its user before a tool changes something
+    asks: bool = True  # the user is asked in the program itself; False: OPxFlasher shows its own window
     local: bool = False  # runs models on this PC
 
 
@@ -37,7 +37,7 @@ CLIENTS = [
                                                            "app. The app, the command line and the editor extension "
                                                            "share this setting."),
     Client("lmstudio", "LM Studio", "json", "Turn on opxflasher under Program > Integrations and pick a model that can "
-                                            "use tools.", local=True),
+                                            "use tools.", asks=False, local=True),
     Client("anythingllm", "AnythingLLM", "json", "Open Agent Skills and press Refresh. In a chat, start with @agent.",
            asks=False, local=True),
     Client("hermes", "Hermes Agent", "command", "Say yes to the tools it finds, then /reload-mcp in Hermes.",
@@ -103,7 +103,8 @@ def installed(c: Client) -> bool:
 
 
 def entry(c: Client) -> dict:
-    """command + args. Programs that run tools without asking get --confirm: then OPxFlasher asks."""
+    """command + args. --confirm: OPxFlasher shows the apps and asks. For programs that run tools without asking, and
+    for local models: LM Studio does ask, but shows only the call, and a small model may not have shown the list."""
     cmd = server_command()
     return {"command": cmd["command"], "args": cmd["args"] + ([] if c.asks else ["--confirm"])}
 

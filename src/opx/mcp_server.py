@@ -13,8 +13,8 @@ What makes it work for small local models too:
 - Arguments are read generously: "true", "a, b" and JSON in a string all work.
 
 What it never leaves to the AI: protected apps, the keyboard / home screen / phone / messages app in use, and
-apps that run as Android itself and that nobody has checked. With --confirm OPxFlasher asks the user itself,
-for programs that run tools without asking.
+apps that run as Android itself and that nobody has checked. Before removing, OPxFlasher asks the user itself, with
+the list of apps: through the program when that can pass on a question, with --confirm else in a window of its own.
 """
 
 from __future__ import annotations
@@ -326,8 +326,11 @@ class Server:
         if s.access.usable and ap.op_debloater_status(s.adb) == "ready":
             out["op_debloater"] = ("Installed on this phone. Offer it: send_to_op_debloater with run=true removes them "
                                    "with the module, so they stay gone after system updates.")
-        if not s.props.get("ro.build.version.oplusrom"):
-            out["note"] = "OPxFlasher's lists are made for ColorOS / OxygenOS: on this phone they cover only a part."
+        out["about_the_lists"] = "Made for ColorOS 16 (China) and still drafts: tell the user" + (
+            "." if s.props.get("ro.build.version.oplusrom") else ", and that this phone runs something else.")
+        if not used:
+            out["not_checked"] = ("The phone didn't say which keyboard, home screen, phone and messages app it uses. If "
+                                  "one of those is in the list, ask the user whether they use it.")
         return out
 
     def _new_preview(self, s, todo: list[str], optional: list[str] | None = None,
@@ -411,6 +414,8 @@ class Server:
         for p in plan:
             if p.removable and p.package in core and p.package not in advice.catalog():
                 refused[p.package] = "runs as Android itself and isn't in OPxFlasher's lists: too risky"
+            elif p.removable and not core and p.package not in advice.catalog():
+                refused[p.package] = "not in OPxFlasher's lists, and the phone didn't say whether it's part of Android"
             elif p.removable:
                 todo.append(p.package)
         out: dict = {"phone": s.props.get("ro.product.model", ""), "will_remove": [advice.describe(p) for p in todo]}
@@ -486,7 +491,8 @@ class Server:
         if not user_agreed:
             raise ToolError("The user has to agree first: show them the list, wait for a yes, then call this again with "
                             "user_agreed=true.")
-        if not self.confirm or entry.get("approved") == sorted(packages):
+        # a program's own "allow this tool?" shows a preview_id, not the apps: where it can pass on a question, we ask
+        if not (self.confirm or self.can_ask and self.request) or entry.get("approved") == sorted(packages):
             return None
         answer = self._ask_user(pid, entry.get("model", ""), packages, [p for p in packages if p in entry["own"]])
         if answer == "yes":

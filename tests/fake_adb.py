@@ -88,6 +88,8 @@ def run_unprivileged(cmd: str, out) -> int | None:
         f = ROOT / "uname"
         out.write((f.read_text() if f.exists() else "6.6.30-android15-8-o-g1a2b3c4d").strip().encode() + b"\n")
         return 0
+    if os.environ.get("FAKE_SILENT") and (cmd.startswith("echo KEYBOARD") or cmd == "pm list packages -U"):
+        return 0  # a phone that doesn't answer these
     if cmd.startswith("echo KEYBOARD"):  # apps in use as the keyboard, home screen ... ("role" in packages.json)
         for role in ("KEYBOARD", "HOME", "DIALER", "SMS", "BROWSER"):
             held = [n for n, st in packages().items() if st.get("role") == role and not st["removed"]]

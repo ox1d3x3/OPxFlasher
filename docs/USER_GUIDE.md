@@ -858,13 +858,16 @@ the phone is plugged into.
 |---|---|---|
 | Claude Desktop | one click | Claude |
 | Codex, ChatGPT desktop app | one click | Codex |
-| LM Studio | one click | LM Studio |
+| LM Studio | one click | OPxFlasher, in a window on this PC with the list of apps |
 | Cursor | one click | Cursor |
 | AnythingLLM | one click | OPxFlasher, in a window on this PC |
 | Claude Code | paste a command | Claude Code |
 | Hermes Agent | paste a command | OPxFlasher, through Hermes (in its chat, Telegram and Discord too) |
 | OpenClaw | paste a command | OPxFlasher, in a window on this PC |
 | Any other MCP program | **Copy config** | OPxFlasher |
+
+Where a program can pass on a question (Codex, Claude Code and Hermes do), OPxFlasher's own question with the list
+of apps appears there.
 
 A settings file is only added to; the old one stays next to it as `.bak`. If you told a program to always
 allow a tool, it won't ask you again.
