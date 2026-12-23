@@ -106,6 +106,19 @@ def test_fix_with_root(adb, fastboot, broken, fb_state, tmp_path):
     assert "Bootloader fastboot is back." in said
 
 
+def test_root_way_needs_an_unlocked_bootloader_and_root_is_no_proof(adb, fastboot, broken, fb_state, tmp_path):
+    """GhostLock (CVE-2026-43499) and others root a locked phone: a wrong abl there can't be repaired."""
+    f = broken / "props.json"
+    f.write_text(json.dumps({**json.loads(f.read_text()), "ro.boot.verifiedbootstate": "green"}))
+    before = (broken / "by-name" / "abl_a").read_bytes()
+    with pytest.raises(fx.FixBootError, match="Nothing was written.*fastbootd way"):
+        fx.run_root(adb, fastboot, OP13, images(tmp_path), tmp_path / "saved", lambda s: None, wait=20)
+    log = (tmp_path / "commands.log").read_text()
+    assert "of=" not in log and " push " not in log and (broken / "by-name" / "abl_a").read_bytes() == before
+    (broken / "bootconfig").write_text('androidboot.vbmeta.device_state = "unlocked\n')  # only hidden from apps
+    assert fx.run_root(adb, fastboot, OP13, images(tmp_path), tmp_path / "saved", lambda s: None, wait=20)
+
+
 def test_root_write_that_doesnt_read_back_stops(adb, fastboot, broken, fb_state, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_DD_CORRUPT", "abl_b")
     with pytest.raises(fx.FixBootError, match="doesn't read back"):

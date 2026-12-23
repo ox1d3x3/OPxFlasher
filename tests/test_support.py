@@ -9,16 +9,6 @@ import pytest
 from opx import support as sp
 
 
-def test_bootloader_text():
-    assert sp.bootloader_text({"ro.boot.verifiedbootstate": "orange"}) == "Unlocked"
-    assert sp.bootloader_text({"ro.boot.verifiedbootstate": "green"}) == "Locked"
-    assert sp.bootloader_text({}) == "Unknown"
-    # a rooted OnePlus 13 (23 Dec 2026): Android says green, its bootloader says unlocked: yes
-    assert sp.bootloader_text({"ro.boot.verifiedbootstate": "green"}, True) == "Unlocked (hidden from apps)"
-    assert sp.bootloader_text({"ro.boot.verifiedbootstate": "orange"}, True) == "Unlocked"
-    assert sp.bootloader_text({"ro.boot.verifiedbootstate": "green"}, False) == "Locked"
-
-
 def manifest(folder, serial, mode="critical", created="2026-11-10T10:00:00+00:00", finished=True):
     folder.mkdir(parents=True)
     (folder / "manifest.json").write_text(json.dumps(

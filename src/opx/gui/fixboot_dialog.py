@@ -92,7 +92,7 @@ class FixBootDialog(Dialog):
         how = QGroupBox(tr("How to write them"))
         hl = QVBoxLayout(how)
         self.via_fastbootd = QRadioButton(tr("fastbootd from the PC (unlocked bootloader, no root needed)"))
-        self.via_root = QRadioButton(tr("Root over adb (KernelSU / Magisk): your current images are saved to the "
+        self.via_root = QRadioButton(tr("Root over adb (unlocked bootloader, KernelSU / Magisk): your current images are saved to the "
                                         "PC first, and every write is read back"))
         self.via_fastbootd.setChecked(True)
         for b in (self.via_fastbootd, self.via_root):

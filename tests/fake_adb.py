@@ -217,6 +217,10 @@ def run(cmd: str, root: bool) -> int:
     if not root:
         sys.stderr.write("Permission denied\n")
         return 1
+    if cmd.startswith("grep -ohs -e androidboot.verifiedbootstate"):
+        f = ROOT / "bootconfig"  # what the bootloader told the kernel; missing = hidden
+        out.write(f.read_bytes() if f.exists() else b"")
+        return 0
     if cmd == "dmesg":
         out.write(b"[    0.000000] Booting Linux on physical CPU 0x0 serial FAKE0001\n")
         return 0
