@@ -40,13 +40,13 @@ class ImageTab(QWidget):
         self.plan: fl.FlashPlan | None = None
         layout = QVBoxLayout(self)
 
-        intro = QLabel(tr("Pick what you want to flash and the form below is filled in; you only choose the file. "
-                          "Partitions inside 'super' (system, vendor, ...) need a full ROM flash instead."))
+        intro = QLabel(tr("Pick one and choose its file. Partitions inside 'super' (system, vendor ...) need a full "
+                          "ROM flash."))
         intro.setWordWrap(True)
         theme.tone(intro, "muted")
         layout.addWidget(intro)
 
-        tiles = FlowLayout(spacing=10, cell=244)
+        tiles = FlowLayout(spacing=10, cell=222)
         self.rec_btn = Tile("recovery", tr("Install AERA recovery..."),
                             tr("Load the zip you downloaded; checked, then to both slots"), checkable=False)
         self.rec_btn.setToolTip(tr("Load the AERA (or other custom recovery) zip you downloaded from its official "
@@ -111,13 +111,14 @@ class ImageTab(QWidget):
                                      "written; identity partitions, the bootloader chain and wrong images are still "
                                      "refused."))
         self.no_backup.toggled.connect(self._no_backup_toggled)
-        form.addWidget(self.no_backup)
 
         self.verity = QCheckBox(tr("Disable verity and verification (vbmeta only; some custom kernels need it)"))
-        form.addWidget(self.verity)
         self.reboot_after = QCheckBox(tr("Reboot to Android afterwards"))
         self.reboot_after.setChecked(True)
-        form.addWidget(self.reboot_after)
+        ticks = FlowLayout(spacing=16)
+        for w in (self.no_backup, self.reboot_after, self.verity):
+            ticks.addWidget(w)
+        form.addLayout(ticks)
         layout.addWidget(box)
 
         self.check_btn = QPushButton(tr("Check"))

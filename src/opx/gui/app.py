@@ -45,7 +45,7 @@ from opx import hardware as hwm
 from opx import plan as pn
 from opx import reboot as rb
 from opx import root as rootmod
-from opx.gui import theme
+from opx.gui import screen, theme
 from opx.gui.apps_tab import AppsTab
 from opx.gui.boxes import QCheckBox, QRadioButton
 from opx.gui.build_page import BuildPage
@@ -152,6 +152,7 @@ class MainWindow(QMainWindow):
         self.downloads = DownloadManager(self, say=self.say, whisper=feed().console.note,
                                          files_in_use=self._files_in_use)
         self.downloads.finished.connect(self._download_finished)
+        self.placed = False  # main() puts the window in place; then its size and place are remembered
         self._build_ui()
         self._update_buttons()
 
@@ -596,7 +597,7 @@ class MainWindow(QMainWindow):
         split.addWidget(self.log_drawer)
         split.setStretchFactor(0, 1)  # a bigger window is for the page; the terminal keeps its size
         split.setStretchFactor(1, 0)
-        self.log_drawer.start()
+        self.log_drawer.start(self.tabs)
         main.addWidget(split, 1)
         layout.addLayout(main, 1)
         theme.notifier.changed.connect(self._appearance_changed)
@@ -698,6 +699,16 @@ class MainWindow(QMainWindow):
             self.look_group.addAction(a)
             look.addAction(a)
             self.look_acts[code] = a
+        size = tools.addMenu(tr("Interface size"))
+        self.size_group = QActionGroup(self)
+        self.size_acts: dict[int | None, QAction] = {}
+        for percent in (None, *screen.SIZES):
+            a = QAction(f"{percent}%" if percent else tr("Automatic (fits the screen)"), self, checkable=True)
+            a.setChecked(percent == screen.chosen())
+            a.triggered.connect(lambda _c=False, p=percent: self.set_interface_size(p))
+            self.size_group.addAction(a)
+            size.addAction(a)
+            self.size_acts[percent] = a
         self.notify_act = QAction(tr("Notify me when a job is done"), self, checkable=True)
         self.notify_act.setChecked(self.notifier.enabled)
         self.notify_act.toggled.connect(lambda on: settings.put("notify", on))
@@ -722,6 +733,10 @@ class MainWindow(QMainWindow):
         act(help_menu, tr("Releases page"), web(about.RELEASES_URL))
         help_menu.addSeparator()
         act(help_menu, tr("About OPxFlasher"), self.show_about)
+
+    def set_interface_size(self, percent: int | None) -> None:
+        settings.put("interface_size", percent)
+        QMessageBox.information(self, tr("Interface size"), tr("Restart OPxFlasher to use the new size."))
 
     def show_about(self) -> None:
         from opx.gui.about_dialog import AboutDialog
@@ -972,9 +987,10 @@ class MainWindow(QMainWindow):
 
     def _show_banner(self, text: str, level: str) -> None:
         theme.fill(self.banner, {"danger": "bad", "warning": "warn"}.get(level, "info"))
-        self.banner_gap.setContentsMargins(26, 16 if text else 0, 26, 0)
+        self.banner_gap.setContentsMargins(26, 10 if text else 0, 26, 0)
         self.banner.setText(text)
         self.banner.setVisible(bool(text))
+        self.tabs.needs_changed.emit()  # the page has less room, or more
 
     def _invalidate_plan(self) -> None:
         self.plan = None
@@ -1713,6 +1729,8 @@ class MainWindow(QMainWindow):
                                     QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Close:
                 event.ignore()
                 return
+        if self.placed:
+            screen.remember_window(self)
         self.notifier.close()
         self.downloads.shutdown()
         super().closeEvent(event)
@@ -2554,6 +2572,7 @@ def smoke_test_tools() -> bool:
 
 def main() -> int:
     set_windows_app_id()  # must run before the first window is created
+    scale = screen.apply_scale()  # and this before the application is
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("OPxFlasher")
     app.setDesktopFileName("opxflasher")
@@ -2571,8 +2590,13 @@ def main() -> int:
         ok = not app.windowIcon().isNull() and win.windowTitle().startswith("OPxFlasher") and theme.FONT in app.styleSheet()
         if getattr(sys, "frozen", False):
             ok = smoke_test_tools() and ok
+        area = app.primaryScreen().availableGeometry()
+        print(f"interface: {scale:.0%}, work area {area.width()} x {area.height()}, "
+              f"Windows says {screen.windows_screen()}", flush=True)
         print("smoke test", "ok" if ok else "FAILED", flush=True)
         return 0 if ok else 1
+    screen.place_window(win)
+    win.placed = True
     win.show()
     QTimer.singleShot(0, win.start_up)  # once the window is on screen
     return app.exec()

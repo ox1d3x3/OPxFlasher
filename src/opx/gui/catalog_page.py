@@ -6,7 +6,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -74,6 +74,14 @@ SORT_KEYS = (version_key, lambda r: region_name(region_of(r)), lambda r: r.model
 NEWEST_FIRST = (0, 3, 4, 5)  # the first click on these: the biggest on top
 
 
+ROWS_HEIGHT = 150  # four ROMs at least; all the room the page has over is the table's
+
+
+class _Table(QTableWidget):
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt): not Qt's 192, which the page would reserve
+        return QSize(super().sizeHint().width(), ROWS_HEIGHT)
+
+
 class CatalogPage(QWidget):
     def __init__(self, win):
         super().__init__()
@@ -113,13 +121,13 @@ class CatalogPage(QWidget):
         self.region_btns: dict[str, QPushButton] = {}
         layout.addLayout(self.regions)
 
-        self.table = QTableWidget(0, len(COLUMNS))
+        self.table = _Table(0, len(COLUMNS))
         theme.table(self.table)
         self.table.setHorizontalHeaderLabels([tr(c) for c in COLUMNS])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setMinimumHeight(210)
+        self.table.setMinimumHeight(ROWS_HEIGHT)
         self.table.verticalHeader().setDefaultSectionSize(32)
         head = self.table.horizontalHeader()
         head.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
@@ -147,8 +155,10 @@ class CatalogPage(QWidget):
                                          "on the phone after flashing it."))
         self.keep_logo = KeepLogo()
         make_lay.addLayout(tiles)
-        make_lay.addWidget(self.keep_recovery)
-        make_lay.addWidget(self.keep_logo)
+        keep = FlowLayout(spacing=16)
+        keep.addWidget(self.keep_recovery)
+        keep.addWidget(self.keep_logo)
+        make_lay.addLayout(keep)
         # Android 17 OnePlus 13 zips: China hardware (PJZ110, also converted) keeps its own abl / engineering_cdt
         self.hw_label = QLabel(tr("Recovery zip for:"))
         self.hw_cn = QRadioButton(tr("China hardware (PJZ110, also converted to Global)"))
