@@ -846,13 +846,54 @@ after OTAs and has a boot-loop guard. OPxFlasher speaks its list format:
   `.list` pair the module imports.
 - OPxFlasher imports the module's exports too (**Import recommendations**).
 
-### Claude Desktop
+### Let an AI do it
 
-**Use with Claude Desktop...** adds OPxFlasher to Claude Desktop as an MCP server (or copies the
-config to paste yourself; `opx mcp --install` / `--print-config`). Restart Claude Desktop, connect the
-phone with USB debugging on, and ask Claude to look at your apps. It can list phones, scan the apps,
-explain them, preview a debloat, apply it (Claude Desktop asks you first) and restore. It can't
-flash, wipe or reboot anything; protected apps stay protected, and every removal needs a preview.
+Connect your AI once. From then on, plug in the phone (USB debugging on) and say **"Debloat my phone"**.
+It works with cloud and local models, in every program that speaks MCP. The program has to run on the PC
+the phone is plugged into.
+
+**Apps > Let an AI do it...** lists the programs OPxFlasher knows and connects them:
+
+| Program | How | Who asks you before apps are removed |
+|---|---|---|
+| Claude Desktop | one click | Claude |
+| Codex, ChatGPT desktop app | one click | Codex |
+| LM Studio | one click | LM Studio |
+| Cursor | one click | Cursor |
+| AnythingLLM | one click | OPxFlasher, in a window on this PC |
+| Claude Code | paste a command | Claude Code |
+| Hermes Agent | paste a command | OPxFlasher, through Hermes (in its chat, Telegram and Discord too) |
+| OpenClaw | paste a command | OPxFlasher, in a window on this PC |
+| Any other MCP program | **Copy config** | OPxFlasher |
+
+A settings file is only added to; the old one stays next to it as `.bak`. If you told a program to always
+allow a tool, it won't ask you again.
+
+**What the AI gets.** It doesn't have to know a single package name: OPxFlasher checks the phone and gives it
+its own advice, from the built-in lists above. That's what can go, what each app does, what to be careful with
+and what to ask you. It's short enough for small local models. Then:
+
+1. It shows you the list and asks what you use. "Keep the wallet and the browser" is enough.
+2. You say yes, and the program or OPxFlasher asks you once more.
+3. The apps are removed, and OPxFlasher checks on the phone that they're gone.
+4. "Bring back the reader" or "undo it" puts apps back.
+
+**What it can't do**, whatever it's told: flash, wipe or reboot; remove a protected app; remove the keyboard,
+home screen, phone or messages app you're using; or remove an app that runs as part of Android and that nobody
+has checked. Apps installed from a store can be removed too, but to have those back you install them again; you're
+told before.
+
+**Tips for local models**
+
+- Pick a model that can use tools, and give it at least 8,000 tokens of context (16,000 is better).
+- In AnythingLLM, start the message with `@agent`.
+- Hermes in WSL2: use the path as WSL sees it, `/mnt/c/...`, for OPxFlasher.exe.
+- To let an agent work without OPxFlasher's question, take `--confirm` out of its OPxFlasher entry. Then nothing
+  but the AI itself stands between a wrong idea and your apps.
+
+**After updating OPxFlasher:** the file name has the version in it, so your AI still starts the old one. Open
+**Let an AI do it...** and press **Update** (for Claude Code, Hermes and OpenClaw: remove the server there, then
+paste the new command). OPxFlasher's log tells you when that's needed.
 
 ## Diagnostics
 

@@ -1287,22 +1287,44 @@ def cmd_edl_info(args) -> int:
     return 0
 
 
-def cmd_mcp(args) -> int:
-    from opx import mcp_server
+def cmd_mcp_ask(_args) -> int:
+    try:
+        from opx.gui.ask_window import main as ask
+    except ImportError:
+        print("The window needs PySide6: pip install opxflasher[gui]", file=sys.stderr)
+        return 3
+    return ask()
 
-    if args.print_config:
-        print(mcp_server.config_snippet())
+
+def cmd_mcp(args) -> int:
+    from opx import ai_clients, mcp_server
+
+    if args.clients:
+        words = {"connected": "connected", "old": "starts another OPxFlasher: opx mcp --install {key}",
+                 "ready": "found, not connected", "missing": "not found on this PC", "": "found"}
+        for c in ai_clients.CLIENTS:
+            print(f"{c.key:<13}{c.title:<29}{words[ai_clients.state(c)].format(key=c.key)}")
         return 0
-    if args.install:
+    if args.print_config or args.install:
         try:
-            path, backup = mcp_server.add_to_claude_desktop()
+            c = ai_clients.client(args.print_config or args.install)
+        except ValueError as e:
+            print(e)
+            return 2
+        if args.print_config or c.how == "command":
+            print(ai_clients.snippet(c))
+            if args.install:
+                print(f"\n{c.title} adds servers itself: run the command above in a terminal. {c.after}")
+            return 0
+        try:
+            path, backup = ai_clients.add(c)
         except (OSError, ValueError) as e:
-            print(f"Couldn't update Claude Desktop's config: {e}")
-            return 1
-        print(f"Added OPxFlasher to {path}" + (f" (old file kept as {backup.name})" if backup else ""))
-        print("Restart Claude Desktop to load it.")
+            print(f"Couldn't update {c.title}'s settings: {e}")
+            return 2
+        print(f"Added OPxFlasher to {path}" + (f" (old file: {backup.name})" if backup else ""))
+        print(c.after)
         return 0
-    return mcp_server.serve()
+    return mcp_server.serve(confirm=args.confirm)
 
 
 def cmd_about(args) -> int:
@@ -1636,10 +1658,19 @@ def build_parser() -> argparse.ArgumentParser:
     ab = sub.add_parser("about", help="version, developer and links")
     ab.set_defaults(fn=cmd_about)
 
-    mc = sub.add_parser("mcp", help="run as an MCP server (stdio) so Claude Desktop can debloat the phone")
-    mc.add_argument("--print-config", action="store_true", help="print the Claude Desktop config entry and exit")
-    mc.add_argument("--install", action="store_true", help="add the entry to Claude Desktop's config (keeps a .bak)")
+    mc = sub.add_parser("mcp", help="let an AI debloat the phone: runs as an MCP server for Claude, Codex, LM Studio, "
+                                    "AnythingLLM, Hermes, OpenClaw ...")
+    mc.add_argument("--clients", action="store_true", help="the AI programs OPxFlasher knows, and which are connected")
+    mc.add_argument("--install", nargs="?", const="claude", metavar="PROGRAM",
+                    help="connect a program (default: claude); its old settings file is kept as .bak")
+    mc.add_argument("--print-config", nargs="?", const="claude", metavar="PROGRAM",
+                    help="print the entry or the command for a program (default: claude)")
+    mc.add_argument("--confirm", action="store_true",
+                    help="OPxFlasher asks you itself before anything is removed (for programs that don't ask)")
     mc.set_defaults(fn=cmd_mcp)
+
+    ma = sub.add_parser("mcp-ask")  # started by the MCP server: the question before an AI removes apps
+    ma.set_defaults(fn=cmd_mcp_ask)
 
     us = sub.add_parser("usb-check", help="phone not showing up? check USB drivers / permissions")
     us.set_defaults(fn=cmd_usb_check)

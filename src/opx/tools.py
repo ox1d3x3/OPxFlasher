@@ -161,7 +161,8 @@ def _install_folder(src: Path, dest: Path, skip: tuple[str, ...] = ()) -> None:
         old_adb = dest / f"adb{_EXE}"
         if old_adb.is_file():
             try:
-                subprocess.run([str(old_adb), "kill-server"], capture_output=True, timeout=15, **_no_window())
+                subprocess.run([str(old_adb), "kill-server"], stdin=subprocess.DEVNULL, capture_output=True, timeout=15,
+                               **_no_window())
             except (OSError, subprocess.SubprocessError):
                 pass
         shutil.rmtree(dest)
@@ -247,7 +248,9 @@ class Tool:
         """Run to the end. The output is read as it comes, so the terminal can show it live."""
         console, key = _console_for(self.name, args)
         try:
-            proc = subprocess.Popen(self.argv(*args), stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_no_window())
+            # `adb shell` reads its stdin: as an MCP server ours is the AI program talking to us
+            proc = subprocess.Popen(self.argv(*args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, **_no_window())
         except OSError:
             if console is not None:
                 console.end(key, -1)
@@ -289,8 +292,8 @@ class Tool:
 
     def popen(self, *args: str) -> subprocess.Popen:
         console, key = _console_for(self.name, args)
-        return _Watched(console, key, self.argv(*args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                        **_no_window())
+        return _Watched(console, key, self.argv(*args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE, **_no_window())
 
 
 _console = None  # opx.console.Console while something shows the commands (the app's terminal)

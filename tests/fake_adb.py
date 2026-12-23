@@ -88,6 +88,24 @@ def run_unprivileged(cmd: str, out) -> int | None:
         f = ROOT / "uname"
         out.write((f.read_text() if f.exists() else "6.6.30-android15-8-o-g1a2b3c4d").strip().encode() + b"\n")
         return 0
+    if cmd.startswith("echo KEYBOARD"):  # apps in use as the keyboard, home screen ... ("role" in packages.json)
+        for role in ("KEYBOARD", "HOME", "DIALER", "SMS", "BROWSER"):
+            held = [n for n, st in packages().items() if st.get("role") == role and not st["removed"]]
+            out.write((role + " " + ";".join(n + "/.Ime" if role == "KEYBOARD" else n for n in held)).encode() + b"\n")
+        return 0
+    if cmd == "pm list packages -U":
+        for name, st in sorted(packages().items()):
+            if not st["removed"]:
+                out.write(f"package:{name} uid:{st.get('uid', 10123)}\n".encode())
+        return 0
+    m = re.match(r"dumpsys package (\S+) ", cmd)
+    if m:
+        st = packages().get(m.group(1))
+        if st:
+            persistent = " PERSISTENT" if st.get("persistent") else ""
+            out.write(f"    versionName=1.2.3\n    flags=[ SYSTEM HAS_CODE{persistent} ]\n".encode())
+            out.write((f"{m.group(1)}/.Main\n" if st.get("icon") else "No activity found\n").encode())
+        return 0
     if cmd.startswith("pm list packages"):
         flags = cmd.split()[3:]
         for name, st in sorted(packages().items()):
@@ -482,6 +500,12 @@ def main(argv: list[str]) -> int:
         state_file.write_text(json.dumps(state, indent=1))
         return 0
     if args and args[0] in ("shell", "exec-out"):
+        if os.environ.get("FAKE_READS_STDIN"):  # like the real `adb shell`, which passes its input to the phone
+            import threading
+
+            t = threading.Thread(target=lambda: os.read(0, 65536), daemon=True)
+            t.start()
+            t.join(0.2)
         cmd = " ".join(args[1:])
         log(cmd)
         root = ACCESS == "root-shell"

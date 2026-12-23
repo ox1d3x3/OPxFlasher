@@ -140,6 +140,43 @@ def location_of(path: str) -> str:
     return parts[0]
 
 
+# what an app can be right now that the phone can't do without: removing it leaves no keyboard, no home screen ...
+_IN_USE = {"KEYBOARD": "your keyboard", "HOME": "your home screen", "DIALER": "your phone app",
+           "SMS": "your messages app"}
+
+
+def default_apps(adb: Tool) -> dict[str, str]:
+    """package -> "your keyboard", "your home screen", "your browser" ... for the apps in use as that now.
+    Empty when the phone doesn't say (Android 9 and older have no roles)."""
+    res = adb.run("shell", "echo KEYBOARD $(settings get secure default_input_method 2>/dev/null); "
+                           "for r in HOME DIALER SMS BROWSER; do echo $r $(cmd role get-role-holders "
+                           "android.app.role.$r 2>/dev/null); done", timeout=30)
+    out: dict[str, str] = {}
+    for line in res.stdout.splitlines():
+        kind, _, rest = line.strip().partition(" ")
+        what = {**_IN_USE, "BROWSER": "your browser"}.get(kind)
+        for name in re.split(r"[;\s]+", rest) if what else []:
+            name = name.split("/", 1)[0]
+            if PKG_RE.match(name):
+                out.setdefault(name, what)
+    return out
+
+
+def _lock_in_use(apps: list[App], adb: Tool) -> list[App]:
+    used = default_apps(adb)
+    for a in apps:
+        if not a.keep and used.get(a.package) in _IN_USE.values():
+            a.keep = f"It's {used[a.package]}: choose another one first"
+    return apps
+
+
+def android_uid_apps(adb: Tool) -> set[str]:
+    """Apps that run as one of Android's own users (system, phone ...), not as an ordinary app."""
+    res = adb.run("shell", "pm list packages -U", timeout=60)
+    found = re.findall(r"^package:(\S+) uid:(\d+)", res.stdout, re.M)
+    return {p for p, uid in found if int(uid) % 100000 < 10000}
+
+
 def scan_apps(adb: Tool, extra_keep: list[str] | None = None, include_user: bool = True) -> list[App]:
     """Every app on the phone with where it lives and whether it may be removed. Works without root:
     `pm` runs as the shell user; removing is per user (`pm uninstall -k --user 0`) and reversible."""
@@ -152,15 +189,15 @@ def scan_apps(adb: Tool, extra_keep: list[str] | None = None, include_user: bool
         user = _paths(adb, "-3")
         apps += [App(p, False, False, "", location_of(path) or "data", True)
                  for p, path in sorted(user.items()) if p not in system]
-    return apps
+    return _lock_in_use(apps, adb)
 
 
 def list_system_apps(adb: Tool, extra_keep: list[str] | None = None) -> list[App]:
     installed = _packages(adb, "-s")
     everything = _packages(adb, "-s -u")
     disabled = _packages(adb, "-s -d")
-    return [App(p, p not in installed, p in disabled, keep_reason(p, extra_keep))
-            for p in sorted(everything | installed)]
+    return _lock_in_use([App(p, p not in installed, p in disabled, keep_reason(p, extra_keep))
+                         for p in sorted(everything | installed)], adb)
 
 
 # --- undo list ----------------------------------------------------------------
@@ -404,7 +441,8 @@ def plan_recommendations(recs: list[Recommendation], apps: list[App]) -> list[Pl
 # --- restore points: every debloat run is recorded, so it can be undone as a whole --------------
 
 
-def record_run(serial: str, packages: list[str], source: str = "") -> None:
+def record_run(serial: str, packages: list[str], source: str = "", run_id: str = "") -> None:
+    """Remember what was removed together. With a run_id, a run that was done in parts stays one run."""
     if not packages:
         return
     f = _undo_file(serial)
@@ -413,8 +451,11 @@ def record_run(serial: str, packages: list[str], source: str = "") -> None:
     except (OSError, ValueError):
         data = {"serial": serial, "removed": []}
     runs = data.get("runs") if isinstance(data.get("runs"), list) else []
-    runs.append({"when": datetime.now(timezone.utc).isoformat(timespec="seconds"), "source": source,
-                 "packages": packages})
+    if run_id and runs and runs[-1].get("id") == run_id:
+        runs[-1]["packages"] += [p for p in packages if p not in runs[-1]["packages"]]
+    else:
+        runs.append({"when": datetime.now(timezone.utc).isoformat(timespec="seconds"), "source": source,
+                     "packages": packages, **({"id": run_id} if run_id else {})})
     data["runs"] = runs[-50:]
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_name(f.name + ".tmp")

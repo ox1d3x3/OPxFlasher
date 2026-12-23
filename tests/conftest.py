@@ -23,6 +23,10 @@ def _own_settings(tmp_path_factory, monkeypatch):
 
     saves = tmp_path_factory.mktemp("fixboot-saves")
     monkeypatch.setattr(fixboot, "default_save_dir", lambda: saves)
+    # nor the adb / fastboot a real OPxFlasher installed on this PC
+    from opx import tools
+
+    monkeypatch.setattr(tools, "tested_fastboot_dir", lambda: tools.user_tools_dir().parent / "none-in-tests")
 
 FAKE = Path(__file__).with_name("fake_adb.py")
 
