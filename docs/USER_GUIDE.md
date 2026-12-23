@@ -628,6 +628,8 @@ How the download works:
   automatically. **Pause** keeps what's there (`<name>.zip.part`), and **Resume** carries on from
   there, also after closing the app: unfinished downloads are listed again, paused, at the next start.
   A package that's already in the folder is checked (MD5), not downloaded again.
+  **Cancel** stops at once and deletes the unfinished file in the background, and shows both: *Cancelling*, then
+  *Cleaning up* with how far it is. If you close the app meanwhile, it finishes that at the next start.
 - **In the background.** The button at the **top right** shows how far it is and the time left; click it
   (or press Ctrl+J) for the speed, Pause, Cancel and that download's log. Go on using OPxFlasher
   meanwhile, also for a backup or a flash. More than one download? They run one after the other.

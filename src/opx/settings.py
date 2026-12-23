@@ -16,9 +16,19 @@ def path() -> Path:
     return user_tools_dir().parent / "settings.json"
 
 
+_read: tuple = ()  # (path, time and size of the file, its text): the window asks for settings all the time
+
+
 def load() -> dict:
+    """What's saved now, also by another OPxFlasher; read again only when the file has changed."""
+    global _read
+    p = path()
     try:
-        data = json.loads(path().read_text("utf-8"))
+        st = p.stat()
+        stamp = (p, st.st_mtime_ns, st.st_size, st.st_ino)
+        if not _read or _read[0] != stamp:
+            _read = (stamp, p.read_text("utf-8"))
+        data = json.loads(_read[1])  # a dict of its own for everyone: they may change it
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -37,3 +47,5 @@ def put(key: str, value) -> None:
         tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(data, indent=2), "utf-8")
         tmp.replace(p)
+        global _read
+        _read = ()

@@ -26,6 +26,7 @@ import hashlib
 import http.client
 import json
 import os
+import socket
 import threading
 import time
 import urllib.error
@@ -42,6 +43,9 @@ SEGMENT_MIN = 64 << 20  # don't split anything smaller than this per connection
 CONNECTIONS = 4
 RETRIES = 6
 SAVE_EVERY = 2.0  # seconds between progress saves (for resume)
+CUT_SECONDS = 3.0  # how long a cut connection gets to end by itself
+DELETE_STEP = 128 << 20  # an unfinished download is deleted in steps of this size
+DELETE_TRIES = 20  # half a second apart: a virus scanner may still hold the file
 
 Progress = Callable[[int, int], None]
 Stage = Callable[[str], None]
@@ -170,11 +174,47 @@ def _plan(size: int, ranges: bool, connections: int) -> list[list[int]]:
     return [[i, min(i + step, size) - 1, 0] for i in range(0, size, step)]
 
 
-def _make_sparse(fh) -> None:
+def _make_sparse(fh) -> bool:
     """Windows writes zeros up to any offset it hasn't seen yet unless the file is sparse."""
     from opx.backup import make_sparse
 
-    make_sparse(fh)
+    return make_sparse(fh)
+
+
+def _cut(resp) -> None:
+    """End a connection another thread is reading from: its read returns at once instead of after a time-out.
+    (Closing the response would wait for that very read.)"""
+    raw = getattr(getattr(resp, "fp", None), "raw", None)
+    sock = getattr(raw, "_sock", None)
+    try:
+        if sock is not None:
+            sock.shutdown(socket.SHUT_RDWR)
+    except (OSError, ValueError):
+        pass  # closed already
+
+
+def _unless_cancelled(work: Callable, cancel: Callable[[], bool] | None):
+    """What `work()` returns; raises Paused as soon as `cancel()` says so, without waiting for a slow server."""
+    if cancel is None:
+        return work()
+    out: list = []
+
+    def run() -> None:
+        try:
+            out.append((work(), None))
+        except BaseException as e:  # noqa: BLE001 (raised below, in the caller's thread)
+            out.append((None, e))
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    while t.is_alive():
+        t.join(0.05)
+        if t.is_alive() and cancel():
+            raise Paused("Download stopped before it began.")
+    value, error = out[0]
+    if error is not None:
+        raise error
+    return value
 
 
 class _Job:
@@ -195,6 +235,9 @@ class _Job:
         self.url = target.url
         self.url_age = time.monotonic()
         self.renewals = 0
+        self.reading: set = set()  # responses being read, to cut when stopped
+        self.connecting: set[threading.Thread] = set()  # waiting for the server's answer: these have no file open
+        self.receiving: set[threading.Thread] = set()  # waiting for data; what comes after the stop isn't written
         self.segments = self._resume(connections)
 
     # --- resume -------------------------------------------------------------
@@ -216,7 +259,8 @@ class _Job:
             pass
         self.part.unlink(missing_ok=True)
         with open(self.part, "wb") as fh:
-            _make_sparse(fh)
+            if not _make_sparse(fh):
+                connections = 1  # else Windows first writes gigabytes of zeros up to where each connection starts
             if self.target.size:
                 fh.truncate(self.target.size)
         return _plan(self.target.size, self.target.ranges, connections)
@@ -234,6 +278,14 @@ class _Job:
     def done(self) -> int:
         with self.lock:
             return sum(s[2] for s in self.segments)
+
+    def halt(self) -> None:
+        """Stop now: cut what's being read."""
+        self.stop.set()
+        with self.lock:
+            reading = list(self.reading)
+        for resp in reading:
+            _cut(resp)
 
     # --- links --------------------------------------------------------------
 
@@ -270,8 +322,15 @@ class _Job:
             elif done:  # no ranges: start over
                 with self.lock:
                     seg[2] = 0
+            me, resp = threading.current_thread(), None
             try:
+                self.connecting.add(me)
                 with self.opener(urllib.request.Request(url, headers=hdrs), timeout=60) as resp:
+                    with self.lock:
+                        self.reading.add(resp)
+                        if self.stop.is_set():  # too late: nothing may be written any more
+                            return
+                        self.connecting.discard(me)
                     status = _status(resp)
                     if self.target.ranges and status != 206:
                         raise DownloadError(f"The server ignored the byte range (HTTP {status}).")
@@ -281,7 +340,12 @@ class _Job:
                             want = CHUNK if unknown else min(CHUNK, end - (start + seg[2]) + 1)
                             if want <= 0:
                                 return
+                            self.receiving.add(me)
                             chunk = resp.read(want)
+                            with self.lock:
+                                self.receiving.discard(me)
+                                if self.stop.is_set():
+                                    return
                             if not chunk:
                                 if unknown:
                                     return
@@ -302,8 +366,14 @@ class _Job:
             except DownloadError:
                 raise
             except (urllib.error.URLError, OSError, ConnectionError, http.client.HTTPException) as e:
+                if self.stop.is_set():
+                    return
                 attempts += 1
                 self.stage(f"Connection problem ({getattr(e, 'reason', e)}); retrying...")
+            finally:
+                with self.lock:
+                    self.reading.discard(resp)
+                    self.receiving.discard(me)
             if attempts > RETRIES:
                 raise DownloadError("The download keeps failing; check your connection and start it again "
                                     "(it resumes where it stopped).")
@@ -316,6 +386,42 @@ class _Job:
             with self.lock:
                 self.error = self.error or e
             self.stop.set()
+
+
+def _patiently(work: Callable):
+    """Do something with a file that a virus scanner may still be looking at."""
+    for left in range(DELETE_TRIES, -1, -1):
+        try:
+            return work()
+        except FileNotFoundError:
+            raise
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(0.5)
+
+
+def has_partial(out: Path) -> bool:
+    return any(out.with_name(out.name + s).exists() for s in (".part", ".part.json"))
+
+
+def delete_partial(out: Path, progress: Progress | None = None) -> None:
+    """Delete an unfinished download. In steps from the end: deleting many gigabytes in one go can take Windows (and
+    its virus scanner) minutes without a sign of life, an empty file is gone at once."""
+    part = out.with_name(out.name + ".part")
+    for name in (".part.json", ".part.tmp"):  # first: what's left can't be resumed any more
+        out.with_name(out.name + name).unlink(missing_ok=True)
+    try:
+        size = left = part.stat().st_size
+        with _patiently(lambda: open(part, "r+b", buffering=0)) as fh:
+            while left:
+                left = max(0, left - DELETE_STEP)
+                fh.truncate(left)
+                if progress:
+                    progress(size - left, size)
+        _patiently(part.unlink)
+    except FileNotFoundError:
+        pass
 
 
 def verify_package(path: Path, md5: str, size: int, progress: Progress | None, cancel) -> None:
@@ -360,7 +466,7 @@ def fetch(url: str, out: Path, headers: dict[str, str], *, size: int = 0, md5: s
     stage = stage or (lambda s: None)
     out.parent.mkdir(parents=True, exist_ok=True)
     stage("Asking the official server for the package...")
-    target = probe(url, headers, opener, hosts)
+    target = _unless_cancelled(lambda: probe(url, headers, opener, hosts), cancel)
     if size and target.size and size != target.size:
         raise DownloadError(f"The server's package is {target.size:,} bytes but the catalog says {size:,}.")
     target.size = target.size or size
@@ -374,13 +480,22 @@ def fetch(url: str, out: Path, headers: dict[str, str], *, size: int = 0, md5: s
     for t in threads:
         t.start()
     last_save = time.monotonic()
-    while any(t.is_alive() for t in threads):
+    halted = 0.0
+
+    def needed(t: threading.Thread) -> bool:
+        """Once stopped, only writing is waited for: never the network."""
+        return t.is_alive() and not (halted and (t in job.connecting or (
+            t in job.receiving and time.monotonic() - halted > CUT_SECONDS)))
+
+    while any(needed(t) for t in threads):
         for t in threads:
-            t.join(0.2)
-        if progress:
+            t.join(0.05)
+        if cancel and cancel() and not halted:
+            halted = time.monotonic()
+            stage("Closing the connections...")
+            job.halt()
+        if progress and not halted:
             progress(job.done, total)
-        if cancel and cancel():
-            job.stop.set()
         if time.monotonic() - last_save > SAVE_EVERY:
             job.save()
             last_save = time.monotonic()

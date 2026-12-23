@@ -121,11 +121,18 @@ def partial_download(folder: Path, release: Release) -> Path | None:
     return None
 
 
-def discard_partial(folder: Path, release: Release) -> None:
-    """Delete a stopped download of this release (never a finished package)."""
-    for name in dict.fromkeys((release.filename, release.legacy_filename)):
-        for suffix in (".part", ".part.json"):
-            (Path(folder) / (name + suffix)).unlink(missing_ok=True)
+def _partials(folder: Path, release: Release) -> list[Path]:
+    return [Path(folder) / name for name in dict.fromkeys((release.filename, release.legacy_filename))]
+
+
+def has_partial(folder: Path, release: Release) -> bool:
+    return any(otadl.has_partial(p) for p in _partials(folder, release))
+
+
+def discard_partial(folder: Path, release: Release, progress: Callable[[int, int], None] | None = None) -> None:
+    """Delete a stopped download of this release (never a finished package). Not in the window's thread."""
+    for p in _partials(folder, release):
+        otadl.delete_partial(p, progress)
 
 
 def finished_download(folder: Path, release: Release) -> Path | None:

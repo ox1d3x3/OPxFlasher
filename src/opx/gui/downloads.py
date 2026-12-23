@@ -23,6 +23,7 @@ from opx.i18n import tr
 
 WAITING, DOWNLOADING, CHECKING, BUILDING, PAUSED, FAILED, DONE = (
     "waiting", "downloading", "checking", "building", "paused", "failed", "done")
+CLEANING = "cleaning"  # cancelled: its unfinished file is being deleted, in a thread of its own
 RUNNING = (DOWNLOADING, CHECKING, BUILDING)
 SPEED_OVER = 8.0  # seconds the shown speed is averaged over
 TELL_EVERY = 0.15  # seconds between two progress updates of the window
@@ -70,6 +71,11 @@ class Item:
     @property
     def running(self) -> bool:
         return self.state in RUNNING
+
+    @property
+    def stopping(self) -> bool:
+        """Told to stop, and not there yet."""
+        return self.running and self.cancel.is_set()
 
     @property
     def fraction(self) -> float:
@@ -247,6 +253,9 @@ def left_text(seconds: int) -> str:
 def progress_text(d: Item) -> str:
     """'2,980 of 8,703 MB, 6.6 MB/s, 14 min left' while it runs."""
     parts = []
+    if d.state == CLEANING:
+        return tr("Deleting the unfinished file:") + f" {d.done / 1e6:,.0f} " + tr("of") + f" {d.total / 1e6:,.0f} MB" \
+            if d.total else d.note
     if d.total:
         parts.append(f"{d.done / 1e6:,.0f} " + tr("of") + f" {d.total / 1e6:,.0f} MB")
     if d.running and d.bps > 0:
@@ -271,6 +280,7 @@ class DownloadManager(QObject):
         self.whisper = whisper or (lambda text: None)
         self.files_in_use = files_in_use or (lambda build: False)
         self._threads: dict[str, threading.Thread] = {}
+        self._cleaners: list[threading.Thread] = []
         self._closing = False
         self._event.connect(self._on_event)
 
@@ -304,9 +314,10 @@ class DownloadManager(QObject):
         """Start it, or put it in the queue. A stopped one of the same ROM is replaced: it resumes the same file."""
         old = self.find(d.release, d.folder)
         if old is not None:
-            if old.running or old.state == WAITING:
+            if (old.running and not old.removing) or old.state == WAITING:
                 return old
-            self.items.remove(old)
+            if not old.removing:  # else it's going by itself, and the new one waits for that
+                self.items.remove(old)
         self.items.append(d)
         self._show_partial(d)
         self._save()
@@ -317,7 +328,7 @@ class DownloadManager(QObject):
     def pause(self, d: Item) -> None:
         if d in self.running:
             d.cancel.set()
-            d.note = (tr("Stopping...") if not isinstance(d, Download) else
+            d.note = (tr("Cancelling...") if d.removing else tr("Stopping...") if not isinstance(d, Download) else
                       tr("Stopping... (the download is kept)") if d.state == BUILDING else tr("Pausing..."))
             self.changed.emit(d)
         elif d.state == WAITING:
@@ -336,20 +347,40 @@ class DownloadManager(QObject):
         if d in self.running:
             d.removing = True
             self.pause(d)
+            self._save()
+            self.changed.emit(None)  # the same ROM can be started again: it waits until this one is gone
             return
-        if d in self.items:
-            self.items.remove(d)
-            self._forget(d)
+        if d in self.items and d.state != CLEANING:
+            self._take_off(d)
             self._save()
             self.changed.emit(None)
 
-    @staticmethod
-    def _forget(d: Item) -> bool:
-        """Delete what an unfinished download left; True if it did."""
-        if isinstance(d, Download) and d.downloaded is None:
-            catalog.discard_partial(d.folder, d.release)
-            return True
-        return False
+    def _take_off(self, d: Item) -> None:
+        """Off the list now, or as soon as the file it left is deleted. That can be gigabytes, and take Windows its
+        time: never in the window's thread."""
+        if not (isinstance(d, Download) and d.downloaded is None and catalog.has_partial(d.folder, d.release)):
+            self.items.remove(d)
+            return
+        d.removing, d.state = True, CLEANING
+        d.restart_count()
+        d.note = tr("Deleting the unfinished file...")
+        thread = threading.Thread(target=self._clean, args=(d,), daemon=True, name="opx-clean")
+        self._cleaners = [t for t in self._cleaners if t.is_alive()] + [thread]
+        thread.start()
+
+    def _clean(self, d: Download) -> None:
+        """In a thread of its own."""
+        try:
+            catalog.discard_partial(d.folder, d.release, self._throttled(d))
+            self._report(d, ("cleaned", None))
+        except OSError as e:
+            self._report(d, ("cleaned", e))
+
+    def _being_cleaned(self, d: Item) -> bool:
+        """Is an earlier, cancelled download of the same file still on its way out?"""
+        return isinstance(d, Download) and any(
+            c is not d and c.removing and isinstance(c, Download) and c.release.id == d.release.id and c.folder == d.folder
+            for c in self.items)
 
     def clear_finished(self) -> None:
         self.items = [d for d in self.items if d.state != DONE]
@@ -362,14 +393,14 @@ class DownloadManager(QObject):
         for d in self.running:
             d.cancel.set()
         until = time.monotonic() + wait
-        for thread in self._threads.values():
+        for thread in (*self._threads.values(), *self._cleaners):
             thread.join(max(0.0, until - time.monotonic()))
 
     # --- unfinished downloads survive a restart --------------------------------
 
     def _save(self) -> None:
-        unfinished = [d for d in self.items if isinstance(d, Download) and d.state != DONE and not d.removing]
-        data = [{"release": {k: getattr(d.release, k) for k in d.release.__dataclass_fields__ if k != "extra"},
+        unfinished = [d for d in self.items if isinstance(d, Download) and d.state != DONE]
+        data = [{**({"delete": True} if d.removing else {}), "release": {k: getattr(d.release, k) for k in d.release.__dataclass_fields__ if k != "extra"},
                  "folder": str(d.folder), **{k: getattr(d, k) for k in OPTIONS}} for d in unfinished]
         try:
             if data or settings.get("downloads"):
@@ -387,6 +418,11 @@ class DownloadManager(QObject):
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue
             d.state = PAUSED
+            if entry.get("delete"):  # cancelled, and the app was closed before its file was gone
+                self.items.append(d)
+                self._take_off(d)
+                self._save()  # when there's nothing left to delete
+                continue
             self._show_partial(d)
             if self.find(d.release, d.folder) is None:
                 self.items.append(d)
@@ -411,7 +447,8 @@ class DownloadManager(QObject):
         for lane in ("net", "disk"):
             if self._closing or lane in self.lanes:
                 continue
-            d = next((d for d in self.items if d.lane == lane and d.state == WAITING and not self.held(d)), None)
+            d = next((d for d in self.items if d.lane == lane and d.state == WAITING and not self.held(d)
+                      and not self._being_cleaned(d)), None)
             if d is not None:
                 self._start(d)
 
@@ -444,8 +481,8 @@ class DownloadManager(QObject):
         if not self._closing:
             self._event.emit(d, ev)
 
-    def _work(self, d: Item) -> None:
-        """In its own thread. Everything it has to say goes through the event signal to the window's thread."""
+    def _throttled(self, d: Item):
+        """The progress function for a worker thread: tells the window a few times a second at most."""
         told = [0.0]
 
         def progress(done: int, total: int) -> None:
@@ -454,8 +491,12 @@ class DownloadManager(QObject):
                 told[0] = now
                 self._report(d, ("progress", done, total, now))
 
+        return progress
+
+    def _work(self, d: Item) -> None:
+        """In its own thread. Everything it has to say goes through the event signal to the window's thread."""
         try:
-            self._report(d, ("done", d.work(progress, lambda text: self._report(d, ("stage", text)),
+            self._report(d, ("done", d.work(self._throttled(d), lambda text: self._report(d, ("stage", text)),
                                             lambda *ev: self._report(d, ev))))
         except BaseException as e:  # noqa: BLE001 - reported in the panel and the log
             self._report(d, ("stopped", e))
@@ -521,6 +562,9 @@ class DownloadManager(QObject):
         elif kind == "stopped":
             self._stopped(d, ev[1])
             return
+        elif kind == "cleaned":
+            self._cleaned(d, ev[1])
+            return
         self.changed.emit(d)
 
     def _stopped(self, d: Item, exc: BaseException) -> None:
@@ -539,20 +583,34 @@ class DownloadManager(QObject):
             self._tell(d, f"Convert {'stopped' if asked else 'failed'}: {exc}")
         else:
             d.note = "" if asked else str(exc)
-            self._tell(d, ("Download paused: " if asked else "Official ROMs: ") + str(exc))
+            if asked and d.removing:
+                self._tell(d, f"Download cancelled: {d.title}. Deleting the unfinished file...")
+            else:
+                self._tell(d, ("Download paused: " if asked else "Official ROMs: ") + str(exc))
         self._ended(d, by_itself=not asked)
 
     def _ended(self, d: Item, by_itself: bool) -> None:
         self.lanes.pop(d.lane, None)
         if d.removing:
-            self.items.remove(d)
-            if self._forget(d):
-                self._tell(d, f"Removed the unfinished download of {d.title}.")
+            self._take_off(d)
         self._save()
         self.changed.emit(d)
         self.changed.emit(None)
         if by_itself and not d.removing:
             self.finished.emit(d)
+        self.go_on()
+
+    def _cleaned(self, d: Download, problem: OSError | None) -> None:
+        if problem is None:
+            self.items.remove(d)
+            self._tell(d, f"Removed the unfinished download of {d.title}.")
+        else:  # still there: say so, and let the user try again
+            d.state, d.removing = FAILED, False
+            d.note = tr("The unfinished file couldn't be deleted; another program may be using it.") + f" ({problem})"
+            self._tell(d, f"Couldn't delete the unfinished download of {d.title}: {problem}")
+        self._save()
+        self.changed.emit(d)
+        self.changed.emit(None)
         self.go_on()
 
 

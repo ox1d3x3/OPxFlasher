@@ -619,6 +619,7 @@ def convert(rom: RomInfo, out_dir: Path, make_zip: bool = True, make_folder: boo
                 building_zip.rename(zip_out)
                 made["zip"] = zip_out
         except BaseException:
+            stage("Deleting the unfinished files...")
             building_zip.unlink(missing_ok=True)
             shutil.rmtree(building_folder, ignore_errors=True)
             for path in made.values():
