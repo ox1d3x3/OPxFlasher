@@ -1732,6 +1732,7 @@ class MainWindow(QMainWindow):
         if self.placed:
             screen.remember_window(self)
         self.notifier.close()
+        self.hide()  # gone at once; a job may need a moment to stop
         self.downloads.shutdown()
         super().closeEvent(event)
 

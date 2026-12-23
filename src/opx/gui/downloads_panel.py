@@ -27,6 +27,7 @@ from opx.gui import theme
 from opx.gui.downloads import (
     BUILDING,
     CHECKING,
+    CLEANING,
     DONE,
     DOWNLOADING,
     FAILED,
@@ -53,8 +54,11 @@ def state_text(d: Item) -> str:
         return d.outcome[0]
     if d.state == PAUSED and not isinstance(d, Download):
         return tr("Stopped")
+    if d.stopping:
+        return (tr("Cancelling") if d.removing else
+                tr("Pausing") if isinstance(d, Download) and d.state != BUILDING else tr("Stopping"))
     return {WAITING: tr("Waiting"), DOWNLOADING: tr("Downloading"), CHECKING: tr("Checking"),
-            BUILDING: tr("Building"), PAUSED: tr("Paused"), FAILED: tr("Stopped")}[d.state]
+            BUILDING: tr("Building"), CLEANING: tr("Cleaning up"), PAUSED: tr("Paused"), FAILED: tr("Stopped")}[d.state]
 
 
 class DownloadsButton(QPushButton):
@@ -80,6 +84,9 @@ class DownloadsButton(QPushButton):
         running = self.manager.running
         if running:
             return self.manager.active or running[0]
+        cleaning = next((d for d in self.manager.items if d.state == CLEANING), None)
+        if cleaning is not None:
+            return cleaning
         rest = [d for d in self.manager.items if d.state in (DONE, FAILED) and not d.seen]
         return rest[-1] if rest else next((d for d in reversed(self.manager.items) if d.state == PAUSED), None)
 
@@ -88,10 +95,12 @@ class DownloadsButton(QPushButton):
         words, look, fraction = "", "idle", 0.0
         if d is not None:
             fraction = d.fraction
-            if d.running:
+            if d.running or d.state == CLEANING:
                 look = "run"
                 percent = f"{int(fraction * 100)}%"
-                if d.state == DOWNLOADING:
+                if d.stopping:
+                    words = state_text(d) + "..."
+                elif d.state == DOWNLOADING:
                     words = percent + (f"  {left_text(d.seconds_left)}" if d.seconds_left is not None else "")
                 else:
                     words = f"{state_text(d)} {percent}"
@@ -265,12 +274,13 @@ class DownloadCard(QFrame):
 
     def refresh(self) -> None:
         d = self.d
-        stopping = d.running and d.cancel.is_set()
-        self.state.setText(state_text(d) + (f" {int(d.fraction * 100)}%" if d.running or d.state == PAUSED and d.done
-                                            else ""))
-        theme.tone(self.state, {DONE: d.outcome[1], FAILED: "bad", PAUSED: "warn"}.get(d.state, "info" if d.running else "muted"))
+        stopping, cleaning = d.stopping, d.state == CLEANING
+        self.state.setText(state_text(d) + ("..." if stopping else f" {int(d.fraction * 100)}%" if d.running or cleaning
+                                            or d.state == PAUSED and d.done else ""))
+        theme.tone(self.state, "warn" if stopping else {DONE: d.outcome[1], FAILED: "bad", PAUSED: "warn", CLEANING: "info"}
+                   .get(d.state, "info" if d.running else "muted"))
         half = isinstance(d, Download) and d.downloaded is None and d.done > 0  # a part that's kept
-        self.bar.setVisible(d.running or (d.state in (PAUSED, FAILED) and half))
+        self.bar.setVisible(d.running or cleaning or (d.state in (PAUSED, FAILED) and half))
         self.bar.setValue(int(d.fraction * 1000))
         if stopping or (d.state in (PAUSED, FAILED) and d.note):
             text = d.note
@@ -293,6 +303,7 @@ class DownloadCard(QFrame):
         self.resume_btn.setText(tr("Try again") if d.state == FAILED or not isinstance(d, Download) else tr("Resume"))
         self.remove_btn.setText(tr("Cancel") if d.running or d.state == WAITING or (d.state == PAUSED and half)
                                 else tr("Remove"))
+        self.remove_btn.setVisible(not cleaning)
         self.remove_btn.setEnabled(not d.removing)
         if self.log.isVisibleTo(self) and len(d.log) != self._lines:
             for text in d.log[self._lines:]:
@@ -355,10 +366,10 @@ class DownloadsPanel(QFrame):
     def _changed(self, d: Item | None) -> None:
         if d is None or d not in self.cards:
             self._rebuild()
-        else:
+        elif self.isVisible():  # hidden: opening it refreshes every card
             before = self.cards[d].sizeHint().height()
             self.cards[d].refresh()
-            if self.isVisible() and self.cards[d].sizeHint().height() != before:
+            if self.cards[d].sizeHint().height() != before:
                 self.fit()
         if self.isVisible():
             self._mark_seen()
@@ -372,7 +383,8 @@ class DownloadsPanel(QFrame):
         # what runs, then what's next, then the rest with the newest on top
         items = self.manager.items[::-1]
         queue = [d for d in self.manager.items if d.state == WAITING]
-        items = [d for d in items if d.running] + queue + [d for d in items if not d.running and d not in queue]
+        busy = [d for d in items if d.running or d.state == CLEANING]
+        items = busy + queue + [d for d in items if d not in busy and d not in queue]
         for i, d in enumerate(items):
             card = self.cards.get(d)
             if card is None:

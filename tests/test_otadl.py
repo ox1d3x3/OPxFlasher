@@ -12,6 +12,7 @@ import io
 import json
 import os
 import threading
+import time
 import urllib.error
 import zipfile
 
@@ -267,3 +268,96 @@ def test_real_http_redirect_keeps_updater_headers(tmp_path, monkeypatch):
         assert out.read_bytes() == PKG
     finally:
         srv.shutdown()
+
+
+def test_cancel_doesnt_wait_for_a_server_that_went_quiet(tmp_path, monkeypatch):
+    """The server sends a little and then nothing; urllib alone would wait for its 60 s time-out."""
+    quiet = threading.Event()
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):  # noqa: N802
+            start, _, end = self.headers["Range"].split("=")[1].partition("-")
+            start, end = int(start), int(end or len(PKG) - 1)
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(PKG)}")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.end_headers()
+            self.wfile.write(PKG[start:min(end + 1, start + 40_000)])
+            self.wfile.flush()
+            if end - start > 40_000:
+                quiet.wait(60)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setattr(otadl, "CHUNK", 16 * 1024)
+    monkeypatch.setattr(otadl, "SEGMENT_MIN", 64 * 1024)
+    said, stopped = [], []
+    seen = [0]
+
+    def cancel():
+        if seen[0] >= 32 * 1024 and not stopped:
+            stopped.append(time.monotonic())
+        return bool(stopped)
+
+    try:
+        with pytest.raises(otadl.Paused):
+            otadl.fetch(f"http://127.0.0.1:{srv.server_address[1]}/ota.zip", tmp_path / "ota.zip", {}, cancel=cancel,
+                        progress=lambda n, t: seen.__setitem__(0, n), stage=said.append)
+        assert time.monotonic() - stopped[0] < otadl.CUT_SECONDS + 3
+        assert "Closing the connections..." in said
+        assert otadl.saved_progress(tmp_path / "ota.zip")[0] >= 32 * 1024  # what's there is kept
+        otadl.delete_partial(tmp_path / "ota.zip")  # and nothing holds the file any more
+        assert not list(tmp_path.iterdir())
+    finally:
+        quiet.set()
+        srv.shutdown()
+
+
+def test_cancel_before_the_server_answers(tmp_path):
+    answer = threading.Event()
+
+    def opener(req, timeout=None):
+        answer.wait(30)
+        raise OSError("too late")
+
+    start = time.monotonic()
+    with pytest.raises(otadl.Paused):
+        otadl.fetch(CHECK, tmp_path / "ota.zip", headers(), opener=opener, cancel=lambda: True)
+    assert time.monotonic() - start < 5
+    answer.set()
+
+
+def test_an_unfinished_download_is_deleted_in_steps(tmp_path, monkeypatch):
+    monkeypatch.setattr(otadl, "DELETE_STEP", 1000)
+    monkeypatch.setattr(otadl.time, "sleep", lambda s: None)
+    out = tmp_path / "ota.zip"
+    (tmp_path / "ota.zip.part").write_bytes(b"x" * 3500)
+    (tmp_path / "ota.zip.part.json").write_text("{}")
+    assert otadl.has_partial(out)
+    seen, tries, real = [], [], type(out).unlink
+
+    def unlink(self, missing_ok=False):
+        if self.name.endswith(".part") and len(tries) < 3:  # a virus scanner is looking at it
+            tries.append(self.stat().st_size)
+            raise PermissionError(13, "in use")
+        real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(type(out), "unlink", unlink)
+    otadl.delete_partial(out, lambda n, t: seen.append((n, t)))
+    assert seen == [(1000, 3500), (2000, 3500), (3000, 3500), (3500, 3500)]
+    assert tries == [0, 0, 0] and not list(tmp_path.iterdir()) and not otadl.has_partial(out)
+    otadl.delete_partial(out)  # nothing there: fine
+
+
+def test_a_drive_without_sparse_files_uses_one_connection(tmp_path, monkeypatch):
+    # else Windows writes zeros up to where the last connection starts before it writes anything there
+    monkeypatch.setattr(otadl, "SEGMENT_MIN", 64 * 1024)
+    monkeypatch.setattr(otadl, "_make_sparse", lambda fh: False)
+    said = []
+    out = otadl.fetch(CHECK, tmp_path / "ota.zip", headers(), opener=OplusServer(), stage=said.append)
+    assert out.read_bytes() == PKG and any("over 1 connection" in s for s in said)

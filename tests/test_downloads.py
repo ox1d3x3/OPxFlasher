@@ -183,12 +183,112 @@ def test_pause_frees_the_queue_and_cancel_deletes_the_part(page, monkeypatch, tm
     win.downloads_panel.cards[first].remove_btn.click()
     assert first in win.downloads.items and part.exists()  # asked, and kept
     win.downloads_panel.cards[first].remove_btn.click()
-    assert first not in win.downloads.items and not part.exists()
+    assert first.state == "cleaning"  # at once; the file goes in the background
+    until(app, lambda: first not in win.downloads.items)
+    assert not part.exists()
 
     win.downloads.remove(second)  # while it runs: stops first
     until(app, lambda: not win.downloads.items)
     assert win.downloads.active is None and not list(p.folder.glob("*.part"))
     assert server.order == ["g1", "g2"]
+
+
+class SlowDisk:
+    """Deleting takes as long as Windows needs for gigabytes: until it's let go."""
+
+    def __init__(self, monkeypatch):
+        self.go, self.at_it = threading.Event(), threading.Event()
+        real = catalog.discard_partial
+
+        def discard(folder, release, progress=None):
+            progress(1000, 3000)
+            self.at_it.set()
+            assert self.go.wait(30)
+            real(folder, release, progress)
+
+        monkeypatch.setattr(catalog, "discard_partial", discard)
+
+
+def test_cancelling_shows_each_step_and_never_holds_up_the_window(page, monkeypatch):
+    import time
+
+    from PySide6.QtWidgets import QMessageBox
+
+    app, win, p = page
+    Server(monkeypatch)
+    disk = SlowDisk(monkeypatch)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    win.show()
+    win.tabs.setCurrentWidget(p)
+    p.download()
+    d = win.downloads.active
+    until(app, lambda: d.fraction == 0.25)
+    win.downloads_panel.open()
+    card = win.downloads_panel.cards[d]
+    card.remove_btn.click()
+    assert "Cancelling" in card.state.text() and "Cancelling" in win.downloads_btn.toolTip()  # before anything else
+    until(app, lambda: d.state == "cleaning" and d.done == 1000)
+    assert "Cleaning up 33%" in card.state.text() and "0 of 0 MB" in card.line.text() and card.bar.isVisible()
+    assert not card.remove_btn.isVisible() and not card.resume_btn.isVisible() and not card.pause_btn.isVisible()
+    worst, end = 0.0, time.monotonic() + 0.6
+    while time.monotonic() < end:  # the disk is busy all this time
+        start = time.perf_counter()
+        app.processEvents()
+        worst = max(worst, time.perf_counter() - start)
+    assert worst < 0.4 and win.downloads.active is None and not win.busy
+
+    # the same ROM again meanwhile: it waits until the old file is gone, and isn't deleted with it
+    assert p.download_btn.isEnabled()
+    p.download()
+    new = win.downloads.items[-1]
+    settle(app, 5)
+    assert new is not d and new.state == "waiting" and win.downloads.active is None
+    disk.go.set()
+    until(app, lambda: d not in win.downloads.items and new.fraction == 0.25)
+    assert win.downloads.active is new and (p.folder / (new.release.filename + ".part")).exists()
+    log = win.log.toPlainText()
+    assert "Download cancelled" in log and "Removed the unfinished download" in log and "to resume" not in log
+
+
+def test_a_file_that_cant_be_deleted_is_said_and_can_be_tried_again(page, monkeypatch):
+    app, win, p = page
+    Server(monkeypatch)
+    p.download()
+    d = win.downloads.active
+    until(app, lambda: d.fraction == 0.25)
+    real = catalog.discard_partial
+
+    def locked(*_a):
+        raise PermissionError(13, "used by another program")
+
+    monkeypatch.setattr(catalog, "discard_partial", locked)
+    win.downloads.remove(d)
+    until(app, lambda: d.state == "failed")
+    assert "couldn't be deleted" in win.downloads_panel.cards[d].d.note and d in win.downloads.items
+    monkeypatch.setattr(catalog, "discard_partial", real)
+    win.downloads.remove(d)
+    until(app, lambda: not win.downloads.items)
+    assert not list(p.folder.glob("*.part"))
+
+
+def test_closing_the_app_while_it_cleans_up_finishes_next_time(page, monkeypatch):
+    app, win, p = page
+    Server(monkeypatch)
+    disk = SlowDisk(monkeypatch)
+    p.download()
+    d = win.downloads.active
+    until(app, lambda: d.fraction == 0.25)
+    win.downloads.remove(d)
+    until(app, disk.at_it.is_set)
+    saved = settings.get("downloads")
+    win.downloads.shutdown(wait=0.1)
+    assert saved[0]["delete"] is True and list(p.folder.glob("*.part"))
+    disk.go.set()
+    settings.put("downloads", saved)  # as a killed app leaves it
+    again = dl.DownloadManager()
+    again.restore()
+    until(app, lambda: not again.items)
+    assert not list(p.folder.glob("*.part")) and settings.get("downloads") == []
 
 
 def test_a_failed_download_says_why_and_can_be_tried_again(page, monkeypatch):
@@ -220,6 +320,7 @@ def test_unfinished_downloads_come_back_paused_after_a_restart(page, monkeypatch
     assert d.state == "paused" and again.active is None  # nothing starts by itself
     assert (d.release.id, d.make_folder, d.make_zip, d.hardware) == ("g1", True, True, "cn")
     again.remove(d)
+    until(app, lambda: not again.items)
     assert settings.get("downloads") == []
     settings.put("downloads", ["nonsense", {"folder": "x"}])
     again.restore()  # a damaged settings file is no reason not to start

@@ -90,11 +90,11 @@ class ItemResult:
     error: str = ""
 
 
-def make_sparse(fh) -> None:
+def make_sparse(fh) -> bool:
     """Let skipped (all-zero) ranges stay unallocated. Linux and macOS do this for any
-    seek past data; Windows NTFS needs the file marked sparse first."""
+    seek past data; Windows NTFS needs the file marked sparse first. False: this drive can't (exFAT ...)."""
     if os.name != "nt":
-        return
+        return True
     try:
         import ctypes
         import msvcrt
@@ -103,10 +103,10 @@ def make_sparse(fh) -> None:
         FSCTL_SET_SPARSE = 0x900C4
         handle = msvcrt.get_osfhandle(fh.fileno())
         returned = wintypes.DWORD()
-        ctypes.windll.kernel32.DeviceIoControl(
-            wintypes.HANDLE(handle), FSCTL_SET_SPARSE, None, 0, None, 0, ctypes.byref(returned), None)
+        return bool(ctypes.windll.kernel32.DeviceIoControl(
+            wintypes.HANDLE(handle), FSCTL_SET_SPARSE, None, 0, None, 0, ctypes.byref(returned), None))
     except (OSError, AttributeError, ImportError):
-        pass  # not sparse: zeros get written out, the file is still correct
+        return False  # not sparse: zeros get written out, the file is still correct
 
 
 def disk_usage(path: Path) -> int:

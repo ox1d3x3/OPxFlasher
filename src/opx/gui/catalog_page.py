@@ -395,7 +395,8 @@ class CatalogPage(QWidget):
         """(what the last column says, its colour)."""
         d = self.manager.find(r, self.folder) or self.manager.find(r)  # also one that goes to another folder
         if d is not None and d.state != DONE:
-            return state_text(d) + (f" {int(d.fraction * 100)}%" if d.running else ""), "info" if d.running else "warn"
+            return (state_text(d) + (f" {int(d.fraction * 100)}%" if d.running and not d.stopping else ""),
+                    "info" if d.running and not d.stopping else "warn")
         if catalog.finished_download(self.folder, r) is not None:
             return tr("Downloaded"), "good"
         if r.model.upper() != self.model.upper():
@@ -464,7 +465,7 @@ class CatalogPage(QWidget):
         self.hw_note.setVisible(needed and self.hardware == "cn")
         rel = self.selected()
         d = self.manager.find(rel, self.folder) if rel is not None else None
-        free = rel is not None and not self.busy and (d is None or not (d.running or d.state == "waiting"))
+        free = rel is not None and not self.busy and (d is None or d.removing or not (d.running or d.state == "waiting"))
         self.download_btn.setEnabled(free)
         self.convert_btn.setEnabled(free and (self.for_opx.isChecked() or self.for_recovery.isChecked())
                                     and not (needed and not self.hardware))
