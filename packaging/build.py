@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
+import json
 import os
 import re
 import shutil
@@ -252,7 +253,31 @@ def smoke(app: Path) -> None:
     print(proc.stdout, proc.stderr, sep="\n")
     if proc.returncode != 0:
         sys.exit(f"smoke test failed with exit code {proc.returncode}")
+    fresh = tempfile.mkdtemp(prefix="opx-smoke-ai-")  # a PC where only the AI program has started OPxFlasher
+    smoke_mcp(app, dict(env, LOCALAPPDATA=fresh, XDG_DATA_HOME=fresh))
     print("smoke test passed", flush=True)
+
+
+def smoke_mcp(app: Path, env: dict) -> None:
+    """Talk to the built app the way an AI program does. The Windows build is a windowed program, so its stdin and
+    stdout are the part that can break without anyone noticing."""
+    ask = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "smoke", "version": "1"}}},
+           {"jsonrpc": "2.0", "method": "notifications/initialized"},
+           {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+           {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_phones", "arguments": {}}}]
+    lines = "".join(json.dumps(m) + "\n" for m in ask).encode()
+    proc = subprocess.run([str(app), "mcp"], env=env, input=lines, capture_output=True, timeout=300)
+    print(proc.stdout.decode("utf-8", "replace")[:300], proc.stderr.decode("utf-8", "replace")[-2000:], flush=True)
+    replies = [json.loads(line) for line in proc.stdout.splitlines()]
+    tools = [t["name"] for t in replies[1]["result"]["tools"]]
+    if [r["id"] for r in replies] != [1, 2, 3] or "debloat_start" not in tools:
+        sys.exit("the built app doesn't answer as an MCP server")
+    if replies[2]["result"]["isError"]:  # the built-in adb has to be found without the window ever having been open
+        sys.exit("the MCP server can't run adb: " + replies[2]["result"]["content"][0]["text"])
+    # the question window starts too (without apps to ask about it ends at once, with 2)
+    if subprocess.run([str(app), "mcp-ask"], env=env, input=b"{}", capture_output=True, timeout=300).returncode != 2:
+        sys.exit("the question window doesn't start")
 
 
 def main() -> int:

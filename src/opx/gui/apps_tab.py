@@ -129,10 +129,11 @@ class AppsTab(QWidget):
         self.ai_import_btn = QPushButton(tr("Import recommendations..."))
         self.ai_import_btn.setToolTip(tr("Load an AI's answer (or any list): matching apps are ticked by level"))
         self.ai_import_btn.clicked.connect(lambda: self.import_recommendations())
-        self.claude_btn = QPushButton(tr("Use with Claude Desktop..."))
-        self.claude_btn.setToolTip(tr("Let Claude Desktop scan and debloat the phone through OPxFlasher (MCP)"))
-        self.claude_btn.clicked.connect(self.claude_desktop)
-        layout.addLayout(button_row(self.ai_export_btn, self.ai_import_btn, self.claude_btn))
+        self.ai_btn = QPushButton(tr("Let an AI do it..."))
+        self.ai_btn.setToolTip(tr("Connect Claude, Codex, LM Studio, AnythingLLM, Hermes, OpenClaw ... : the AI looks at "
+                                  "the phone's apps through OPxFlasher and debloats it with you"))
+        self.ai_btn.clicked.connect(self.connect_ai)
+        layout.addLayout(button_row(self.ai_btn, self.ai_export_btn, self.ai_import_btn))
         self.status = QLabel("")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
@@ -425,33 +426,9 @@ class AppsTab(QWidget):
         self.win.run_job(Job(_apply, s.adb, s.serial, s.profile.keep_apps, packages, source),
                          lambda problems: self._changed(problems, packages, []), self._change_failed)
 
-    def claude_desktop(self) -> None:
-        from PySide6.QtWidgets import QApplication
+    def connect_ai(self) -> None:
+        from opx.gui.ai_dialog import AiDialog
 
-        from opx import mcp_server
-
-        snippet = mcp_server.config_snippet()
-        box = QMessageBox(self)
-        box.setWindowTitle(tr("Use with Claude Desktop"))
-        box.setText(tr("Claude Desktop can scan this phone's apps, explain them and debloat it through OPxFlasher "
-                       "(debloat only: it can't flash, wipe or reboot). Protected apps stay protected, every "
-                       "removal needs a preview, and Claude Desktop asks you before applying it."))
-        box.setInformativeText(tr("Add OPxFlasher to Claude Desktop, then restart Claude Desktop. Config:") + "\n\n"
-                               + snippet)
-        add = box.addButton(tr("Add to Claude Desktop"), QMessageBox.ButtonRole.AcceptRole)
-        copy = box.addButton(tr("Copy config"), QMessageBox.ButtonRole.ActionRole)
-        box.addButton(QMessageBox.StandardButton.Close)
-        box.exec()
-        if box.clickedButton() is copy:
-            QApplication.clipboard().setText(snippet)
-            self.win.say("Claude Desktop config copied to the clipboard")
-        elif box.clickedButton() is add:
-            try:
-                path, backup = mcp_server.add_to_claude_desktop()
-            except (OSError, ValueError) as e:
-                QMessageBox.warning(self, tr("Claude Desktop"), str(e))
-                return
-            self.win.say(f"Added OPxFlasher to {path}" + (f" (old file kept as {backup.name})" if backup else ""))
-            QMessageBox.information(self, tr("Claude Desktop"),
-                                    f"Added to {path}.\n\nRestart Claude Desktop, connect the phone with USB "
-                                    "debugging on, and ask Claude to look at your apps.")
+        dialog = AiDialog(self.win)
+        dialog.exec()
+        dialog.deleteLater()

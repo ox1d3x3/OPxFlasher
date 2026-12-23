@@ -823,7 +823,6 @@ def test_gui_ai_debloat(window, monkeypatch, tmp_path):
     from pathlib import Path
 
     from opx import apps as ap
-    from opx import mcp_server
     from opx.gui import apps_tab, recommend_dialog
 
     app, win = window
@@ -872,20 +871,59 @@ def test_gui_ai_debloat(window, monkeypatch, tmp_path):
     state = json.loads((phone / "packages.json").read_text())
     assert not state["com.heytap.browser"]["removed"] and not state["com.oplus.games"]["removed"]
 
-    # Claude Desktop: copy the config
-    monkeypatch.setattr(mcp_server, "claude_config_path", lambda: tmp_path / "Claude" / "c.json")
 
-    class Box(apps_tab.QMessageBox):
-        def exec(self):
-            self._copy = [b for b in self.buttons() if b.text() == "Copy config"][0]
-            return 0
+def test_gui_connects_ai_programs(window, monkeypatch, tmp_path):
+    import json
 
-        def clickedButton(self):
-            return self._copy
+    from opx import ai_clients
+    from opx.gui.ai_dialog import AiDialog
 
-    monkeypatch.setattr(apps_tab, "QMessageBox", Box)
-    tab.claude_desktop()
-    assert '"opxflasher"' in app.clipboard().text()
+    app, win = window
+    monkeypatch.setattr(ai_clients, "config_path", lambda c: tmp_path / c.key / "mcp.json" if c.how == "json" else None)
+    (tmp_path / "lmstudio").mkdir()
+    (tmp_path / "claude").mkdir()
+    (tmp_path / "claude" / "mcp.json").write_text(json.dumps(
+        {"mcpServers": {"opxflasher": {"command": "C:\\old\\OPxFlasher-0.8.0-rc.1.exe", "args": ["mcp"]}}}))
+    monkeypatch.setattr(ai_clients, "installed", lambda c: c.key in ("claude", "lmstudio", "hermes"))
+    win._check_ai_programs()
+    assert "Claude Desktop is connected to another OPxFlasher" in win.log.toPlainText()
+    d = AiDialog(win)
+    d.show()
+    settle(app)
+    rows = {r.c.key: r for r in d.rows}
+    assert d.rows[0].c.key == "claude" and rows["claude"].btn.text() == "Update"
+    assert rows["lmstudio"].btn.text() == "Connect" and rows["hermes"].btn.text() == "Copy command"
+    rows["claude"].btn.click()
+    rows["lmstudio"].btn.click()
+    assert rows["claude"].state.text() == rows["lmstudio"].state.text() == "Connected"
+    assert json.loads((tmp_path / "lmstudio" / "mcp.json").read_text())["mcpServers"]["opxflasher"]["args"][-1] == "mcp"
+    rows["hermes"].btn.click()
+    assert app.clipboard().text().startswith("hermes mcp add opxflasher") and "PowerShell" in rows["hermes"].about.text()
+    d.other_btn.click()
+    assert "--confirm" in app.clipboard().text()
+    d.close()
+    d.deleteLater()
+
+
+def test_gui_asks_before_an_ai_removes(window):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from opx.gui.ask_window import AskWindow
+
+    app, _win = window
+    q = {"client": "AnythingLLM", "model": "PJZ110", "apps": ["com.a.b = Reader: E-books", "com.c.d"],
+         "no_undo": ["com.c.d"]}
+    w = AskWindow(q)
+    w.show()
+    settle(app)
+    assert w.apps.count() == 2 and w.yes.text() == "Remove (2)"
+    QTest.keyClick(w, Qt.Key.Key_Return)  # Enter by accident is a no
+    assert w.result() == AskWindow.DialogCode.Rejected and not w.isVisible()
+    w = AskWindow(q)
+    w.show()
+    w.yes.click()
+    assert w.result() == AskWindow.DialogCode.Accepted
 
 
 def test_gui_send_to_op_debloater(window, monkeypatch, tmp_path):

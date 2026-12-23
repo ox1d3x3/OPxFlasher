@@ -114,22 +114,28 @@ def test_mcp_handshake_and_tools(adb):
 def test_mcp_debloat_needs_a_preview_and_never_touches_protected(adb, phone, undo, with_user_app):
     srv = mcp.Server(adb)
     r, inv = call(srv, "scan_apps")
-    assert not r["isError"] and any(a["package"] == "com.heytap.browser" for a in inv["apps"])
-    r, err = call(srv, "debloat_apply", preview_id="made-up")
+    assert not r["isError"] and any(a.startswith("com.heytap.browser = Browser:") for a in inv["apps"])
+    assert "structuredContent" not in r  # some programs give it to the model as well: everything twice
+    r, err = call(srv, "debloat_apply", preview_id="made-up", user_agreed=True)
     assert r["isError"] and "preview" in err
     r, prev = call(srv, "debloat_preview", packages=[
         {"package": "com.heytap.browser", "level": "safe", "reason": "dup"},
         {"package": "com.android.systemui", "level": "safe"}])
-    assert prev["will_remove"] == ["com.heytap.browser"]
-    assert prev["not_removed"][0]["status"] == "protected"
-    r, out = call(srv, "debloat_apply", preview_id=prev["preview_id"])
-    assert out["removed"] == ["com.heytap.browser"]
-    r, err = call(srv, "debloat_apply", preview_id=prev["preview_id"])  # a preview is used once
-    assert r["isError"]
+    assert [a.split(" = ")[0] for a in prev["will_remove"]] == ["com.heytap.browser"]
+    assert prev["not_removed"]["com.android.systemui"] == "Needed by Android"
+    r, err = call(srv, "debloat_apply", preview_id=prev["preview_id"])
+    assert r["isError"] and "user_agreed" in err
+    r, out = call(srv, "debloat_apply", preview_id=prev["preview_id"], user_agreed=True)
+    assert out["status"] == "done" and out["removed"] == ["com.heytap.browser"]
     r, rem = call(srv, "list_removed")
-    assert rem["removed_by_opxflasher"] == ["com.heytap.browser"]
+    assert rem["removed_by_opxflasher"][0].startswith("com.heytap.browser")
     r, back = call(srv, "restore_apps", last_run=True)
     assert back["restored"] == ["com.heytap.browser"]
+    # the program asks again after a time-out, or the model repeats itself: nothing is removed a second time
+    r, again = call(srv, "debloat_apply", preview_id=prev["preview_id"], user_agreed=True)
+    assert again["removed"] == ["com.heytap.browser"] and "nothing was changed now" in again["next"]
+    r, inv = call(srv, "scan_apps", show="removed")
+    assert inv["found"] == 0
 
 
 def test_mcp_over_stdio(adb, phone, undo, with_user_app):
@@ -144,21 +150,6 @@ def test_mcp_over_stdio(adb, phone, undo, with_user_app):
     assert replies[0]["result"]["protocolVersion"] == "2024-11-05"
     assert json.loads(replies[1]["result"]["content"][0]["text"])["phones"][0]["serial"] == "FAKE0001"
     assert replies[2]["error"]["code"] == -32700
-
-
-def test_claude_desktop_config_is_merged_with_a_backup(tmp_path, monkeypatch):
-    cfg = tmp_path / "Claude" / "claude_desktop_config.json"
-    cfg.parent.mkdir()
-    cfg.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}, "theme": "dark"}))
-    monkeypatch.setattr(mcp, "claude_config_path", lambda: cfg)
-    path, backup = mcp.add_to_claude_desktop()
-    data = json.loads(path.read_text())
-    assert set(data["mcpServers"]) == {"other", "opxflasher"} and data["theme"] == "dark"
-    assert data["mcpServers"]["opxflasher"]["args"][-1] == "mcp"
-    assert json.loads(backup.read_text())["mcpServers"] == {"other": {"command": "x"}}
-    cfg.write_text("{broken")
-    with pytest.raises(ValueError):
-        mcp.add_to_claude_desktop()
 
 
 # --- OP Debloater ---------------------------------------------------------------------------
@@ -246,9 +237,9 @@ def test_remove_falls_back_like_the_module(adb, phone, undo, with_user_app, fake
 def test_mcp_send_to_op_debloater(adb, phone, undo, with_user_app, fake_device, monkeypatch):
     srv = mcp.Server(adb)
     r, prev = call(srv, "debloat_preview", packages=["com.heytap.browser"])
-    r, err = call(srv, "send_to_op_debloater", preview_id=prev["preview_id"], run=True)
+    r, err = call(srv, "send_to_op_debloater", preview_id=prev["preview_id"], run=True, user_agreed=True)
     assert r["isError"] and "isn't installed" in err
     monkeypatch.setenv("FAKE_OP_DEBLOAT", "1")
-    r, out = call(srv, "send_to_op_debloater", preview_id=prev["preview_id"], run=True)
+    r, out = call(srv, "send_to_op_debloater", preview_id=prev["preview_id"], run=True, user_agreed=True)
     assert out["ran"] and out["removed"] == ["com.heytap.browser"] and "undo" in out
     assert json.loads((fake_device / "packages.json").read_text())["com.heytap.browser"]["removed"]

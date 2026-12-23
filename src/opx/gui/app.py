@@ -1117,12 +1117,21 @@ class MainWindow(QMainWindow):
         from opx.tools import bundled_tools_dir, install_bundled_tools
 
         self.downloads.restore()
+        self._check_ai_programs()
 
         if not bundled_tools_dir().is_dir():  # not a portable build
             self.check_tools()
             return
         self._set_busy(True)
         self.run_job(Job(install_bundled_tools), self._bundled_ready, self._bundled_failed)
+
+    def _check_ai_programs(self) -> None:
+        """The portable .exe has its version in its name: after an update an AI program still starts the old file."""
+        from opx import ai_clients
+
+        for c in ai_clients.outdated():
+            self.say(f"{c.title} is connected to another OPxFlasher than this one. To use this one: Apps > Let an AI do "
+                     "it > Update.")
 
     def _bundled_ready(self, version: str) -> None:
         self._set_busy(False)
