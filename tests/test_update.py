@@ -3,7 +3,7 @@
 import pytest
 from test_gui import settle, window  # noqa: F401
 
-from opx import catalog
+from opx import catalog, settings
 from opx import update as up
 from opx.profile import load
 
@@ -128,14 +128,131 @@ def test_gui_check_for_update(window, monkeypatch):
     assert seen and "Up to date" in seen[0]
 
     fake.update = RELEASES[2]
-    opened = {}
+    from opx.gui import update_dialog
 
-    monkeypatch.setattr(win.catalog_page, "open", lambda model, android, build, region, hardware, select_id, headline:
-                        opened.update(model=model, select_id=select_id, headline=headline))
-    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
-    monkeypatch.setattr(QMessageBox, "clickedButton", lambda self: self.defaultButton())  # "Download and install"
+    shown = []
+    monkeypatch.setattr(update_dialog.UpdateDialog, "exec", lambda self: shown.append(self.release.id) or 0)
     win.check_for_update()
     settle(app)
-    assert opened == {"model": "CPH2653", "select_id": "g3",
-                      "headline": "Update for your phone: CPH2653_17.0.1.200(EX01)"}
-    assert win.tabs.current_page() is win.catalog_page
+    assert shown == ["g3"] and not win.downloads.items and "not now" in win.log.toPlainText()
+
+
+@pytest.fixture
+def wizard(window, monkeypatch, tmp_path):
+    """Makes the update window for a phone that runs Global 17 on China hardware."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from opx.gui.update_dialog import UpdateDialog
+
+    app, win = window
+    monkeypatch.setattr(win.downloads, "go_on", lambda: None)  # queued, never really downloaded
+    settings.put("download_folder", str(tmp_path / "roms"))
+    monkeypatch.setattr("shutil.disk_usage", lambda p: type("U", (), {"free": 500_000_000_000})())
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    result = up.Result(installed=up.installed(props(), op13()), candidates=[RELEASES[2]], update=RELEASES[2])
+    made = []
+
+    def make():
+        made.append(UpdateDialog(win, result))
+        return made[-1]
+
+    yield win, make
+    for d in made:
+        d.deleteLater()
+
+
+def test_update_window_steps_settings_and_profile(wizard, tmp_path):
+    from opx import hardware as hwm
+    from opx import romprofile as rp
+
+    win, make = wizard
+    serial = win.session.serial
+    d = make()
+    assert d.steps.currentIndex() == 0 and d.next_btn.text() == "Download and install..." and d.back_btn.isHidden()
+    d.next()
+    assert not d.next_btn.isEnabled() and "Choose one" in d.hw_note.text()  # never guessed for a converted phone
+    d.hw_cn.click()
+    d.for_recovery.click()
+    d.keep_recovery.click()
+    d.keep_logo.click()
+    assert d.next_btn.isEnabled() and "abl and engineering_cdt stay" in d.hw_note.text()
+    d.next()
+    assert d.next_btn.text() == "Start cooking" and "custom recovery, boot logo, abl" in d.summary.text()
+    d.previous()
+    d.for_opx.click()  # changed my mind
+    d.next()
+    assert "image folder" not in d.summary.text()
+    d.name_edit.setText("")
+    assert not d.next_btn.isEnabled()
+    d.name_edit.setText("My converted 13")
+    assert not win.downloads.items  # nothing starts before the last button
+    d.next()
+    job = win.downloads.items[0]
+    assert d.download is job and job.is_update and (job.make_folder, job.make_zip, job.hardware, job.keep_recovery,
+                                                    job.keep_logo) == (False, True, "cn", True, True)
+    assert job.folder == tmp_path / "roms" and hwm.get(serial) == "cn" and settings.get("keep_logo") is True
+    assert rp.for_phone(serial) == ("My converted 13", rp.RomProfile(False, True, "cn", True, True, str(tmp_path / "roms")))
+
+    # it's in the queue: a second start says so instead of quietly keeping the first one's settings
+    again = make()
+    again._show(2)
+    again.next()
+    assert again.download is None and "downloading already" in again.problem.text() and len(win.downloads.items) == 1
+
+    # the next update: Next, Next, Start cooking
+    win.downloads.items.clear()
+    d = make()
+    assert "My converted 13" in d.profile_line.text() and not d.hw_cn.isEnabled()  # set on the Phone page now
+    for _ in range(3):
+        assert d.next_btn.isEnabled()
+        d.next()
+    job = win.downloads.items[0]
+    assert (job.make_folder, job.make_zip, job.hardware, job.keep_recovery, job.keep_logo) == (False, True, "cn", True, True)
+
+
+def test_update_window_profiles_can_be_switched_and_deleted(wizard, tmp_path):
+    from opx import hardware as hwm
+    from opx import romprofile as rp
+
+    win, make = wizard
+    rp.save("Zip only", rp.RomProfile(False, True, "global", True, False, str(tmp_path)))
+    rp.save("Folder", rp.RomProfile(True, False, "", False, False, str(tmp_path)), win.session.serial)
+    hwm.put(win.session.serial, "cn")
+    d = make()
+    assert d.profiles.currentData() == "Folder" and d.for_opx.isChecked()
+    d.profiles.setCurrentIndex(d.profiles.findData("Zip only"))
+    d._profile_picked()
+    assert d.for_recovery.isChecked() and not d.for_opx.isChecked()
+    assert d.hw_cn.isChecked() and not d.hw_global.isEnabled()  # another phone's hardware is never taken over
+    d._delete_profile()
+    assert rp.names() == ["Folder"] and d.profiles.currentData() == "" and d.for_recovery.isChecked()
+
+
+def test_update_window_says_what_doesnt_fit(wizard, monkeypatch):
+    win, make = wizard
+    monkeypatch.setattr(RELEASES[2], "size", 8_700_000_000)
+    d = make()
+    d.hw_cn.click()
+    d._show(2)
+    d.remember.setChecked(False)
+    monkeypatch.setattr("shutil.disk_usage", lambda p: type("U", (), {"free": 0})())
+    d.next()
+    assert "Not enough space" in d.problem.text() and not win.downloads.items and d.steps.currentIndex() == 2
+
+
+def test_profiles_file_edited_by_hand():
+    from opx import romprofile as rp
+
+    rp.path().parent.mkdir(parents=True, exist_ok=True)
+    rp.path().write_text('{"profiles": {"a": {"make_zip": "yes", "hardware": "x", "folder": "D:/r"}, "b": 3}, '
+                         '"phones": {"S1": "a", "S2": "gone", "S3": 7}}')
+    assert rp.get("a") == rp.RomProfile(folder="D:/r") and rp.get("b") is None
+    assert rp.for_phone("S1")[0] == "a" and rp.for_phone("S2") == rp.for_phone("S3") == rp.for_phone("") == ("", None)
+    with pytest.raises(ValueError):
+        rp.save("  ", rp.RomProfile())
+    rp.path().write_text("broken")
+    assert rp.names() == []
+    rp.save(" My   phone ", rp.RomProfile(), "S1")
+    assert rp.for_phone("S1")[0] == "My phone"
+    rp.delete("My phone")
+    assert rp.for_phone("S1") == ("", None)

@@ -170,7 +170,8 @@ class FlashDialog(Dialog):
             h_box = QGroupBox(tr("Phone hardware: asked because this ROM is Android") + " "
                               + (str(android) if android is not None else tr("17 or newer (version unknown)")))
             h_layout = QVBoxLayout(h_box)
-            note = QLabel(tr("On China hardware (PJZ110, also when converted to Global) this ROM's own fastboot "
+            note = QLabel((prof.cn_hardware_note + "\n\n" if prof.cn_hardware_note else "")
+                          + tr("On China hardware (also when it was converted) this ROM's own fastboot "
                              "breaks: its fastbootd restarts by itself and its abl breaks bootloader fastboot. "
                              "China hardware keeps the phone's Android 16 abl and engineering_cdt, writes the system "
                              "and firmware from the phone's own (16) recovery's fastbootd first, then the boot "
@@ -180,8 +181,7 @@ class FlashDialog(Dialog):
             note.setWordWrap(True)
             theme.tone(note, "warn")
             h_layout.addWidget(note)
-            self.hw_cn = QRadioButton(tr("China hardware (PJZ110, also when converted to Global)"))
-            self.hw_global = QRadioButton(tr("Global hardware (CPH2653 / CPH2655 / CPH2649 from the factory)"))
+            self.hw_cn, self.hw_global = (QRadioButton(t) for t in hwm.choice_texts(prof))
             self.hw_serial = device.facts.get("serial", "")
             chosen = hwm.get(self.hw_serial)
             if chosen:

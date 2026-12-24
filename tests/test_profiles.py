@@ -118,3 +118,29 @@ def test_13t_and_13s_codenames_are_one_phone():
     assert p.same_phone("OP60F5L1", "OP612BL1") and p.same_phone("op612bl1", "OP60F5L1")
     assert not p.same_phone("OP60F5L1", "OP5D0DL1")
     assert not profiles.load("oneplus-13").same_phone("OP60F5L1", "OP612BL1")
+
+
+def test_13t_china_hardware_keeps_its_abl_but_never_gets_another_phones():
+    """XDA (Dec 2026): Android 17 breaks the bootloader's fastboot on China OnePlus 13 and 13T alike."""
+    from opx import fixboot
+    from opx import flash as fl
+    from opx.gui.downloads import release_needs_hardware
+
+    p = profiles.load("oneplus-13t")
+    assert p.cn_hardware_keep == ["abl", "engineering_cdt"] and "nobody has confirmed" in p.cn_hardware_note
+    assert fl.needs_hardware_choice(p, 17) and not fl.needs_hardware_choice(p, 16)
+    rel = type("R", (), {"version": "CPH2723_17.0.1.201(EX01)", "model": "CPH2723"})()
+    assert release_needs_hardware(rel)
+    # the confirmed fix images are the OnePlus 13's: written to a 13T they could leave it dead
+    problems, _ = fixboot.eligibility(p, "17", "cn")
+    assert any("isn't available for OnePlus 13T" in x for x in problems)
+    assert not fixboot.eligibility(profiles.load("oneplus-13"), "17", "cn")[0]
+    user = {"id": "mine", "name": "Mine", "match": {"ro.product.model": ["X1"]}, "fastboot_fix": True}
+    assert any("fastboot_fix" in e for e in profiles.validate(user))
+
+
+def test_hardware_question_names_the_phones_own_models():
+    from opx.hardware import choice_texts
+
+    assert "PKX110" in choice_texts(profiles.load("oneplus-13t"))[0] and "CPH2723" in choice_texts(profiles.load("oneplus-13t"))[1]
+    assert "CPH2653EEA" not in choice_texts(profiles.load("oneplus-13"))[1]

@@ -87,6 +87,10 @@ class Profile:
     # (the last 16 ones) and fastbootd runs from the old recovery, before the new boot images go in
     cn_hardware_keep: list[str] = field(default_factory=list)
     cn_hardware_from_android: int = 0
+    cn_hardware_note: str = ""  # said before a flash or build that uses it (not tested on this phone yet, say)
+    # "Fix bootloader fastboot" has images that are confirmed for this very phone. Never true because another phone
+    # has the same problem: its abl isn't this one's
+    fastboot_fix: bool = False
     # custom recoveries for this phone, as {"name": ..., "url": official download page}. OPxFlasher only links
     # to the page: the owner downloads it there and loads the file (see opx.customrec)
     custom_recoveries: list[dict[str, str]] = field(default_factory=list)
@@ -147,7 +151,7 @@ BLOCKABLE = ("fastbootd", "bootloader")
 KNOWN_KEYS = {"id", "name", "inherits", "match", "notes", "backup", "never_flash", "known_issues",
               "conditional", "avb_images", "variants", "codenames", "recovery_boards", "qcom_arb_images", "keep_apps", "rollback_fuse",
               "qcom_arb_validated", "firmware_in_fastbootd", "bootloader_images",
-              "cn_hardware_keep", "cn_hardware_from_android", "custom_recoveries"}
+              "cn_hardware_keep", "cn_hardware_from_android", "cn_hardware_note", "fastboot_fix", "custom_recoveries"}
 
 
 class ProfileError(ValueError):
@@ -245,8 +249,11 @@ def validate(raw: dict, builtin: bool = False) -> list[str]:
             errors.append(f"known_issues[{i}].severity must be one of {', '.join(ISSUE_SEVERITIES)}")
         if not set(issue.get("blocks", [])) <= set(BLOCKABLE):
             errors.append(f"known_issues[{i}].blocks may only contain {', '.join(BLOCKABLE)}")
-    if "firmware_in_fastbootd" in raw and not isinstance(raw["firmware_in_fastbootd"], bool):
-        errors.append("firmware_in_fastbootd must be true or false")
+    for key in ("firmware_in_fastbootd", "fastboot_fix"):
+        if key in raw and not isinstance(raw[key], bool):
+            errors.append(f"{key} must be true or false")
+    if raw.get("fastboot_fix") and not builtin:
+        errors.append("fastboot_fix can only be set in a built-in profile: a wrong abl can't be repaired")
     if raw.get("qcom_arb_validated") and not builtin:
         errors.append("qcom_arb_validated can only be set in a built-in profile, after checking real firmware")
     return errors
@@ -303,6 +310,8 @@ def _build(raw: dict) -> Profile:
         bootloader_images=list(raw.get("bootloader_images", [])),
         cn_hardware_keep=list(raw.get("cn_hardware_keep", [])),
         cn_hardware_from_android=int(raw.get("cn_hardware_from_android", 0) or 0),
+        cn_hardware_note=str(raw.get("cn_hardware_note", "")),
+        fastboot_fix=bool(raw.get("fastboot_fix", False)),
         custom_recoveries=[{"name": str(r["name"]), "url": str(r["url"])} for r in raw.get("custom_recoveries", [])
                            if isinstance(r, dict) and r.get("name") and str(r.get("url", "")).startswith("https://")],
     )

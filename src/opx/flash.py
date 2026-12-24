@@ -39,6 +39,7 @@ from opx.fastboot import (
     poll_interval,
     wait_for_fastboot,
 )
+from opx.hardware import china_model
 from opx.plan import BLOCK, DeviceState, Report
 from opx.profile import Profile
 from opx.rom.ota import RomInfo, materialize, open_rom
@@ -356,9 +357,10 @@ def prepare(
         problems.append(f"Unknown hardware choice {options.hardware!r}.")
     cn = options.hardware == "cn"
     if needs_hardware_choice(profile, android) and not options.hardware:
-        problems.append(HARDWARE_QUESTION.format(android=android or "17+", phone=profile.name))
+        problems.append(HARDWARE_QUESTION.format(android=android or "17+", phone=profile.name,
+                                                 china=china_model(profile)))
     china = next((m for m in (_backup_model(backup_folder), _backup_model(options.network_backup),
-                              device.facts.get("model", "")) if m.upper().startswith("PJZ")), "")
+                              device.facts.get("model", "")) if profile.region_of(m) == "China"), "")
     if options.hardware == "global" and profile.cn_hardware_keep and china:
         problems.append(f"This phone or its backup is a {china}: China hardware, also after a conversion. "
                         "Choose China hardware.")
@@ -369,6 +371,8 @@ def prepare(
         else:
             physical = [n for n in physical if n not in profile.cn_hardware_keep]
             warnings.append(CN_HARDWARE_NOTE.format(kept=", ".join(profile.cn_hardware_keep)))
+            if profile.cn_hardware_note:
+                warnings.append(profile.cn_hardware_note)
     if options.slot_switch:
         problems += slot_switch_problems(items, chosen, set(options.restore_from_backup), cn, has_super_image,
                                          logical, blocked)
@@ -1289,8 +1293,8 @@ class Runner:
 
 
 HARDWARE_QUESTION = (
-    "Say which hardware this {phone} is. With Android {android} ROMs, China hardware (PJZ110, also when it was "
-    "converted to Global) needs its own way: the ROM's own fastboot breaks on it. Choose China hardware or "
+    "Say which hardware this {phone} is. With Android {android} ROMs, China hardware ({china}, also when it was "
+    "converted) needs its own way: the ROM's own fastboot breaks on it. Choose China hardware or "
     "Global hardware (in the CLI: --hardware cn / global)."
 )
 CN_HARDWARE_NOTE = (

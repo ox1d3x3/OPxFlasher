@@ -98,19 +98,24 @@ def test_the_phones_region_is_picked_and_columns_sort(page):
         "17.0.1.20", "17.0.0.10", "17.0.0.10", "16.0.10.6", "16.0.10.6", "16.0.3.50"]
 
 
-def test_an_update_starts_by_itself_once(page, monkeypatch):
+def test_the_page_starts_with_the_phones_saved_profile(page, tmp_path):
+    from opx import romprofile as rp
+
     app, win, p = page
-    server = Server(monkeypatch)
-    p.open("CPH2653", region="GLO", select_id="e2", headline="Update for your phone: X")
+    mine = rp.RomProfile(make_folder=False, make_zip=True, hardware="cn", keep_recovery=True, keep_logo=True,
+                         folder=str(tmp_path / "roms"))
+    rp.save("Mine", mine, "S1")
+    p.open("CPH2653", region="GLO", serial="S1")
     settle(app)
-    assert p.selected().id == "e2" and "Update for your phone" in p.status.text()  # though it's another region
-    d = win.downloads.active
-    assert d.is_update and not d.converts and "Check and install" in win.downloads_panel.cards[d].use_btn.text()
-    win.downloads.remove(d)
-    until(app, lambda: not win.downloads.items)
-    p.load()  # the list again: not the download again
+    now = (p.for_opx.isChecked(), p.for_recovery.isChecked(), p.hardware, p.keep_recovery.isChecked(),
+           p.keep_logo.isChecked(), p.folder)
+    assert now == (False, True, "cn", True, True, tmp_path / "roms") and "Mine" in p.status.text()
+    p.for_opx.setChecked(True)
+    p.open("CPH2653", region="GLO", serial="S1")  # back on the page: what was changed here stays
+    assert p.for_opx.isChecked()
+    p.open("CPH2653", region="GLO", hardware="global", serial="S1")  # set on the Phone page: that wins
+    assert p.hardware == "global"
     settle(app)
-    assert not win.downloads.items and server.order == ["e2"]
 
 
 def test_a_late_answer_for_another_phone_is_ignored(page):

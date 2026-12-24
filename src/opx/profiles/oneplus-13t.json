@@ -17,5 +17,11 @@
     "OP612BL1"
   ],
   "rollback_fuse": "16.0.3.501",
-  "notes": "PKX110 = China (OnePlus 13T, ColorOS), CPH2723 = India (OnePlus 13s, OxygenOS; to confirm). Snapdragon 8 Elite. OTA codenames OP60F5L1 (PKX110 China) and OP612BL1 (CPH2723 India) share hardware project 24821 (from a 13T cross-flashed to CPH2723). Recovery board name not known yet. Check-only until tested on a real phone (Qualcomm ARB not validated). From ColorOS 16.0.3.501 the bootloader has a hardware anti-rollback fuse: installing an older build bricks the phone beyond EDL repair (reported Jan 2026 for OnePlus 13, 13T, 15). Applied to every variant until OxygenOS is confirmed either way."
+  "firmware_in_fastbootd": true,
+  "bootloader_images": ["boot", "dtbo", "init_boot", "modem", "recovery", "vbmeta", "vbmeta_system",
+                        "vbmeta_vendor", "vendor_boot"],
+  "cn_hardware_keep": ["abl", "engineering_cdt"],
+  "cn_hardware_from_android": 17,
+  "cn_hardware_note": "On the OnePlus 13T this is known from other owners' reports only: nobody has confirmed an Android 17 flash with OPxFlasher on one yet. Take a backup first.",
+  "notes": "PKX110 = China (OnePlus 13T, ColorOS), CPH2723 = India (OnePlus 13s, OxygenOS; to confirm). Snapdragon 8 Elite. OTA codenames OP60F5L1 (PKX110 China) and OP612BL1 (CPH2723 India) share hardware project 24821 (from a 13T cross-flashed to CPH2723). Recovery board name not known yet. Not tested on a real phone yet (Qualcomm ARB not validated). China hardware (PKX110, also converted to CPH2723): reported on XDA together with the OnePlus 13 (Dec 2026) that Android 17 breaks the bootloader's fastboot and that Android 16's abl / engineering_cdt bring it back; which image goes in from the bootloader and which from fastbootd is taken from the OnePlus 13 (same chip and bootloader family). From ColorOS 16.0.3.501 the bootloader has a hardware anti-rollback fuse: installing an older build bricks the phone beyond EDL repair (reported Jan 2026 for OnePlus 13, 13T, 15). Applied to every variant until OxygenOS is confirmed either way."
 }

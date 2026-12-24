@@ -208,11 +208,12 @@ How it flashes:
   China, Global, Europe, India or North America. It's saved per phone and the flash and convert
   windows use it. Choose what the phone *is*, not what it runs: a Chinese phone converted to Global
   is still **China**.
-- **Android 17 on a OnePlus 13:** the flash dialog asks for the phone's hardware (only for Android 17
+- **Android 17 on a OnePlus 13 or 13T / 13s:** the flash dialog asks for the phone's hardware (only for Android 17
   and newer ROMs, or when the ROM's version can't be read; 15 → 16 and 16 → 16 flashes never ask). China hardware
-  (PJZ110, also converted to Global) keeps its Android 16 `abl` and `engineering_cdt` and
+  (PJZ110, PKX110, also when converted) keeps its Android 16 `abl` and `engineering_cdt` and
   never uses 17's fastboot (`--hardware cn` in the CLI). Recovery zips of such ROMs ask the same in
-  Convert (`-cnhw.zip`); see *Convert to Global*.
+  Convert (`-cnhw.zip`); see *Convert to Global*. **On the 13T this rests on other owners' reports:**
+  nobody has confirmed an Android 17 flash with OPxFlasher on one yet, and the app says so.
 - On Windows the switch to fastbootd (and sometimes the link while in it) is often lost until the
   cable is plugged in again. When OPxFlasher can't see or reach the phone for about 10 seconds, it
   shows a yellow banner: **unplug the USB cable and plug it back in**, leaving the phone where it is.
@@ -254,8 +255,15 @@ for the phone's **own variant** and installs it the OPxFlasher way:
 2. The OTA catalog is asked once (cached; nothing checks in the background). Only builds of the
    same model and region, and only **newer** than the installed one, are offered: never an older
    build (anti-rollback) and never another region.
-3. **Download and install...** starts the download in the background (top right of the window; it goes
-   to the folder set on the Official ROMs page). When it's ready, press **Check and install...** there:
+3. **Download and install...** asks for the settings first, step by step (**Previous** / **Next**): what
+   to make (an image folder for the PC, a zip for the custom recovery, or both), what stays on the
+   phone (custom recovery, boot logo), China or Global hardware when the ROM needs to know, and where
+   to save it. **Start cooking** then downloads and builds in the background (top right of the window).
+   The settings can be saved as a **profile** for this phone: the next update starts with them, and so
+   does the Official ROMs page when that phone is connected. Several profiles can be kept, picked and
+   deleted in the second step. They're in `rom-profiles.json` next to the app's settings, on this PC
+   only, and never part of an exported log. The hardware set on the Phone page wins over a profile's.
+4. When it's ready, press **Check and install...** there:
    the ROM is checked against the phone and the flash window opens. When OPxFlasher knows AERA is on
    the phone (it installed it, or saw the phone running it), route B (inside AERA) is preselected.
 
@@ -531,6 +539,8 @@ Android and fastbootd still work. Writing Android 16's two images back fixes it.
 community fix from yashaswee-exe's AndroidGuides wiki ("Fixing bootloader on ColorOS17"), with
 checks. **Flash image > Fix bootloader fastboot...** (CLI: `opx fixboot`):
 
+- **Only for the OnePlus 13.** The 13T is reported to have the same problem, but no images are
+  confirmed for it, and the OnePlus 13's `abl` on a 13T could leave it dead: OPxFlasher refuses.
 - **Only for China hardware.** A converted phone reports a Global model, so OPxFlasher can't tell
   from the model: it warns, and uses the hardware set for the phone. Factory-Global phones don't
   need it.
@@ -662,9 +672,9 @@ holds the links. Command line: `opx ota snapshot --out <folder>`, `opx ota mirro
     **OPxFlasher (image folder)** is ticked by default; tick **OrangeFox / AERA (recovery zip)**
     to get a recovery zip as well. If converting fails or is stopped, the download is kept.
     Untick the image folder to get only the recovery zip; tick **Keep my custom recovery** so the
-    zip leaves AERA / OrangeFox on the phone (its name gets `-keeprec`). For an Android 17 OnePlus 13 ROM the
-    zip depends on the phone's hardware, so the page asks: **China hardware** (PJZ110, also
-    converted to Global) leaves out the ROM's `abl` and `engineering_cdt`, so the phone keeps its
+    zip leaves AERA / OrangeFox on the phone (its name gets `-keeprec`). For an Android 17 OnePlus 13 or 13T ROM
+    the zip depends on the phone's hardware, so the page asks: **China hardware** (PJZ110, PKX110,
+    also when converted) leaves out the ROM's `abl` and `engineering_cdt`, so the phone keeps its
     own and fastboot keeps working (the zip's name ends in `-cnhw`). The choice is filled in from
     the hardware set for the connected phone. Flash it in AERA / OrangeFox or with OPxFlasher, and
     don't take updates from the phone's own updater on China hardware: it writes the ROM's `abl` /

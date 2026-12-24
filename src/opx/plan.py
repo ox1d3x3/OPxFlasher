@@ -507,7 +507,13 @@ def build_report(rom: RomInfo, dev: DeviceState) -> Report:
     # 4. security patch direction (informational)
     dev_patch = dev.facts.get("security_patch", "")
     if rom.security_patch and dev_patch:
-        if rom.security_patch < dev_patch:
+        built, installed = _int(rom.metadata.get("post-timestamp", "")), _int(dev.props.get("ro.build.date.utc", ""))
+        if rom.security_patch < dev_patch and built and installed and built > installed:
+            # a real OnePlus 13 (24 Dec 2026): 17.0.1.202 "with" patch 2026-12-05, which OPPO never shipped in it
+            add("Security patch", INFO, f"ROM {rom.security_patch}; the phone says {dev_patch}, but this ROM is the newer "
+                                        "build. Root modules can change the date a phone reports. The rollback "
+                                        "checks below decide.")
+        elif rom.security_patch < dev_patch:
             add("Security patch", WARN, f"Downgrade: ROM {rom.security_patch}, phone {dev_patch}. Check anti-rollback below.")
         else:
             add("Security patch", PASS, f"ROM {rom.security_patch}, phone {dev_patch}.")

@@ -229,9 +229,9 @@ def check_images(fix: FixImages, sizes: dict[str, int | None] | None = None) -> 
 def eligibility(profile: Profile, android: str, hardware: str) -> tuple[list[str], list[str]]:
     """(problems, warnings) for this phone."""
     problems, warnings = [], [HARDWARE_WARNING, RELOCK_WARNING]
-    if not set(IMAGES) <= set(profile.cn_hardware_keep or ()):
-        problems.append(f"The fix is only defined for phones whose China hardware needs it ({profile.name} "
-                        "isn't one).")
+    if not profile.fastboot_fix:
+        problems.append(f"The fix isn't available for {profile.name}. The only confirmed images are the OnePlus 13's, "
+                        "and another phone's abl can leave a phone that never starts again.")
     m = re.match(r"\d+", android or "")
     if m and int(m.group()) < (profile.cn_hardware_from_android or 17):
         problems.append(f"The phone runs Android {android}: fastboot isn't broken before "

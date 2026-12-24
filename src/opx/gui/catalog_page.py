@@ -24,13 +24,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from opx import catalog, settings
+from opx import catalog, romprofile, settings
+from opx import profile as profiles
 from opx import update as up
 from opx.gui import theme
 from opx.gui.boxes import KeepLogo, QCheckBox, QRadioButton
 from opx.gui.downloads import DONE, Download, release_needs_hardware
 from opx.gui.downloads_panel import state_text
 from opx.gui.shell import FlowLayout, Tile, action_bar
+from opx.hardware import choice_texts
 from opx.i18n import tr
 
 COLUMNS = ("Version", "Region", "Model", "Security patch", "Built", "Size", "Status")
@@ -40,6 +42,25 @@ REGIONS = {"CN": "China", "GLO": "Global", "EU": "Europe", "IN": "India", "NA": 
 
 def default_download_dir() -> Path:
     return Path.home() / "Downloads" / "OPxFlasher"
+
+
+def folder_problem(folder: Path, rel: catalog.Release, copies: int) -> tuple[str, bool]:
+    """Better said now than after an hour: can the folder be used, does it all fit? (problem, certain): what
+    building `copies` full ROMs needs is only known roughly."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        free = shutil.disk_usage(folder).free
+    except OSError as e:
+        return tr("Can't save there:") + f" {e}", True
+    there = catalog.finished_download(folder, rel) or catalog.partial_download(folder, rel)
+    package = 0 if there is not None else rel.size
+    have = f" {free / 1e9:.1f} GB " + tr("free in") + f" {folder}."
+    if free < package:
+        return tr("Not enough space:") + f" {rel.size_text} " + tr("needed,") + have, True
+    if free < package + copies * rel.size:  # each about as big as the package, or bigger
+        return (tr("Downloading and building may not fit: about") + f" {(package + copies * rel.size) / 1e9:.0f} GB "
+                + tr("needed,") + have), False
+    return "", False
 
 
 def region_of(rel: catalog.Release) -> str:
@@ -88,8 +109,8 @@ class CatalogPage(QWidget):
         self.win = win
         self.manager = win.downloads
         self.model = self.region = self.android = self.build = ""
-        self.select_id = self.headline = ""  # Check for update: the build it found
-        self.start_it = False  # ... and its download starts as soon as the list is there
+        self.applied: tuple = ()  # (serial, name, settings) of the saved profile this page started with
+        self.profile_name = ""
         self.all: list[catalog.Release] = []  # what the catalog answered
         self.releases: list[catalog.Release] = []  # what the table shows, row by row
         self.sort: tuple[int, bool] | None = None  # (column, descending); None: smart_order
@@ -159,18 +180,18 @@ class CatalogPage(QWidget):
         keep.addWidget(self.keep_recovery)
         keep.addWidget(self.keep_logo)
         make_lay.addLayout(keep)
-        # Android 17 OnePlus 13 zips: China hardware (PJZ110, also converted) keeps its own abl / engineering_cdt
+        # Android 17 zips (OnePlus 13, 13T): China hardware, also converted, keeps its own abl / engineering_cdt
         self.hw_label = QLabel(tr("Recovery zip for:"))
-        self.hw_cn = QRadioButton(tr("China hardware (PJZ110, also converted to Global)"))
-        self.hw_global = QRadioButton(tr("Global hardware (from the factory)"))
+        self.hw_cn, self.hw_global = QRadioButton(tr("China hardware")), QRadioButton(tr("Global hardware"))
         hw_row = FlowLayout(spacing=14)
         for w in (self.hw_label, self.hw_cn, self.hw_global):
             hw_row.addWidget(w)
         make_lay.addLayout(hw_row)
-        self.hw_note = QLabel(tr(
+        self.hw_words = tr(
             "The zip leaves out this ROM's abl and engineering_cdt, so the phone keeps its own and fastboot keeps "
             "working. Flash it in AERA / OrangeFox or with OPxFlasher. Don't take updates from the phone's own "
-            "updater: it writes the ROM's abl / engineering_cdt, which break fastboot on China hardware."))
+            "updater: it writes the ROM's abl / engineering_cdt, which break fastboot on China hardware.")
+        self.hw_note = QLabel(self.hw_words)
         self.hw_note.setWordWrap(True)
         theme.tone(self.hw_note, "warn")
         make_lay.addWidget(self.hw_note)
@@ -215,9 +236,8 @@ class CatalogPage(QWidget):
     # --- which phone ----------------------------------------------------------
 
     def open(self, model: str = "", android: str = "", build: str = "", region: str = "", hardware: str = "",
-             select_id: str = "", headline: str = "") -> None:
+             serial: str = "") -> None:
         """Show the ROMs for this phone; without a model, for the one looked up last."""
-        self.select_id, self.headline, self.start_it = select_id, headline, bool(select_id)
         known = bool(model)
         model = (model or self.model or settings.get("catalog_model") or "").upper()
         if model != self.model:
@@ -228,8 +248,24 @@ class CatalogPage(QWidget):
         if known or not (self.hw_cn.isChecked() or self.hw_global.isChecked()):
             self._set_hardware(hardware)
         self.keep_logo.restore()
+        self._use_profile(serial)
         if model:
             self.load()
+
+    def _use_profile(self, serial: str) -> None:
+        """What was saved for this phone (Check for update), once: what's changed here afterwards stays."""
+        self.profile_name, p = romprofile.for_phone(serial)
+        if p is None or self.applied == (serial, self.profile_name, p):
+            return
+        self.applied = (serial, self.profile_name, p)
+        self.for_opx.setChecked(p.make_folder)
+        self.for_recovery.setChecked(p.make_zip)
+        self.keep_recovery.setChecked(p.keep_recovery)
+        self.keep_logo.setChecked(p.keep_logo)
+        if p.folder:
+            self.folder_edit.setText(p.folder)
+        if p.hardware and not self.hardware:  # else it's set on the Phone page
+            self._set_hardware(p.hardware)
 
     def _set_hardware(self, hardware: str) -> None:
         group = [self.hw_cn, self.hw_global]
@@ -256,7 +292,7 @@ class CatalogPage(QWidget):
         if model != self.model:  # typed: nothing is known about that phone but its model
             self._reset()
             self.model, self.region, self.android, self.build = model, "", "", ""
-            self.select_id = self.headline = ""
+            self.profile_name = ""
         settings.put("catalog_model", model)
         self.load()
 
@@ -297,28 +333,16 @@ class CatalogPage(QWidget):
         present = [region_of(r) for r in smart_order(releases, self.model, self.region)]
         codes = list(dict.fromkeys(present))
         # the phone's own region is picked for you; looking at the other variants means all of them
-        wanted = next((r for r in releases if r.id == self.select_id), None)
-        pick = "" if self.others.isChecked() or self.region not in codes else self.region
-        if wanted is not None and region_of(wanted) != pick:
-            pick = ""
-        self._make_region_buttons(codes, pick)
+        self._make_region_buttons(codes, "" if self.others.isChecked() or self.region not in codes else self.region)
         self._fill()
-        if self.select_id and wanted is not None:
-            self._select(self.select_id)
-            if self.start_it:
-                self.start_it = False
-                self.download()
-            started = self.manager.find(wanted, self.folder) is not None
-            self.status.setText(f"<b>{self.headline}</b><br>" + (tr(
-                "It downloads in the background: see the top right. When it's ready, press Check and install there.")
-                if started else tr("Selected below. Press Download only to get it.")))
-            return
         own = sum(r.model.upper() == self.model.upper() for r in releases)
         if not releases:
             text = tr("The catalog has no ROMs for") + f" {self.model} " + tr("yet.")
         else:
             text = f"{own} ROM(s) for {self.model}" + (f", {len(releases) - own} for other variants" if len(releases) > own else "")
             text += ". " + tr("Newest first. It's checked against your phone before anything is flashed.")
+            if self.profile_name:
+                text += " " + tr("Your saved profile is used:") + f" {self.profile_name}."
             if catalog.last_source != catalog.API:
                 text += f" (The OTA catalog didn't answer; list from {catalog.describe_source(catalog.last_source)}.)"
         self.status.setText(text)
@@ -460,6 +484,11 @@ class CatalogPage(QWidget):
 
     def _update_buttons(self) -> None:
         needed = self.hardware_needed()
+        if needed:
+            prof = profiles.detect({"ro.product.model": self.selected().model})
+            for b, words in zip((self.hw_cn, self.hw_global), choice_texts(prof), strict=True):
+                b.setText(words)
+            self.hw_note.setText(" ".join(x for x in (self.hw_words, prof.cn_hardware_note) if x))
         for w in (self.hw_label, self.hw_cn, self.hw_global):
             w.setVisible(needed)
         self.hw_note.setVisible(needed and self.hardware == "cn")
@@ -502,7 +531,7 @@ class CatalogPage(QWidget):
             if answer != QMessageBox.StandardButton.Yes:
                 return
         folder = self.folder
-        problem, certain = self._folder_problem(
+        problem, certain = folder_problem(
             folder, rel, bool(options.get("make_folder")) + bool(options.get("make_zip")))
         if problem and certain:
             QMessageBox.warning(self, tr("Official ROMs"), problem)
@@ -514,24 +543,5 @@ class CatalogPage(QWidget):
             return
         settings.put("download_folder", str(folder))
         self.manager.add(Download(rel, folder, android=self.android if own else "", build=self.build if own else "",
-                                  is_update=bool(self.select_id) and rel.id == self.select_id, **options))
+                                  **options))
         self._update_buttons()
-
-    @staticmethod
-    def _folder_problem(folder: Path, rel: catalog.Release, copies: int) -> tuple[str, bool]:
-        """Better said now than after an hour: can the folder be used, does it all fit? (problem, certain): what
-        building `copies` full ROMs needs is only known roughly."""
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-            free = shutil.disk_usage(folder).free
-        except OSError as e:
-            return tr("Can't save there:") + f" {e}", True
-        there = catalog.finished_download(folder, rel) or catalog.partial_download(folder, rel)
-        package = 0 if there is not None else rel.size
-        have = f" {free / 1e9:.1f} GB " + tr("free in") + f" {folder}."
-        if free < package:
-            return tr("Not enough space:") + f" {rel.size_text} " + tr("needed,") + have, True
-        if free < package + copies * rel.size:  # each about as big as the package, or bigger
-            return (tr("Downloading and building may not fit: about") + f" {(package + copies * rel.size) / 1e9:.0f} GB "
-                    + tr("needed,") + have), False
-        return "", False
