@@ -9,6 +9,11 @@ from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 GLYPHS = {
+    "battery": '<rect x="3" y="7.500" width="15.500" height="9" rx="2.400"/><path d="M21.200 10.800v2.400M6.500 11v2M10 11v2"/>',
+    "heat": '<path d="M9.500 14V5.900a2.500 2.500 0 0 1 5 0V14a4.300 4.300 0 1 1-5 0z"/><path d="M12 9v8"/>',
+    "storage": '<ellipse cx="12" cy="6.500" rx="7.500" ry="3"/><path d="M4.500 6.500v11c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3v-11M4.500 12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3"/>',
+    "memory": '<rect x="3" y="7" width="18" height="9" rx="1.800"/><path d="M7 10.500v2M12 10.500v2M17 10.500v2M6.500 16v2.500M10.200 16v2.500M13.800 16v2.500M17.500 16v2.500"/>',
+    "clock": '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5.200l3.400 2"/>',
     "phone": '<rect x="7" y="3" width="10" height="18" rx="2.6"/><path d="M10.7 18h2.6"/>',
     "backup": '<path d="M12 4v10M8 10.4l4 4 4-4"/><path d="M4.5 15v2.6A2.4 2.4 0 0 0 6.900 20h10.200a2.400 2.400 0 0 0 2.400-2.400V15"/>',
     "roms": '<path d="M12 3.500l8 4.200-8 4.200-8-4.200z"/><path d="M4 12l8 4.200 8-4.200"/><path d="M4 16.300l8 4.200 8-4.200"/>',
@@ -33,6 +38,7 @@ GLYPHS = {
     "stock": '<path d="M4.500 11L12 4.500 19.500 11"/><path d="M6.500 9.500V19.500h11V9.500"/>',
 }
 TILES = {
+    "battery": "#2fa84f", "heat": "#e8821e", "storage": "#2f7cf6", "memory": "#9a4fd6", "clock": "#6e6e76",
     "phone": "#6e6e76", "backup": "#2fa84f", "roms": "#2f7cf6", "flash": "#e3222f", "root": "#9a4fd6",
     "image": "#e8821e", "signal": "#1f9fae", "apps": "#5a5bd8", "diag": "#d63a6f",
     "recovery": "#9a4fd6", "kernel": "#e8821e", "shield": "#2fa84f", "display": "#2f7cf6", "wrench": "#6e6e76",

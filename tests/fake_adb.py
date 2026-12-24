@@ -82,11 +82,29 @@ def packages() -> dict:
     return {p: {"removed": False, "disabled": p == "com.coloros.weather2"} for p in DEFAULT_PACKAGES}
 
 
+STATUS = {
+    "dumpsys battery": ("battery", "Current Battery Service state:\n  AC powered: false\n  USB powered: true\n"
+                                   "  status: 2\n  health: 2\n  present: true\n  level: 82\n  scale: 100\n"
+                                   "  voltage: 4210\n  temperature: 312\n  technology: Li-ion\n"),
+    "cmd wifi status | grep -oiE 'Wifi is (connected|not connected|enabled|disabled)|RSSI: -[0-9]+'":
+        ("wifi", "Wifi is enabled\nWifi is connected\nRSSI: -54\n"),
+    "df -k /data": ("storage", "Filesystem       1K-blocks      Used Available Use% Mounted on\n"
+                               "/dev/block/dm-60 480000000 250000000 230000000  53% /data\n"),
+    "head -n 3 /proc/meminfo": ("memory", "MemTotal:       15600000 kB\nMemFree:         1200000 kB\n"
+                                          "MemAvailable:    7400000 kB\n"),
+    "cat /proc/uptime": ("uptime", "183845.12 1100000.00\n"),
+}
+
+
 def run_unprivileged(cmd: str, out) -> int | None:
     """Commands that work without root (None = not one of them)."""
     if cmd == "uname -r":  # the running kernel's release ($FAKE_DEVICE_DIR/uname, else a 6.6 GKI)
         f = ROOT / "uname"
         out.write((f.read_text() if f.exists() else "6.6.30-android15-8-o-g1a2b3c4d").strip().encode() + b"\n")
+        return 0
+    if cmd in STATUS:  # $FAKE_DEVICE_DIR/<name>.txt replaces an answer
+        f = ROOT / f"{STATUS[cmd][0]}.txt"
+        out.write((f.read_text() if f.exists() else STATUS[cmd][1]).encode())
         return 0
     if os.environ.get("FAKE_SILENT") and (cmd.startswith("echo KEYBOARD") or cmd == "pm list packages -U"):
         return 0  # a phone that doesn't answer these
@@ -464,6 +482,9 @@ def main(argv: list[str]) -> int:
     if boot_mode() != "android" and not in_aera:
         sys.stderr.write("adb: no devices/emulators found\n")
         return 1
+    if args[:1] == ["get-state"]:
+        print("recovery" if in_aera else os.environ.get("FAKE_STATE", "device"))
+        return 0
     handled = aera(args)
     if handled is not None:
         return handled

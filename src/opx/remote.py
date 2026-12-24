@@ -34,6 +34,15 @@ PSTORE_CAT_RE = re.compile(r"^cat /sys/fs/pstore/[A-Za-z0-9][A-Za-z0-9_.\-]{0,63
 # what the bootloader told the kernel about its lock, and nothing else from there (serial numbers are next to it)
 KERNEL_LOCK_COMMAND = ("grep -ohs -e androidboot.verifiedbootstate[^a-z]*[a-z]* "
                        "-e androidboot.vbmeta.device_state[^a-z]*[a-z]* /proc/bootconfig /proc/cmdline")
+# for the Phone page (phoneinfo.py), matched exactly: `dumpsys battery` with anything after it can change things, and
+# the whole Wi-Fi status has the network's name and the phone's addresses in it
+STATUS = {
+    "battery": "dumpsys battery",
+    "wifi": "cmd wifi status | grep -oiE 'Wifi is (connected|not connected|enabled|disabled)|RSSI: -[0-9]+'",
+    "storage": "df -k /data",
+    "memory": "head -n 3 /proc/meminfo",
+    "uptime": "cat /proc/uptime",
+}
 
 
 class UnsafeCommand(ValueError):
@@ -56,7 +65,7 @@ def _assert_read_only(cmd: str) -> None:
     tokens = cmd.split()
     if not tokens:
         raise UnsafeCommand("empty command")
-    if cmd in ("uname -r", KERNEL_LOCK_COMMAND):  # the running kernel's version; the bootloader's lock
+    if cmd in ("uname -r", KERNEL_LOCK_COMMAND, *STATUS.values()):
         return
     if cmd in LOG_COMMANDS.values() or PSTORE_CAT_RE.match(cmd) or cmd == f"ls -1 {PSTORE_DIR}":
         return

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import threading
+from contextlib import nullcontext
 from datetime import datetime
 from html import escape
 from pathlib import Path
@@ -37,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from opx import __version__, customrec, lockstate, settings, support
+from opx import __version__, customrec, lockstate, phoneinfo, settings, support
 from opx import backup as bk
 from opx import device as dev
 from opx import flash as fl
@@ -60,14 +62,14 @@ from opx.gui.lock_page import LockPage
 from opx.gui.notify import Notifier
 from opx.gui.phone_view import PhoneView, state_for
 from opx.gui.root_tab import RootTab
-from opx.gui.shell import FlowLayout, LogDrawer, Pages, Sidebar, Tile, action_bar, button_row
+from opx.gui.shell import FlowLayout, LogDrawer, Pages, Sidebar, StatCard, Tile, action_bar, button_row
 from opx.gui.terminal import feed
 from opx.gui.verify_page import VerifyPage
 from opx.i18n import tr
 from opx.profile import MODE_TEXT, MODES
 from opx.rom.ota import open_rom
 from opx.session import Session, open_session
-from opx.tools import PhoneBusy, Tool, fetch_platform_tools, missing_tools
+from opx.tools import PhoneBusy, Tool, fetch_platform_tools, missing_tools, quietly
 
 
 def human(n: int | None) -> str:
@@ -120,6 +122,11 @@ class Job(QRunnable):
             self.signals.done.emit(result)
 
 
+def _phone_status(session: Session, quiet: bool) -> tuple[Session, phoneinfo.Status]:
+    with quietly() if quiet else nullcontext():
+        return session, phoneinfo.read(session.adb)
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -146,6 +153,11 @@ class MainWindow(QMainWindow):
         self.poll_timer = QTimer(self)
         self.poll_timer.setInterval(self.POLL_MS)
         self.poll_timer.timeout.connect(self.poll_devices)
+        self.asking_status = False
+        self.status_timer = QTimer(self)
+        self.status_timer.setInterval(self.STATUS_MS)
+        self.status_timer.timeout.connect(self.ask_status)
+        self._after_battery = None  # what goes on once the battery is known
         # A flash or restore runs. Only its own end clears this: `busy` is also cleared by other jobs' ends
         self.writing = False
         self.unfinished_rom: Path | None = None  # what a stopped flash still has to be resumed from
@@ -210,6 +222,18 @@ class MainWindow(QMainWindow):
         self.lock_btn.setToolTip(tr("Read-only: is anything custom left, before you lock the bootloader yourself?"))
         self.lock_btn.clicked.connect(lambda: self.open_lock_check())
         words.addLayout(button_row(self.usb_btn, self.rescue_btn, self.lock_btn))
+        # live values, only while the phone runs Android: nothing else is ever asked for them
+        self.stat_box = QWidget()
+        stats = FlowLayout(self.stat_box, spacing=8, cell=220)
+        self.stat_cards: dict[str, StatCard] = {}
+        for key, icon, text in (("battery", "battery", tr("Battery")), ("temperature", "heat", tr("Temperature")),
+                                ("network", "signal", tr("Network")), ("storage", "storage", tr("Storage")),
+                                ("memory", "memory", tr("Memory")), ("uptime", "clock", tr("Running for"))):
+            self.stat_cards[key] = StatCard(icon, text)
+            stats.addWidget(self.stat_cards[key])
+        self.stat_box.hide()
+        words.addSpacing(6)
+        words.addWidget(self.stat_box)
         words.addStretch(1)
         hero.addLayout(words, 1)
         phone_layout.addLayout(hero)
@@ -229,30 +253,36 @@ class MainWindow(QMainWindow):
 
         info_box = QGroupBox(tr("Details"))
         grid = QGridLayout(info_box)
-        grid.setHorizontalSpacing(18)
+        grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(9)
         self.info_labels: dict[str, QLabel] = {}
-        rows = (
+        software = (
+            ("os", tr("System")),
+            ("android", tr("Android")),
+            ("build", tr("Build")),
+            ("security_patch", tr("Security patch")),
+            ("kernel", tr("Kernel")),
+            ("modem", tr("Modem")),
+            ("slot_suffix", tr("Active slot")),
+        )
+        phone = (
             ("model", tr("Model")),
             ("variant", tr("Variant")),
-            ("build", tr("Build")),
-            ("android", tr("Android")),
-            ("security_patch", tr("Security patch")),
-            ("slot_suffix", tr("Active slot")),
+            ("profile", tr("Profile")),
+            ("chip", tr("Chip")),
             ("bootloader", tr("Bootloader")),
             ("access", tr("Root access")),
             ("last_backup", tr("Last backup")),
-            ("profile", tr("Profile")),
         )
-        half = (len(rows) + 1) // 2
-        for i, (key, text) in enumerate(rows):
+        half = max(len(software), len(phone))
+        places = [(row, col, *what) for col, rows in ((0, software), (2, phone)) for row, what in enumerate(rows)]
+        for row, col, key, text in places:
             name = QLabel(text)
             theme.tone(name, "muted")
             lbl = QLabel(tr("-"))
             lbl.setWordWrap(True)
             lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
             self.info_labels[key] = lbl
-            row, col = i % half, 2 * (i // half)
             grid.addWidget(name, row, col, Qt.AlignTop)
             grid.addWidget(lbl, row, col + 1, Qt.AlignTop)
         grid.setColumnStretch(1, 1)
@@ -1291,6 +1321,7 @@ class MainWindow(QMainWindow):
     def _clear_info(self) -> None:
         for lbl in self.info_labels.values():
             lbl.setText("-")
+        self._show_status(None)
 
     def _device_selected(self, index: int) -> None:
         self._update_status()
@@ -1376,11 +1407,107 @@ class MainWindow(QMainWindow):
         else:
             self._show_banner("", "info")
         self.say(f"Connected: {facts.get('model')} {facts.get('build')} (root: {session.access.kind})")
+        if self._in_android():
+            for key, text in (("os", phoneinfo.os_name(session.props)), ("chip", phoneinfo.chip(session.props)),
+                              ("modem", phoneinfo.modem(session.props))):
+                if key == "modem" and len(text) > 20:  # one long word on many phones: let it wrap
+                    text = re.sub(r"([._,-])", "\\1\u200b", text)
+                self.info_labels[key].setText(text or "-")
+            self._show_status(phoneinfo.Status(phoneinfo.Battery()))
+            self.ask_status(first=True)
+            self.status_timer.start()
         self._sig_device = None
         if not self.sig_backup_edit.text().strip() and self.last_folder:
             self.sig_backup_edit.setText(str(self.last_folder))
         self.refresh_signal()
         self._update_buttons()
+
+    # --- battery, temperature, network ... (Android only) --------------------
+
+    STATUS_MS = 30_000
+
+    def _in_android(self) -> bool:
+        """The chosen phone runs Android over adb: not a recovery, fastboot or sideload."""
+        d, s = self.selected_device(), self.session
+        return (d is not None and s is not None and d.transport == "adb" and d.state == "device"
+                and d.serial == s.serial and not pn.is_recovery(s.props))
+
+    def ask_status(self, first: bool = False) -> None:
+        """Right after connecting (shown in the terminal), then quietly now and then while the page is in view."""
+        if self.asking_status or self.busy or self.writing or not self._in_android():
+            return
+        if not first and (self.isMinimized() or QApplication.activeModalWidget() is not None
+                          or self.tabs.current_page() is not self.phone_tab):
+            return
+        self.asking_status = True
+        self.run_job(Job(_phone_status, self.session, quiet=not first), self._status_read, self._status_failed)
+
+    def _status_read(self, answer: tuple[Session, phoneinfo.Status]) -> None:
+        self.asking_status = False
+        session, status = answer
+        if session is self.session and self._in_android():
+            self._show_status(status)
+        elif self._in_android():
+            self.ask_status(first=True)  # another phone was picked meanwhile
+
+    def _status_failed(self, _exc: BaseException) -> None:
+        self.asking_status = False  # not worth a message; the next look tries again
+
+    def _show_status(self, s: phoneinfo.Status | None) -> None:
+        """None: no phone in Android, nothing to show."""
+        self.stat_box.setVisible(s is not None)
+        if s is None:
+            self.status_timer.stop()
+            return
+        for key, texts in phoneinfo.cards(s).items():
+            self.stat_cards[key].show_value(*texts)
+        self.info_labels["kernel"].setText(s.kernel or "-")
+
+    def with_battery(self, go) -> None:
+        """Before a ROM is flashed: read the battery now, and ask first when it's below 50%. A phone that isn't in
+        Android isn't asked, and one that doesn't answer isn't held up."""
+        if not self._in_android():
+            self.say("The battery can only be read in Android. Make sure it's at 50% or more before you flash.")
+            go()
+            return
+        self._after_battery = go
+        self._set_busy(True)
+        self.run_job(Job(phoneinfo.read_battery, self.session.adb), self._battery_read, self._battery_unread)
+
+    def _battery_unread(self, _exc: BaseException) -> None:
+        self._battery_read(phoneinfo.Battery())
+
+    def _battery_read(self, battery: phoneinfo.Battery) -> None:
+        self._set_busy(False)
+        go, self._after_battery = self._after_battery, None
+        if battery.level is None:
+            self.say("The phone didn't say how full its battery is. Make sure it's at 50% or more before you flash.")
+        else:
+            for key in ("battery", "temperature"):
+                self.stat_cards[key].show_value(*phoneinfo.cards(phoneinfo.Status(battery))[key])
+            self.say(f"Battery: {battery.level}%")
+        if battery.low:
+            answer = self.ask_low_battery(battery)
+            if answer == "again":
+                self.with_battery(go)
+                return
+            if answer != "flash":
+                self.say("Flash cancelled: charge the phone first. Nothing was written.")
+                return
+            self.say(f"Going on with the battery at {battery.level}%, as you chose.")
+        go()
+
+    def ask_low_battery(self, battery: phoneinfo.Battery) -> str:
+        """"again" | "flash" | "" (charge it first)."""
+        box = QMessageBox(QMessageBox.Warning, tr("Charge the phone first"), phoneinfo.low_battery_text(battery),
+                          parent=self)
+        again = box.addButton(tr("Check again"), QMessageBox.ActionRole)
+        flash = box.addButton(tr("Flash anyway"), QMessageBox.DestructiveRole)
+        stop = box.addButton(tr("Cancel"), QMessageBox.RejectRole)
+        box.setDefaultButton(stop)
+        box.setEscapeButton(stop)
+        box.exec()
+        return {again: "again", flash: "flash"}.get(box.clickedButton(), "")
 
     # --- backup -----------------------------------------------------------
 
@@ -2009,8 +2136,12 @@ class MainWindow(QMainWindow):
         return not fl.hard_blocks(self.report, list(fl.CONFIRMABLE))
 
     def start_flash(self, prefer_recovery: bool = False) -> None:
+        if self._can_offer_flash() and not self._being_replaced(self.check_rom_obj.path):
+            self.with_battery(lambda: self._open_flash(prefer_recovery))
+
+    def _open_flash(self, prefer_recovery: bool) -> None:
         if not self._can_offer_flash() or self._being_replaced(self.check_rom_obj.path):
-            return
+            return  # the phone went away while its battery was asked
         hint = str(self.last_folder) if self.last_folder else self.cmp_backup_edit.text().strip()
         from opx.gui import flash_dialog as fdm
 
@@ -2042,13 +2173,19 @@ class MainWindow(QMainWindow):
         self._launch(runner, work / "journal.json", self.flash_label, self.flash_bar, self.stop_flash_btn, "Flash")
 
     def restore_full_rom(self) -> None:
-        from opx import restore as rs
-
         d = self.selected_device()
         if self.session is None and (d is None or d.transport != "fastboot"):
             QMessageBox.information(self, "Restore full ROM",
                                     "Connect the phone in Android (USB debugging) or in fastboot first.")
             return
+        self.with_battery(self._restore_full_rom)
+
+    def _restore_full_rom(self) -> None:
+        from opx import restore as rs
+
+        d = self.selected_device()
+        if self.session is None and (d is None or d.transport != "fastboot"):
+            return  # the phone went away while its battery was asked
         folder = QFileDialog.getExistingDirectory(self, "Choose a Full firmware backup of this phone",
                                                   str(self.last_folder or self.out_edit.text()))
         if not folder:

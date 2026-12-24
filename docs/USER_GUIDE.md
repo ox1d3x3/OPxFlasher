@@ -942,10 +942,17 @@ paste the new command). OPxFlasher's log tells you when that's needed.
   missing (the pipx install) it asks to download Google's official platform-tools (about 10 MB, saved for your user
   only). **Download** fetches them with a progress bar and then looks for your phone; **Decline**
   opens the app with a *Tools not downloaded* banner and a **Click here to download** link.
-- **Phone page:** model and variant (e.g. *OnePlus 13 China (PJZ110)*), build, Android,
-  security patch, active slot, bootloader locked/unlocked (*Not sure* when Android says locked but the phone is
+- **Phone page, live values:** battery, temperature (the battery's), network, free storage, free memory and how long
+  the phone has been running. Only while it runs Android with USB debugging: a phone in the bootloader, fastbootd or
+  a recovery is never asked. They're read without root when the phone connects, and again every 30 seconds while the
+  page is in view. The Wi-Fi network's name, addresses, phone numbers and IMEIs are never read.
+- **Phone page, details:** the system (OxygenOS / ColorOS) and its version, Android, build, security patch, kernel,
+  modem, model and variant (e.g. *OnePlus 13 China (PJZ110)*), chip, active slot, bootloader locked/unlocked (*Not sure* when Android says locked but the phone is
   rooted: a module may hide the unlock, or the root is a temporary one on a locked phone), root access and this phone's
   **last backup** (or a reminder to make one before flashing).
+- **Battery below 50%:** before a ROM is flashed (from the PC, in the recovery, or a full restore) the battery is read
+  again, and OPxFlasher asks you to charge first: **Check again**, **Flash anyway** or **Cancel**. In fastboot or a
+  recovery it can't be read, so check it yourself. `opx flash` asks the same way.
 - **Terminal** (always open, in its own space: under the page, or next to it when the window is wide; drag its edge
   to resize, **Hide terminal** to close it, both remembered): every adb and fastboot command OPxFlasher runs, live
   with its output, and OPxFlasher's own messages in between. It opens by itself when a backup or flash starts;

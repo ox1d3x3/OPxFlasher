@@ -544,6 +544,19 @@ def _confirm(word: str, prompt: str) -> bool:
     return answer.strip() == word
 
 
+def _charged(adb: Tool) -> bool:
+    """Before a ROM is flashed. Only a phone in Android is asked; one that doesn't answer isn't held up."""
+    from opx import phoneinfo
+
+    if adb.run("get-state", timeout=15).stdout.strip() != "device":
+        return True
+    battery = phoneinfo.read_battery(adb)
+    if not battery.low or _confirm("LOW BATTERY", "\n" + phoneinfo.low_battery_text(battery)):
+        return True
+    print("Cancelled: charge the phone first. Nothing was written.")
+    return False
+
+
 def cmd_fixboot(args) -> int:
     """Fix bootloader fastboot on China hardware that took ColorOS 17 (Android 16's abl / engineering_cdt)."""
     import tempfile
@@ -644,6 +657,8 @@ def cmd_install_in_recovery(args) -> int:
     print("The zip is copied to the phone's internal storage (~10 GB) and checked there; then the phone restarts "
           "into your custom recovery (AERA) and you press Install there. Same variant only: a region change "
           "needs the PC route (opx flash).")
+    if not _charged(Tool("adb").bind(serial)):
+        return 1
     if not _confirm("INSTALL", "The ROM is written by the recovery on the phone."):
         return 1
     out = Path(args.out) if args.out else Path(args.rom).resolve().parent
@@ -737,6 +752,8 @@ def cmd_flash(args) -> int:
         print("\nDry run: nothing was written.")
         return 0
 
+    if not _charged(session.adb):
+        return 1
     if variant and not _confirm(
         "CHANGE VARIANT",
         "\n" + variant[0].detail.replace(" Confirm the variant change to continue.", ""),
@@ -1132,6 +1149,8 @@ def cmd_restore_rom(args) -> int:
     if args.dry_run:
         print("\nDry run: nothing was written.")
         return 0
+    if live and not _charged(session.adb):
+        return 1
     if args.not_updated and not _confirm(
         "NOT UPDATED",
         "\nYou're confirming the phone has NOT installed any update since this backup. "

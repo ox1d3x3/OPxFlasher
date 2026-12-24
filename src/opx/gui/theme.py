@@ -147,6 +147,10 @@ QLabel#tileTitle { font-weight: 600; background: transparent; }
 QLabel#tileText { font-size: 9pt; color: $muted; background: transparent; }
 QLabel#tileTitle:disabled, QLabel#tileText:disabled { color: $faint; }
 
+QFrame#statCard { background: $card; border: 1px solid $line; border-radius: 12px; }
+QLabel#statValue { font-size: 11pt; font-weight: 600; }
+QLabel#statMore { font-size: 9pt; }
+
 QFrame#routeCard { border: 1px solid $line; border-radius: 10px; background: $field; }
 QFrame#routeCard:hover { border-color: $line_strong; }
 QFrame#routeCard[selected="true"] { border: 2px solid $focus; background: $highlight_soft; }
