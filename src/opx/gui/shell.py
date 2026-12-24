@@ -202,6 +202,45 @@ class Tile(QPushButton):
         return self.layout().totalHeightForWidth(width)
 
 
+class StatCard(QFrame):
+    """One live value of the phone: icon, the value, and a line that says what it is."""
+
+    def __init__(self, icon: str, name: str, parent=None):
+        super().__init__(parent)
+        self.setObjectName("statCard")
+        self._icon, self._name = icon, name
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(9, 6, 8, 6)
+        lay.setSpacing(9)
+        self.badge = QLabel()
+        lay.addWidget(self.badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        words = QVBoxLayout()
+        words.setSpacing(0)
+        self.value, self.more = QLabel("-"), QLabel(name)
+        for w, kind in ((self.value, "statValue"), (self.more, "statMore")):
+            w.setObjectName(kind)
+            w.setWordWrap(True)
+            words.addWidget(w)
+        words.addStretch(1)
+        lay.addLayout(words, 1)
+        policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+        self.show_value("-")
+
+    def show_value(self, value: str, more: str = "", tone: str = "", tip: str = "") -> None:
+        self.value.setText(value)
+        self.more.setText(more or self._name)
+        theme.tone(self.value, tone)
+        theme.tone(self.more, tone or "muted")
+        self.setToolTip(tip or self._name)
+        self.setAccessibleName(f"{self._name}: {value} {more}".strip())
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt): the screen's scaling is only known now
+        super().showEvent(event)
+        self.badge.setPixmap(icons.tile_pixmap(self._icon, 26, self.devicePixelRatioF()))
+
+
 class _Body(QWidget):
     """What a page scrolls. Says so when its contents need another height."""
 

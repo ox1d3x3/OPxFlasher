@@ -157,6 +157,7 @@ def test_gui_variant_change_is_confirmed_in_the_flash_window(window, adb_env, tm
 
     monkeypatch.setattr(fdm.FlashDialog, "exec", fake_exec)
     win.start_flash()
+    settle(app)  # the battery is read first
     assert seen["variant_box"]  # "Yes, I want to flash this other variant"
 
 
@@ -919,6 +920,114 @@ def test_gui_root_doesnt_prove_an_unlocked_bootloader(window, monkeypatch):
     assert shown() == "Unlocked (hidden from apps)"
     win.unlock_bootloader()
     assert "already unlocked" in said[0] and len(asked) == 1
+
+
+def test_gui_live_values_only_in_android(window, monkeypatch):
+    import json
+    import os
+    from pathlib import Path
+
+    from opx.gui.terminal import feed
+
+    app, win = window
+    d = Path(os.environ["FAKE_DEVICE_DIR"])
+    values = {k: (c.value.text(), c.more.text()) for k, c in win.stat_cards.items()}
+    assert not win.stat_box.isHidden() and values["battery"] == ("82%", "Battery: charging")
+    assert values["temperature"] == ("31 °C", "Battery temperature")
+    assert values["storage"] == ("236 GB free", "of 492 GB storage")
+    assert values["network"] == ("Wi-Fi connected", "No mobile network")
+    assert win.info_labels["os"].text() == "ColorOS 16.0.3" and win.info_labels["kernel"].text().startswith("6.6.")
+    assert values["uptime"][0] == "2 d 3 h" and win.info_labels["modem"].text() == "-"
+
+    # later looks: only while the page is in view, and not in the terminal
+    log = d.parent / "commands.log"
+    shown = []
+    monkeypatch.setattr(feed().console, "start", lambda *a: shown.append(a) or 0)
+    (d / "battery.txt").write_text("  status: 3\n  level: 41\n  scale: 100\n  temperature: 460\n")
+    win.tabs.setCurrentIndex(1)
+    win.ask_status()
+    assert not win.asking_status
+    win.tabs.setCurrentWidget(win.phone_tab)
+    win.ask_status()
+    settle(app)
+    assert win.stat_cards["battery"].value.text() == "41%" and not shown
+    assert win.stat_cards["battery"].more.text() == "Charge before flashing"
+    assert win.stat_cards["temperature"].more.text() == "Battery is hot"
+    assert not log.exists() or "su -c 'dumpsys" not in log.read_text()
+
+    # a custom recovery answers adb too, but is never asked
+    f = d / "props.json"
+    f.write_text(json.dumps({**json.loads(f.read_text()), "ro.bootmode": "recovery"}))
+    monkeypatch.setattr("opx.phoneinfo.read", lambda adb: pytest.fail("asked a recovery"))
+    win.refresh_devices()
+    settle(app)
+    assert win.stat_box.isHidden() and not win.status_timer.isActive()
+    assert all(win.info_labels[k].text() == "-" for k in ("os", "kernel", "chip", "modem"))
+
+
+def test_gui_low_battery_asks_before_a_rom_flash(window, monkeypatch):
+    import os
+    from pathlib import Path
+
+    from opx import phoneinfo
+
+    app, win = window
+    f = Path(os.environ["FAKE_DEVICE_DIR"]) / "battery.txt"
+    opened, asked, answers = [], [], []
+    monkeypatch.setattr(win, "_can_offer_flash", lambda: True)
+    monkeypatch.setattr(win, "_being_replaced", lambda path: False)
+    monkeypatch.setattr(win, "check_rom_obj", type("Rom", (), {"path": Path("rom.zip")})(), raising=False)
+    monkeypatch.setattr(win, "_open_flash", lambda prefer: opened.append(prefer))
+    monkeypatch.setattr(win, "ask_low_battery", lambda b: asked.append(b.level) or answers.pop(0))
+
+    def flash(text, *say):
+        opened.clear(), asked.clear()
+        answers[:] = say
+        f.write_text(text)
+        win.start_flash()
+        settle(app)
+        return len(opened), list(asked), win.busy
+
+    assert flash("  level: 50\n") == (1, [], False)
+    assert flash("  level: 49\n", "") == (0, [49], False)  # cancelled: no flash window
+    assert "charge the phone first" in win.log.toPlainText()
+    assert flash("  level: 49\n", "flash") == (1, [49], False)
+    assert flash("  level: 49\n", "again", "") == (0, [49, 49], False)
+    assert flash("nothing\n") == (1, [], False)  # unknown: said in the log, never in the way
+    assert "didn't say how full" in win.log.toPlainText()
+
+    # restoring a whole ROM asks too; a phone in the bootloader can't be asked and isn't held up
+    restored = []
+    monkeypatch.setattr(win, "_restore_full_rom", lambda: restored.append(1))
+    f.write_text("  level: 12\n")
+    answers[:] = [""]
+    win.restore_full_rom()
+    settle(app)
+    assert not restored and asked[-1] == 12
+    monkeypatch.setattr(win, "_in_android", lambda: False)
+    monkeypatch.setattr(phoneinfo, "read_battery", lambda adb: pytest.fail("asked outside Android"))
+    win.restore_full_rom()
+    assert restored
+
+
+def test_gui_low_battery_question(window, monkeypatch):
+    from opx.phoneinfo import Battery
+
+    app, win = window
+    texts = []
+
+    def press(name):
+        def run(box):
+            texts.append(box.text())
+            assert box.defaultButton().text() == "Cancel"
+            button = next(b for b in box.buttons() if b.text() == name)
+            monkeypatch.setattr(QMessageBox, "clickedButton", lambda _b: button)
+            return 0
+        monkeypatch.setattr(QMessageBox, "exec", run)
+        return win.ask_low_battery(Battery(34, charging=True))
+
+    assert [press(n) for n in ("Cancel", "Flash anyway", "Check again")] == ["", "flash", "again"]
+    assert "34%" in texts[0] and "It's charging now" in texts[0]
 
 
 def test_gui_connects_ai_programs(window, monkeypatch, tmp_path):
