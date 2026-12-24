@@ -23,10 +23,10 @@ from PySide6.QtWidgets import (
 
 from opx import flash as fl
 from opx import hardware as hwm
+from opx import modemhold, presets
 from opx import plan as pn
-from opx import presets
 from opx.gui import theme
-from opx.gui.boxes import Dialog, KeepLogo, QCheckBox, QRadioButton
+from opx.gui.boxes import Dialog, KeepLogo, KeepModem, QCheckBox, QRadioButton
 from opx.gui.route_box import RouteBox
 from opx.gui.shell import FlowLayout, Tile
 from opx.i18n import tr
@@ -162,6 +162,15 @@ class FlashDialog(Dialog):
                         *self.optional_boxes.values()]
 
         # China hardware: from Android 17 the ROM's own fastboot breaks on it (OnePlus 13 PJZ110)
+        self.keep_modem = KeepModem()  # both routes, too
+        self.modem_note = QLabel()
+        self.modem_note.setWordWrap(True)
+        theme.tone(self.modem_note, "warn")
+        self.modem_note.hide()
+        self.hold = None
+        if modemhold.concerns_rom(device.profile, rom):
+            self.hold = modemhold.choice(device.profile, device.facts.get("build", ""), device.facts.get("serial", ""),
+                                         rom.product)
         self.hw_cn: QRadioButton | None = None
         self.hw_global: QRadioButton | None = None
         prof = device.profile
@@ -201,6 +210,8 @@ class FlashDialog(Dialog):
             h_layout.addWidget(self.hw_cn)
             h_layout.addWidget(self.hw_global)
             h_layout.addWidget(where)
+            h_layout.addWidget(self.keep_modem)
+            h_layout.addWidget(self.modem_note)
             layout.addWidget(h_box)
 
         # region conversion
@@ -344,7 +355,8 @@ class FlashDialog(Dialog):
         extra = [b for b in (self.keep_region_box, self.variant_box, self.not_updated_box, self.hw_cn,
                              self.hw_global, self.route_rec) if b is not None]
         for cb in [*self.optional_boxes.values(), self.wipe_box, self.reboot_box, self.fastbootd_box,
-                   self.keep_recovery_box, self.keep_logo_box, self.slot_switch_box, self.no_backup, *extra]:
+                   self.keep_recovery_box, self.keep_logo_box, self.keep_modem, self.slot_switch_box, self.no_backup,
+                   *extra]:
             cb.toggled.connect(self.refresh)
         for edit in (self.backup_edit, self.confirm_edit, self.net_edit):
             if edit is not None:
@@ -504,6 +516,7 @@ class FlashDialog(Dialog):
             network_backup=self.net_edit.text().strip() if self.net_edit is not None else "",
             keep_recovery=self.keep_recovery_box.isChecked(),
             keep_splash=self.keep_logo_box.isChecked(),
+            keep_modem=self.keep_modem.choice is not None and self.keep_modem.isChecked(),
             hardware=("cn" if self.hw_cn is not None and self.hw_cn.isChecked() else
                       "global" if self.hw_global is not None and self.hw_global.isChecked() else ""),
             no_backup=self.no_backup.isChecked(),
@@ -524,6 +537,8 @@ class FlashDialog(Dialog):
     def recovery_steps(self) -> list[str]:
         name = (getattr(self.device.profile, "custom_recoveries", None) or [{}])[0].get("name", "AERA")
         kept = name + (" " + tr("and your boot logo") if self.keep_logo_box.isChecked() else "")
+        if self.keep_modem.choice is not None and self.keep_modem.isChecked():
+            kept += " " + tr("and your phone's modem")
         steps = [tr("Make a recovery zip that keeps") + f" {kept} " + tr("(or reuse one made before)"),
                  tr("Copy it to the phone's internal storage (OPxFlasher folder) while Android runs"),
                  tr("Check its SHA-256 on the phone"),
@@ -536,6 +551,15 @@ class FlashDialog(Dialog):
     def refresh(self) -> None:
         if self._filling:
             return
+        hold = self.hold if self.hw_cn is not None and self.hw_cn.isChecked() else None
+        self._filling = True  # its default isn't a click: one new plan is enough
+        self.keep_modem.offer(hold)
+        if hold is not None and not any(i.partition == "modem" for i in self.report.items):
+            self.keep_modem.setChecked(True)  # a zip that was made without the modem
+            self.keep_modem.setEnabled(False)
+        self._filling = False
+        self.modem_note.setText(hold.text if hold else "")
+        self.modem_note.setVisible(hold is not None)
         backup = self.backup_edit.text().strip()
         self.route = ROUTE_RECOVERY if self.route_rec is not None and self.route_rec.isChecked() else ROUTE_PC
         for w in (self.preset_box, *self.pc_only):

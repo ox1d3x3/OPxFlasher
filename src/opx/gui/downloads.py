@@ -27,7 +27,7 @@ CLEANING = "cleaning"  # cancelled: its unfinished file is being deleted, in a t
 RUNNING = (DOWNLOADING, CHECKING, BUILDING)
 SPEED_OVER = 8.0  # seconds the shown speed is averaged over
 TELL_EVERY = 0.15  # seconds between two progress updates of the window
-OPTIONS = ("make_folder", "make_zip", "hardware", "keep_recovery", "keep_logo", "android", "build", "is_update")
+OPTIONS = ("make_folder", "make_zip", "hardware", "keep_recovery", "keep_logo", "keep_modem", "android", "build", "is_update")
 
 
 @dataclass(eq=False)
@@ -111,6 +111,7 @@ class Download(Item):
     hardware: str = ""
     keep_recovery: bool = False
     keep_logo: bool = False
+    keep_modem: bool = False
     android: str = ""  # the phone's own, for the request the official server expects
     build: str = ""
     is_update: bool = False  # from Check for update: next step is installing it
@@ -145,7 +146,7 @@ class Download(Item):
         with one_build(self.cancel, stage):
             tell("building", path)
             return convert_download(path, self.make_folder, self.make_zip, hardware=self.hardware,
-                                    keep_recovery=self.keep_recovery, keep_splash=self.keep_logo,
+                                    keep_recovery=self.keep_recovery, keep_splash=self.keep_logo, keep_modem=self.keep_modem,
                                     progress=lambda _what, n, t: progress(n, t), stage=stage,
                                     cancel=self.cancel.is_set)
 
@@ -542,7 +543,8 @@ class DownloadManager(QObject):
             self._tell(d, f"Convert: {ev[1].name} -> {ev[1].parent} ({' + '.join(what)})"
                        + (f" for {'China' if d.hardware == 'cn' else 'Global'} hardware" if d.hardware else "")
                        + (", keeping the custom recovery" if d.keep_recovery and d.make_zip else "")
-                       + (", keeping the boot logo" if d.keep_logo and d.make_zip else ""))
+                       + (", keeping the boot logo" if d.keep_logo and d.make_zip else "")
+                       + (", keeping the phone's modem" if d.keep_modem and d.make_zip else ""))
         elif kind == "done":
             d.state, d.note = DONE, ""
             if isinstance(d, Verify):
@@ -628,7 +630,8 @@ def release_needs_hardware(rel: catalog.Release) -> bool:
 
 
 def convert_download(path: Path, make_folder: bool, make_zip: bool, progress=None, stage=None, cancel=None,
-                     hardware: str = "", keep_recovery: bool = False, keep_splash: bool = False) -> dict:
+                     hardware: str = "", keep_recovery: bool = False, keep_splash: bool = False,
+                     keep_modem: bool = False) -> dict:
     """Convert a downloaded full OTA next to it. `hardware` ("cn" / "global") for a recovery zip that depends
     on it (OnePlus 13, Android 17+); without it that zip isn't made here."""
     from opx import convert as cv
@@ -638,7 +641,7 @@ def convert_download(path: Path, make_folder: bool, make_zip: bool, progress=Non
     if make_zip and cv.hardware_needed(rom) and hardware:
         return cv.convert_or_reuse(rom, path.parent, make_zip=True, make_folder=make_folder, progress=progress,
                                    stage=stage, cancel=cancel, hardware=hardware, keep_recovery_zip=keep_recovery,
-                                   keep_splash=keep_splash)
+                                   keep_splash=keep_splash, keep_modem=keep_modem)
     if make_zip and cv.hardware_needed(rom):
         # the zip needs the China / Global hardware choice: made from Convert, where it's asked
         if stage:

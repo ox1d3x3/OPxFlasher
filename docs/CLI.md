@@ -46,6 +46,7 @@ opx rom convert <rom> --out ~/ROMs [--folder] [--no-zip]   # full ROM: recovery 
 opx rom convert <rom> --ready-for <backup>                  # convert ready zip: region change in recovery, this phone only
 opx rom convert <rom> --keep-recovery                       # zip that leaves your custom recovery alone
 opx rom convert <rom> --keep-logo                           # ... and your boot logo (splash); also: opx flash --keep-logo
+opx rom convert <rom> --hardware cn --keep-modem              # ... and your modem (OnePlus 13, 17.0.2.300 and newer)
 
 opx rom inspect ROM.zip                      # device, build, full/incremental, images
 opx rom extract ROM.zip init_boot vbmeta     # pull images out (hash-verified)

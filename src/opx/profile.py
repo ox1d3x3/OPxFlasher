@@ -91,6 +91,9 @@ class Profile:
     # "Fix bootloader fastboot" has images that are confirmed for this very phone. Never true because another phone
     # has the same problem: its abl isn't this one's
     fastboot_fix: bool = False
+    # a modem China hardware had better not take (opx.modemhold): "from" / "keep" builds, the "regions" that have
+    # it, how its "sha256" starts, and when the Global "keep" build was "built" (ro.build.date.utc on a phone)
+    modem_hold: dict[str, str] = field(default_factory=dict)
     # custom recoveries for this phone, as {"name": ..., "url": official download page}. OPxFlasher only links
     # to the page: the owner downloads it there and loads the file (see opx.customrec)
     custom_recoveries: list[dict[str, str]] = field(default_factory=list)
@@ -151,7 +154,7 @@ BLOCKABLE = ("fastbootd", "bootloader")
 KNOWN_KEYS = {"id", "name", "inherits", "match", "notes", "backup", "never_flash", "known_issues",
               "conditional", "avb_images", "variants", "codenames", "recovery_boards", "qcom_arb_images", "keep_apps", "rollback_fuse",
               "qcom_arb_validated", "firmware_in_fastbootd", "bootloader_images",
-              "cn_hardware_keep", "cn_hardware_from_android", "cn_hardware_note", "fastboot_fix", "custom_recoveries"}
+              "cn_hardware_keep", "cn_hardware_from_android", "cn_hardware_note", "fastboot_fix", "modem_hold", "custom_recoveries"}
 
 
 class ProfileError(ValueError):
@@ -252,6 +255,10 @@ def validate(raw: dict, builtin: bool = False) -> list[str]:
     for key in ("firmware_in_fastbootd", "fastboot_fix"):
         if key in raw and not isinstance(raw[key], bool):
             errors.append(f"{key} must be true or false")
+    hold = raw.get("modem_hold")
+    if hold is not None and not (isinstance(hold, dict) and hold and all(isinstance(v, str) for v in hold.values())
+                                 and {"from", "keep"} <= set(hold) <= {"from", "keep", "regions", "sha256", "built"}):
+        errors.append('modem_hold needs "from" and "keep" builds, like {"from": "17.0.2.300", "keep": "17.0.1.202"}')
     if raw.get("fastboot_fix") and not builtin:
         errors.append("fastboot_fix can only be set in a built-in profile: a wrong abl can't be repaired")
     if raw.get("qcom_arb_validated") and not builtin:
@@ -312,6 +319,7 @@ def _build(raw: dict) -> Profile:
         cn_hardware_from_android=int(raw.get("cn_hardware_from_android", 0) or 0),
         cn_hardware_note=str(raw.get("cn_hardware_note", "")),
         fastboot_fix=bool(raw.get("fastboot_fix", False)),
+        modem_hold=dict(raw.get("modem_hold") or {}),
         custom_recoveries=[{"name": str(r["name"]), "url": str(r["url"])} for r in raw.get("custom_recoveries", [])
                            if isinstance(r, dict) and r.get("name") and str(r.get("url", "")).startswith("https://")],
     )

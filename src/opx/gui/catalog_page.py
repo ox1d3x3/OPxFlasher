@@ -24,11 +24,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from opx import catalog, romprofile, settings
+from opx import catalog, modemhold, romprofile, settings
 from opx import profile as profiles
 from opx import update as up
 from opx.gui import theme
-from opx.gui.boxes import KeepLogo, QCheckBox, QRadioButton
+from opx.gui.boxes import KeepLogo, KeepModem, QCheckBox, QRadioButton
 from opx.gui.downloads import DONE, Download, release_needs_hardware
 from opx.gui.downloads_panel import state_text
 from opx.gui.shell import FlowLayout, Tile, action_bar
@@ -108,7 +108,7 @@ class CatalogPage(QWidget):
         super().__init__()
         self.win = win
         self.manager = win.downloads
-        self.model = self.region = self.android = self.build = ""
+        self.model = self.region = self.android = self.build = self.serial = self.installed = ""
         self.applied: tuple = ()  # (serial, name, settings) of the saved profile this page started with
         self.profile_name = ""
         self.all: list[catalog.Release] = []  # what the catalog answered
@@ -176,9 +176,11 @@ class CatalogPage(QWidget):
                                          "on the phone after flashing it."))
         self.keep_logo = KeepLogo()
         make_lay.addLayout(tiles)
-        keep = FlowLayout(spacing=16)
+        keep = FlowLayout(spacing=16, rows=2)
         keep.addWidget(self.keep_recovery)
         keep.addWidget(self.keep_logo)
+        self.keep_modem = KeepModem(short=True)
+        keep.addWidget(self.keep_modem)
         make_lay.addLayout(keep)
         # Android 17 zips (OnePlus 13, 13T): China hardware, also converted, keeps its own abl / engineering_cdt
         self.hw_label = QLabel(tr("Recovery zip for:"))
@@ -236,7 +238,7 @@ class CatalogPage(QWidget):
     # --- which phone ----------------------------------------------------------
 
     def open(self, model: str = "", android: str = "", build: str = "", region: str = "", hardware: str = "",
-             serial: str = "") -> None:
+             serial: str = "", installed: str = "") -> None:
         """Show the ROMs for this phone; without a model, for the one looked up last."""
         known = bool(model)
         model = (model or self.model or settings.get("catalog_model") or "").upper()
@@ -244,6 +246,7 @@ class CatalogPage(QWidget):
             self._reset()
         self.model, self.region = model, region
         self.android, self.build = android, build
+        self.serial, self.installed = serial, installed  # the build it runs: PJZ110_17.0.1.202(CN01)
         self.model_edit.setText(model)
         if known or not (self.hw_cn.isChecked() or self.hw_global.isChecked()):
             self._set_hardware(hardware)
@@ -292,6 +295,7 @@ class CatalogPage(QWidget):
         if model != self.model:  # typed: nothing is known about that phone but its model
             self._reset()
             self.model, self.region, self.android, self.build = model, "", "", ""
+            self.serial = self.installed = ""
             self.profile_name = ""
         settings.put("catalog_model", model)
         self.load()
@@ -493,6 +497,10 @@ class CatalogPage(QWidget):
             w.setVisible(needed)
         self.hw_note.setVisible(needed and self.hardware == "cn")
         rel = self.selected()
+        hold = None
+        if needed and self.hardware == "cn" and modemhold.concerns_release(prof, rel):
+            hold = modemhold.choice(prof, self.installed, self.serial, rel.model)
+        self.keep_modem.offer(hold)
         d = self.manager.find(rel, self.folder) if rel is not None else None
         free = rel is not None and not self.busy and (d is None or d.removing or not (d.running or d.state == "waiting"))
         self.download_btn.setEnabled(free)
@@ -509,7 +517,8 @@ class CatalogPage(QWidget):
         self._start(make_folder=self.for_opx.isChecked(), make_zip=make_zip,
                     hardware=self.hardware if self.hardware_needed() else "",
                     keep_recovery=make_zip and self.keep_recovery.isChecked(),
-                    keep_logo=make_zip and self.keep_logo.isChecked())
+                    keep_logo=make_zip and self.keep_logo.isChecked(),
+                    keep_modem=make_zip and self.keep_modem.choice is not None and self.keep_modem.isChecked())
 
     def download(self) -> None:
         self._start()

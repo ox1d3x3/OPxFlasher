@@ -189,7 +189,7 @@ def cmd_lock_check(args) -> int:
 
 def cmd_update(args) -> int:
     """Check for an update for the connected phone: its own variant, newer than it runs."""
-    from opx import catalog, hardware
+    from opx import catalog, hardware, modemhold
     from opx import update as up
 
     serial = _pick_adb_serial(args.serial)
@@ -211,10 +211,15 @@ def cmd_update(args) -> int:
     rel = res.update
     print(f"Update:    {rel.version} ({rel.region}, patch {rel.security_patch or '-'}, {rel.size_text})")
     hw = hardware.get(serial)
+    keep = ""
+    if (hardware.flash_mode(hw) or hardware.model_hint(inst.model)) != "global" and modemhold.concerns_release(s.profile, rel):
+        hold = modemhold.choice(s.profile, inst.display, serial, rel.model)
+        keep = " --keep-modem" if hold.advised else ""
+        print(f"China hardware: {hold.text}" + (" (--keep-modem below)" if keep else ""))
     if not args.download:
         print("Download it: opx update --download <folder>. Then install it with OPxFlasher (keeps a China-hardware "
               "phone's abl / engineering_cdt and your custom recovery), not with the phone's own updater:")
-        print(f"  opx install-in-recovery <zip>{' --hardware ' + hardware.flash_mode(hw) if hw else ''}   "
+        print(f"  opx install-in-recovery <zip>{' --hardware ' + hardware.flash_mode(hw) if hw else ''}{keep}   "
               "(inside AERA, keeps your data)")
         print("  opx flash <zip> ...                     (from the PC)")
         return 0
@@ -236,7 +241,7 @@ def cmd_update(args) -> int:
         print(f"\n{e}")
         return 1
     print(f"\nSaved {path}")
-    print(f"Install it: opx install-in-recovery \"{path}\"{' --hardware ' + hardware.flash_mode(hw) if hw else ''}")
+    print(f"Install it: opx install-in-recovery \"{path}\"{' --hardware ' + hardware.flash_mode(hw) if hw else ''}{keep}")
     return 0
 
 
@@ -426,6 +431,8 @@ def cmd_rom_convert(args) -> int:
     if not ok:
         print(f"Can't convert: {why}")
         return 1
+    if not args.no_zip:
+        _say_modem(d.rom, args)
     last = [-1]
 
     def show(what, done, total):
@@ -442,7 +449,7 @@ def cmd_rom_convert(args) -> int:
         made = cv.convert(d.rom, Path(args.out), make_zip=not args.no_zip, make_folder=args.folder,
                           progress=show, stage=step, ready_backup=Path(args.ready_for) if args.ready_for else None,
                           keep_recovery_zip=args.keep_recovery, keep_splash=args.keep_logo,
-                          hardware=args.hardware or "")
+                          keep_modem=args.keep_modem, hardware=args.hardware or "")
     except (cv.ConvertError, OSError) as e:
         print(f"\n{e}")
         return 1
@@ -643,6 +650,18 @@ def _print_flash_event(e: dict) -> None:
         print(f"\nFlash complete. Journal: {e['journal']}")
 
 
+def _say_modem(rom, args, installed: str = "", serial: str = "") -> None:
+    """A ROM with the new modem, for China hardware, without --keep-modem: say what that means."""
+    from opx import convert as cv
+    from opx import modemhold
+
+    prof = cv.phone_profile(rom)
+    if args.keep_modem or args.hardware != "cn" or not modemhold.concerns_rom(prof, rom):
+        return
+    hold = modemhold.choice(prof, installed, serial, rom.product)
+    print("\nThis writes the ROM's modem. " + hold.text + (" Use --keep-modem for that." if hold.possible else "") + "\n")
+
+
 def cmd_install_in_recovery(args) -> int:
     """Route B: copy a recovery zip to the phone, restart into the custom recovery, install it there."""
     from opx import inrecovery as ir
@@ -659,11 +678,14 @@ def cmd_install_in_recovery(args) -> int:
           "needs the PC route (opx flash).")
     if not _charged(Tool("adb").bind(serial)):
         return 1
+    runs = Tool("adb").bind(serial).run("shell", "getprop ro.build.display.id", timeout=20).stdout.strip()
+    _say_modem(d.rom, args, runs, serial)
     if not _confirm("INSTALL", "The ROM is written by the recovery on the phone."):
         return 1
     out = Path(args.out) if args.out else Path(args.rom).resolve().parent
     work = Path(args.work)
-    opts = ir.Options(keep_splash=args.keep_logo, hardware=args.hardware or "", reboot_after=not args.no_reboot, delete_after=not args.keep_zip)
+    opts = ir.Options(keep_splash=args.keep_logo, keep_modem=args.keep_modem, hardware=args.hardware or "",
+                      reboot_after=not args.no_reboot, delete_after=not args.keep_zip)
     try:
         done = ir.Runner(d.rom, Tool("adb"), serial, out, work, opts, on_event=_print_flash_event).run()
     except ir.InRecoveryError as e:
@@ -716,6 +738,7 @@ def cmd_flash(args) -> int:
         wipe_data=args.wipe,
         keep_recovery=args.keep_recovery,
         keep_splash=args.keep_logo,
+        keep_modem=args.keep_modem,
         hardware=getattr(args, "hardware", "") or "",
         reboot_after=not args.no_reboot,
         allow_fastbootd=args.allow_fastbootd,
@@ -1509,6 +1532,10 @@ def cmd_gui(args) -> int:
     return gui_main()
 
 
+KEEP_MODEM_HELP = ("China hardware only: leave the phone's own modem when this ROM's has the new region lock "
+                   "(OnePlus 13, from 17.0.2.300 on; the phone must run 17.0.1.202 or newer)")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="opx", description="OPxFlasher - AIO tool for OnePlus / OPPO devices")
     p.add_argument("--version", action="version", version=f"OPxFlasher {__version__}")
@@ -1602,6 +1629,7 @@ def build_parser() -> argparse.ArgumentParser:
     rc.add_argument("--ready-for", metavar="BACKUP",
                     help="convert ready zip: pack this phone's own network files from its backup, so one flash in "
                          "recovery changes region (only installs on that phone; formats data)")
+    rc.add_argument("--keep-modem", action="store_true", help=KEEP_MODEM_HELP)
     rc.add_argument("--keep-logo", action="store_true",
                     help="recovery zip: leave the ROM's boot logo (splash) out, so yours stays on the phone")
     rc.add_argument("--keep-recovery", action="store_true",
@@ -1744,6 +1772,7 @@ def build_parser() -> argparse.ArgumentParser:
                                  "OPxFlasher recovery zip made with --keep-recovery")
     ir_.add_argument("--hardware", choices=["cn", "global"],
                      help="the phone's hardware, needed for Android 17 on a OnePlus 13")
+    ir_.add_argument("--keep-modem", action="store_true", help=KEEP_MODEM_HELP)
     ir_.add_argument("--keep-logo", action="store_true", help="leave your boot logo (splash) on the phone")
     ir_.add_argument("--out", help="folder for the recovery zip (default: next to the ROM)")
     ir_.add_argument("--work", default="opx-work", help="folder for the install logs")
@@ -1762,6 +1791,7 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("-s", "--serial")
     f.add_argument("--include", help="optional partitions to flash too, comma separated (e.g. oplusstanvbk,my_region)")
     f.add_argument("--wipe", action="store_true", help="factory reset (needed when changing region or OS)")
+    f.add_argument("--keep-modem", action="store_true", help=KEEP_MODEM_HELP)
     f.add_argument("--keep-logo", action="store_true",
                    help="don't write the ROM's boot logo (splash): yours stays")
     f.add_argument("--keep-recovery", action="store_true",

@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from opx import __version__, lp
+from opx import __version__, lp, modemhold
 from opx.catalog import has_version, version_tag
 from opx.flash import AVB_ORDER_LAST
 from opx.hardware import china_model, model_hint
@@ -85,6 +85,7 @@ class Plan:
     ready: dict = field(default_factory=dict)  # convert ready: {"serial", "model", "files": [names from the backup]}
     recovery_kept: bool = False  # the zip leaves the phone's (custom) recovery alone
     logo_kept: bool = False  # ... and its boot logo (splash)
+    modem_kept: dict = field(default_factory=dict)  # ... and its modem (the profile's modem_hold)
     cn_kept: list[str] = field(default_factory=list)  # China hardware: the phone's own abl / engineering_cdt stay
 
     @property
@@ -276,6 +277,16 @@ def keep_logo(rom: RomInfo, p: Plan, stage: Callable[[str], None]) -> None:
         stage("This ROM's vbmeta checks splash: fine on an unlocked bootloader, but never relock with a custom logo.")
 
 
+def keep_own_modem(rom: RomInfo, p: Plan, stage: Callable[[str], None]) -> None:
+    """Leave the modem out. The zip then refuses a phone whose own modem is too old to stay."""
+    p.modem_kept = dict(phone_profile(rom).modem_hold)
+    for it in p.items:
+        if it.name == "modem":
+            it.keep_on_phone = True
+    stage(f"The modem is left out: yours stays. Only for a phone that runs {p.modem_kept['keep']} or newer; the zip "
+          "checks that.")
+
+
 def hardware_needed(rom: RomInfo) -> bool:
     """Does a recovery zip of this ROM have to know whether the phone is China hardware? (OnePlus 13, 17+:
     the ROM's own abl / engineering_cdt break fastboot on PJZ110 hardware, also after a conversion.)"""
@@ -340,7 +351,7 @@ def region_code(rom: RomInfo) -> str:
 
 # what convert() adds, plus a short tag someone typed after it ("-fullrom-GLO_17"): converting a converted
 # folder again (to make its recovery zip) must not give "...-fullrom-GLO_17-fullrom-GLO"
-_SUFFIX = re.compile(r"-fullrom(?:-[A-Z]{2,3})?(?:-ready-[A-Za-z0-9]+)?(?:-keeprec)?(?:-keeplogo)?(?:-cnhw)?(?:[_ -][A-Za-z0-9]{1,12})?$")
+_SUFFIX = re.compile(r"-fullrom(?:-[A-Z]{2,3})?(?:-ready-[A-Za-z0-9]+)?(?:-keeprec)?(?:-keeplogo)?(?:-keepmodem)?(?:-cnhw)?(?:[_ -][A-Za-z0-9]{1,12})?$")
 
 
 def output_name(rom: RomInfo) -> str:
@@ -368,7 +379,7 @@ def rom_version_tag(rom: RomInfo) -> str:
 
 
 def output_paths(rom: RomInfo, out_dir: Path, ready_model: str = "", keep_rec: bool = False,
-                 cn: bool = False, keep_splash: bool = False) -> tuple[Path, Path]:
+                 cn: bool = False, keep_splash: bool = False, keep_modem: bool = False) -> tuple[Path, Path]:
     """(recovery zip, image folder): <name>-fullrom[-REGION].zip and <name>-fullrom[-REGION].
     A convert ready zip (for one phone) adds -ready-<its model>; one that keeps the custom
     recovery adds -keeprec, one that keeps the boot logo -keeplogo, so none is mistaken for the plain zip."""
@@ -382,15 +393,19 @@ def output_paths(rom: RomInfo, out_dir: Path, ready_model: str = "", keep_rec: b
         zip_base += "-keeprec"
     if keep_splash:
         zip_base += "-keeplogo"
+    if keep_modem:
+        zip_base += "-keepmodem"
     if cn:
         zip_base += "-cnhw"
     return Path(out_dir) / f"{zip_base}.zip", Path(out_dir) / base
 
 
 def existing_outputs(rom: RomInfo, out_dir: Path, make_zip: bool = True, make_folder: bool = False,
-                     keep_rec: bool = False, hardware: str = "", keep_splash: bool = False) -> dict[str, Path]:
+                     keep_rec: bool = False, hardware: str = "", keep_splash: bool = False,
+                     keep_modem: bool = False) -> dict[str, Path]:
     """Outputs convert() would make that are already there: {"zip": path, "folder": path}."""
-    zip_out, folder_out = output_paths(rom, out_dir, keep_rec=keep_rec, cn=hardware == "cn", keep_splash=keep_splash)
+    zip_out, folder_out = output_paths(rom, out_dir, keep_rec=keep_rec, cn=hardware == "cn", keep_splash=keep_splash,
+                                       keep_modem=keep_modem)
     want = {"zip": (make_zip, zip_out), "folder": (make_folder, folder_out)}
     return {kind: path for kind, (wanted, path) in want.items() if wanted and path.exists()}
 
@@ -415,16 +430,16 @@ def verify_existing(paths: dict[str, Path], progress: Progress | None = None,
 def convert_or_reuse(rom: RomInfo, out_dir: Path, make_zip: bool = True, make_folder: bool = False,
                      progress: Progress | None = None, stage: Callable[[str], None] | None = None,
                      cancel: Callable[[], bool] | None = None, keep_recovery_zip: bool = False,
-                     hardware: str = "", keep_splash: bool = False) -> dict[str, Path]:
+                     hardware: str = "", keep_splash: bool = False, keep_modem: bool = False) -> dict[str, Path]:
     """Like convert(), but outputs that already exist are verified and reused, not refused.
     (A convert ready zip is always made fresh with convert(): it carries backup files.)"""
-    have = existing_outputs(rom, out_dir, make_zip, make_folder, keep_recovery_zip, hardware, keep_splash)
+    have = existing_outputs(rom, out_dir, make_zip, make_folder, keep_recovery_zip, hardware, keep_splash, keep_modem)
     if have:
         (stage or (lambda s: None))("Already converted: verifying " + ", ".join(p.name for p in have.values()) + "...")
         verify_existing(have, progress, cancel)
     need_zip, need_folder = make_zip and "zip" not in have, make_folder and "folder" not in have
     made = (convert(rom, out_dir, need_zip, need_folder, progress, stage, cancel, keep_recovery_zip=keep_recovery_zip,
-                    hardware=hardware, keep_splash=keep_splash)
+                    hardware=hardware, keep_splash=keep_splash, keep_modem=keep_modem)
             if need_zip or need_folder else {})
     return {**have, **made}
 
@@ -433,19 +448,20 @@ def convert(rom: RomInfo, out_dir: Path, make_zip: bool = True, make_folder: boo
             progress: Progress | None = None, stage: Callable[[str], None] | None = None,
             cancel: Callable[[], bool] | None = None, chunk: int = CHUNK, replace: bool = False,
             ready_backup: Path | None = None, keep_recovery_zip: bool = False,
-            hardware: str = "", keep_splash: bool = False) -> dict[str, Path]:
+            hardware: str = "", keep_splash: bool = False, keep_modem: bool = False) -> dict[str, Path]:
     """Write the full ROM. Returns {"zip": path, "folder": path} for what was made.
     Existing outputs are refused unless `replace` (then they're deleted first).
     `ready_backup`: make the recovery zip convert ready from this backup (see make_ready).
     `keep_recovery_zip`: the recovery zip leaves the phone's recovery alone.
     `keep_splash`: ... and the phone's boot logo.
+    `keep_modem`: ... and its modem, when this ROM's isn't for China hardware (see opx.modemhold).
     `hardware` ("cn" / "global"): needed for a recovery zip when `hardware_needed(rom)`; "cn" leaves the
     phone's own abl / engineering_cdt in place (China hardware). A convert ready zip from a China model's backup is
     always China hardware."""
     if not (make_zip or make_folder):
         raise ConvertError("Choose a recovery zip, an image folder, or both.")
-    if (ready_backup or keep_recovery_zip or keep_splash) and not make_zip:
-        raise ConvertError("Convert ready and keeping the custom recovery or boot logo are recovery zip options.")
+    if (ready_backup or keep_recovery_zip or keep_splash or keep_modem) and not make_zip:
+        raise ConvertError("Convert ready and keeping the custom recovery, boot logo or modem are recovery zip options.")
     if ready_backup and make_folder:
         raise ConvertError("A convert ready zip is made on its own: it holds one phone's network files. "
                            "Make the image folder separately.")
@@ -470,12 +486,17 @@ def convert(rom: RomInfo, out_dir: Path, make_zip: bool = True, make_folder: boo
             "engineering_cdt, because this ROM's own break fastboot on it. Choose China or Global hardware "
             "(CLI: --hardware cn / global).")
     cn = make_zip and hardware == "cn" and bool(phone_profile(rom).cn_hardware_keep)
+    if keep_modem and not (cn and modemhold.concerns_rom(phone_profile(rom), rom)):
+        raise ConvertError("Keeping the modem is only for China hardware and a ROM whose modem it shouldn't take.")
+    if keep_modem and ready_backup:
+        raise ConvertError("A convert ready zip changes region: the phone's modem is from the other region's build and "
+                           "can't stay.")
     if chunk <= 0 or chunk % (1 << 20):
         raise ConvertError("Parts must be whole MiB.")
     stage = stage or (lambda s: None)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    zip_out, folder_out = output_paths(rom, out_dir, ready_model, keep_recovery_zip, cn, keep_splash)
+    zip_out, folder_out = output_paths(rom, out_dir, ready_model, keep_recovery_zip, cn, keep_splash, keep_modem)
     for target in ([zip_out] if make_zip else []) + ([folder_out] if make_folder else []):
         if target.exists() and replace:
             shutil.rmtree(target) if target.is_dir() else target.unlink()
@@ -499,6 +520,8 @@ def convert(rom: RomInfo, out_dir: Path, make_zip: bool = True, make_folder: boo
                 keep_logo(rom, p, stage)
             if cn:
                 keep_cn_boot_chain(rom, p, stage)
+            if keep_modem:
+                keep_own_modem(rom, p, stage)
         except (RomError, OSError) as e:
             raise ConvertError(str(e)) from e
         if make_zip and not p.recovery_ok:
@@ -516,8 +539,8 @@ def convert(rom: RomInfo, out_dir: Path, make_zip: bool = True, make_folder: boo
             stage(f"Left out (never written by OPxFlasher): {', '.join(p.skipped)}")
         if make_zip and p.kept:
             stage(f"Recovery zip keeps the phone's own {', '.join(p.kept)} (network / signal).")
-        if make_folder and (p.recovery_kept or p.logo_kept):
-            stage("The image folder holds the ROM as it is, recovery and boot logo included: when flashing it from "
+        if make_folder and (p.recovery_kept or p.logo_kept or p.modem_kept):
+            stage("The image folder holds the whole ROM, also what the zip leaves out: when flashing it from "
                   "OPxFlasher, tick what you want to keep in the flash window.")
 
         # one pass to extract / hash what's made, one more to pack what goes in the zip
@@ -601,6 +624,8 @@ def convert(rom: RomInfo, out_dir: Path, make_zip: bool = True, make_folder: boo
                         extra["recovery_kept"] = True
                     if p.logo_kept:
                         extra["logo_kept"] = True
+                    if p.modem_kept:
+                        extra["modem_kept"] = p.modem_kept["keep"]
                     if p.cn_kept:
                         extra["china_hardware_kept"] = p.cn_kept
                     zf.writestr(FULLROM_JSON, json.dumps(dict(manifest, images=in_zip, kept_on_phone=p.kept, **extra),
@@ -677,6 +702,9 @@ def _install_list(rom: RomInfo, p: Plan, records: list[dict], chunk: int) -> str
         lines.append("keeprecovery")
     if p.logo_kept:
         lines.append("keeplogo")
+    if p.modem_kept:  # the oldest build whose modem may stay, and when it was built (0 = not known)
+        built = p.modem_kept.get("built", "0") if region_code(rom) == "GLO" else "0"  # known for that build only
+        lines.append(f"keepmodem {p.modem_kept['keep']} {built}")
     lines += [f"cnkeep {n}" for n in p.cn_kept]  # China hardware: the phone's own (16) abl / engineering_cdt
     lines += [f"kept {n}" for n in p.kept]  # shown at the end: the phone's own network files stayed
     lines += [f"netrom {n}" for n in p.net_from_rom]  # ... or the ROM wrote its own

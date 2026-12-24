@@ -1813,7 +1813,7 @@ class MainWindow(QMainWindow):
         self.downloads_panel.close_panel()
         self.catalog_page.open(props.get("ro.product.model", ""), props.get("ro.build.version.release", ""),
                                props.get("ro.build.id", ""), region, hardware,
-                               self.session.serial if self.session else "")
+                               self.session.serial if self.session else "", props.get("ro.build.display.id", ""))
         self.tabs.setCurrentWidget(self.catalog_page)
 
     def _download_finished(self, d) -> None:
@@ -1943,7 +1943,9 @@ class MainWindow(QMainWindow):
             hardware = hwm.flash_mode(self.current_hardware())
         except Exception:  # noqa: BLE001 - a guess only; the owner can still choose
             hardware = ""
-        self.build_page.open(rom_path, hardware)
+        props = self.session.props if self.session is not None else {}
+        self.build_page.open(rom_path, hardware, props.get("ro.build.display.id", ""),
+                             self.session.serial if self.session is not None else "")
         self.tabs.setCurrentWidget(self.build_page)
 
     def open_lock_check(self) -> None:
@@ -2297,7 +2299,9 @@ class MainWindow(QMainWindow):
         from opx import inrecovery as ir
 
         serial = self.check_device.facts.get("serial", "")
-        opts = ir.Options(keep_splash=dialog.options().keep_splash, hardware=dialog.options().hardware, reboot_after=dialog.reboot_box.isChecked())
+        chosen = dialog.options()
+        opts = ir.Options(keep_splash=chosen.keep_splash, keep_modem=chosen.keep_modem, hardware=chosen.hardware,
+                          reboot_after=dialog.reboot_box.isChecked())
         out = Path(self.check_rom_obj.path).parent  # the recovery zip goes next to the ROM (reused next time)
         runner = ir.Runner(self.check_rom_obj, Tool("adb"), serial, out, work, opts, cancel=self.flash_cancel)
         self._launch(runner, None, self.flash_label, self.flash_bar, self.stop_flash_btn, "Install in recovery",
