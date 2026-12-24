@@ -276,6 +276,38 @@ kept by any update: put it back afterwards.
 Command line: `opx update` (check), `opx update --download FOLDER`, then
 `opx install-in-recovery <zip>`.
 
+### OnePlus 13 from 17.0.2.300 on: keep your modem (China hardware)
+
+The developer of the GlobalCOS flasher compared the modem images and
+[reports](https://sourceforge.net/projects/oneplus13-pjz110/files/17.0.2.300/) a new kind of region lock in the
+modem of the Global and India builds 17.0.2.300, which 17.0.1.202 doesn't have. What's known and what isn't:
+
+- He read it from the files. It **isn't active** in that build; he expects a later one to use it.
+- Nobody else has confirmed it, and no phone locked by it has been reported.
+- He ships 17.0.2.300 with 17.0.1.202's modem. That mix ran on a phone with the **India** build; for Global it's
+  untested.
+- The older region lock in the modem's settings is another thing. Keeping the modem doesn't change it.
+
+So for **China hardware** (also when converted) OPxFlasher offers **Keep my phone's modem** with such a ROM: in the
+update window, the flash window (both routes), Official ROMs and Build a full ROM. It's ticked by itself when the phone
+runs 17.0.1.202 or newer and older than 17.0.2.300.
+
+- An older modem can't stay (a 16 modem under 17 is reported to restart the phone every few minutes), nor one from
+  another region's build: flash 17.0.1.202 first. The recovery zip (`-keepmodem`) checks this on the phone before it
+  writes anything.
+- If the network misbehaves afterwards, flash the ROM's own modem: **Flash image**, partition `modem`, with `modem.img`
+  from the ROM's image folder. That brings the new region lock with it.
+- Keep the 17.0.1.202 package or image folder too: its `modem.img` is the way back to that modem. A Critical backup
+  holds the modem's settings (`modemst1`, `modemst2`, `fsg`), not the modem itself.
+- The phone's own updater writes the new modem. So does an older OPxFlasher.
+- **Custom kernel:** 17.0.2.300's `dtbo` turns off a modem memory region, and 6.18 custom kernels
+  [hung at the logo](https://github.com/palazik/op13_kernel_6.18/releases/tag/test-96) until they were changed for that.
+  Whether 6.6 ones are fine isn't known. Start the phone once with the ROM's own kernel, then flash yours, and keep the ROM's
+  `boot.img` at hand.
+
+Command line: `--keep-modem` with `opx flash`, `opx install-in-recovery` and `opx rom convert` (all with
+`--hardware cn`).
+
 ### When the flash waits for the phone
 
 A flash switches the phone between the bootloader and fastbootd. Usually that takes a few seconds

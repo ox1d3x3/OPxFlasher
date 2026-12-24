@@ -22,8 +22,9 @@ from PySide6.QtWidgets import (
 )
 
 from opx import convert as cv
+from opx import modemhold
 from opx.gui import theme
-from opx.gui.boxes import KeepLogo, QCheckBox, QRadioButton
+from opx.gui.boxes import KeepLogo, KeepModem, QCheckBox, QRadioButton
 from opx.gui.downloads import DONE, FAILED, WAITING, Build, progress_text
 from opx.gui.shell import FlowLayout, Tile, action_bar, breakable
 from opx.gui.terminal import mono_font
@@ -108,6 +109,7 @@ class BuildPage(QWidget):
         form.addWidget(self.zip_box)
         self.ready_edit.textChanged.connect(self._update_buttons)
 
+        self.installed = self.serial = ""
         # Android 17 zips for the OnePlus 13: China hardware keeps its 16 abl / engineering_cdt
         self.hw_box = QGroupBox(tr("Your phone's hardware"))
         theme.tone(self.hw_box, "warn")
@@ -120,6 +122,14 @@ class BuildPage(QWidget):
         self.hw_cn, self.hw_global = QRadioButton(tr("China hardware")), QRadioButton(tr("Global hardware"))
         for w in (self.hw_label, self.hw_cn, self.hw_global):
             hw.addWidget(w)
+        self.keep_modem = KeepModem()
+        self.modem_note = QLabel()
+        self.modem_note.setWordWrap(True)
+        theme.tone(self.modem_note, "warn")
+        hw.addWidget(self.keep_modem)
+        hw.addWidget(self.modem_note)
+        for b in (self.hw_cn, self.hw_global):
+            b.toggled.connect(self._update_buttons)
         self.hw_box.hide()
         form.addWidget(self.hw_box)
         out_row = QHBoxLayout()
@@ -157,8 +167,9 @@ class BuildPage(QWidget):
 
     # --- which ROM ------------------------------------------------------------------
 
-    def open(self, rom_path: str, hardware: str = "") -> None:
+    def open(self, rom_path: str, hardware: str = "", installed: str = "", serial: str = "") -> None:
         """This ROM; with the build that's running or done for it, if there is one."""
+        self.installed, self.serial = installed, serial  # the phone's build, for keeping its modem
         path = Path(rom_path)
         same = path == self.rom_path and self.detection is not None
         self.rom_path = path
@@ -246,6 +257,7 @@ class BuildPage(QWidget):
         ready = Path(self.ready_edit.text().strip()) if self.ready.isChecked() and make_zip else None
         keep_rec = self.keep_recovery.isChecked() and make_zip
         keep_logo = self.keep_logo.isChecked() and make_zip
+        keep_modem = make_zip and self.keep_modem.choice is not None and self.keep_modem.isChecked()
         if self.ready.isChecked() and not self.ready_edit.text().strip():
             self.status.setText(tr("Choose the backup of this phone for the convert ready zip."))
             return
@@ -255,7 +267,8 @@ class BuildPage(QWidget):
             return
         replace = ready is not None  # a convert ready zip carries backup files: always made fresh
         old = tuple(out.glob("*-ready-*.zip")) if replace else ()
-        have = {} if replace else cv.existing_outputs(d.rom, out, make_zip, make_folder, keep_rec, hardware, keep_logo)
+        have = {} if replace else cv.existing_outputs(d.rom, out, make_zip, make_folder, keep_rec, hardware, keep_logo,
+                                                            keep_modem)
         if have:
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Icon.Question)
@@ -286,7 +299,7 @@ class BuildPage(QWidget):
         if before in self.manager.items:
             self.manager.remove(before)  # an earlier build of this ROM: off the list, its files stay
         options = {"make_zip": make_zip, "make_folder": make_folder, "keep_recovery_zip": keep_rec,
-                   "keep_splash": keep_logo, "hardware": hardware}
+                   "keep_splash": keep_logo, "keep_modem": keep_modem, "hardware": hardware}
         if ready is not None:
             options["ready_backup"] = ready
         self.status.setText("")
@@ -374,6 +387,14 @@ class BuildPage(QWidget):
         if asks:
             for b, words in zip((self.hw_cn, self.hw_global), choice_texts(cv.phone_profile(self.detection.rom)), strict=True):
                 b.setText(words)
+        hold = None
+        if asks and self.hw_cn.isChecked() and not self.ready.isChecked():
+            rom, prof = self.detection.rom, cv.phone_profile(self.detection.rom)
+            if modemhold.concerns_rom(prof, rom):
+                hold = modemhold.choice(prof, self.installed, self.serial, rom.product)
+                self.modem_note.setText(hold.text)
+        self.keep_modem.offer(hold)
+        self.modem_note.setVisible(hold is not None)
         self.hw_box.setEnabled(not busy)
         self.out_edit.setEnabled(not busy)
         self._show_job()

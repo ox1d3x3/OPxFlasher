@@ -314,6 +314,7 @@ def test_every_page_fits_a_1080p_laptop(styled, monkeypatch, scaling, banner):
         rects = [w.rect().translated(w.mapTo(win, w.rect().topLeft())) for w in parts]
         assert not any(a.intersects(b) for n, a in enumerate(rects) for b in rects[n + 1:])
         assert not cut_off(win), cut_off(win)
+    assert not win.catalog_page.keep_modem.isHidden()
     assert not hidden  # page: pixels out of view
 
 

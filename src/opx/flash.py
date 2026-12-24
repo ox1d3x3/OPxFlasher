@@ -28,7 +28,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from opx import __version__, flashlog
+from opx import __version__, flashlog, modemhold
 from opx.backup import manifest_file
 from opx.fastboot import (
     Fastboot,
@@ -81,6 +81,7 @@ class FlashOptions:
     overrides: list[str] = field(default_factory=list)
     restore_from_backup: list[str] = field(default_factory=list)  # region files written from YOUR backup
     keep_splash: bool = False  # don't write splash: the phone's own boot logo stays
+    keep_modem: bool = False  # don't write modem: this ROM's has something China hardware shouldn't take (modemhold)
     keep_recovery: bool = False  # don't write recovery: a custom recovery (AERA, OrangeFox) stays
     no_backup: bool = False  # the user typed NO BACKUP: a backup is recommended, not required
     network_backup: str = ""  # where restore_from_backup comes from, if not the main backup (Network essentials)
@@ -373,6 +374,24 @@ def prepare(
             warnings.append(CN_HARDWARE_NOTE.format(kept=", ".join(profile.cn_hardware_keep)))
             if profile.cn_hardware_note:
                 warnings.append(profile.cn_hardware_note)
+    holds_modem = modemhold.concerns_rom(profile, rom)
+    if holds_modem:
+        warnings.append(modemhold.kernel_note(profile))
+    if holds_modem and cn:
+        keep = options.keep_modem or not any(i.partition == "modem" for i in items)  # also a zip made without it
+        hold = modemhold.choice(profile, device.facts.get("build", ""), device.facts.get("serial", ""), rom.product)
+        if keep and not hold.possible:
+            problems.append("The phone's modem can't stay: " + hold.text)
+        elif keep:
+            warnings.append("Your phone's own modem stays; this ROM's isn't written.")
+            if hold.status == modemhold.UNKNOWN:
+                warnings.append(hold.text)
+        else:
+            warnings.append("This ROM's modem is written. " + hold.text)
+        if options.keep_modem:
+            physical = [n for n in physical if n != "modem"]
+    elif options.keep_modem:
+        problems.append("Keeping the phone's modem is only for China hardware and a ROM whose modem it shouldn't take.")
     if options.slot_switch:
         problems += slot_switch_problems(items, chosen, set(options.restore_from_backup), cn, has_super_image,
                                          logical, blocked)
@@ -1227,6 +1246,10 @@ class Runner:
             save_journal(plan, self.journal)
             self.emit({"type": "step_done", "index": index, "label": step.label, "status": "done", "detail": step.detail})
         flashlog.finished(self.serial, plan, self.rom, written)
+        wrote_modem = any(s.partition == "modem" for s in plan.steps)
+        if wrote_modem or (self.rom is not None and plan.options.hardware == "cn"
+                           and modemhold.concerns_rom(self.profile, self.rom)):
+            modemhold.remember(self.serial, self.profile, stayed=not wrote_modem)
         self.emit({"type": "finished", "journal": str(self.journal)})
         return plan
 

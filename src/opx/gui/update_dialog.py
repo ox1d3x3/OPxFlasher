@@ -21,10 +21,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from opx import customrec, romprofile, settings
+from opx import customrec, modemhold, romprofile, settings
 from opx import hardware as hwm
 from opx.gui import theme
-from opx.gui.boxes import Dialog, KeepLogo, QCheckBox, QRadioButton
+from opx.gui.boxes import Dialog, KeepLogo, KeepModem, QCheckBox, QRadioButton
 from opx.gui.catalog_page import default_download_dir, folder_problem
 from opx.gui.downloads import WAITING, Download, release_needs_hardware
 from opx.gui.shell import FlowLayout, Tile
@@ -111,6 +111,11 @@ class UpdateDialog(Dialog):
                               "replace: don't take this update there.")
         lay.addSpacing(6)
         lay.addWidget(_text(words))
+        self.new_modem = modemhold.concerns_release(self.phone, rel)
+        if self.new_modem:
+            lay.addWidget(_text(tr("A developer reports a new region lock for China hardware in this build's modem. "
+                                   "The next step lets you keep your own."), "warn"))
+            lay.addWidget(_text(modemhold.kernel_note(self.phone), "muted"))
         if note:
             lay.addWidget(_text(note, "muted"))
         self.profile_line = _text(tone="info")
@@ -164,6 +169,11 @@ class UpdateDialog(Dialog):
         self.needs_hardware = release_needs_hardware(self.release)
         self.hw_box.setVisible(self.needs_hardware)
         lay.addWidget(self.hw_box)
+        self.keep_modem = KeepModem()
+        self.keep_modem.toggled.connect(self._refresh)
+        self.modem_note = _text(tone="warn")
+        lay.addWidget(self.keep_modem)
+        lay.addWidget(self.modem_note)
         lay.addStretch(1)
         return page
 
@@ -256,6 +266,9 @@ class UpdateDialog(Dialog):
         return RomProfile(self.for_opx.isChecked(), zip_too, self._hardware(), zip_too and self.keep_recovery.isChecked(),
                           zip_too and self.keep_logo.isChecked(), self.folder_edit.text().strip())
 
+    def _modem_stays(self) -> bool:
+        return self.keep_modem.choice is not None and self.keep_modem.isChecked()
+
     def _hardware(self) -> str:
         if not self.needs_hardware:
             return ""
@@ -308,6 +321,13 @@ class UpdateDialog(Dialog):
             note = "" if hardware else tr("Choose one: this ROM is flashed differently on China hardware.")
         self.hw_note.setText(note)
         self.hw_note.setVisible(bool(note))
+        hold = None
+        if self.new_modem and hardware == "cn":
+            hold = modemhold.choice(self.phone, self.result.installed.display, self.serial, self.release.model)
+            self.modem_note.setText(hold.text if zip_too else tr("The image folder holds the ROM's modem too: the flash "
+                                                                 "window asks which one goes on the phone."))
+        self.modem_note.setVisible(hold is not None)
+        self.keep_modem.offer(hold if zip_too else None)
         for w in (self.name_label, self.name_edit):
             w.setEnabled(self.remember.isChecked())
 
@@ -315,6 +335,7 @@ class UpdateDialog(Dialog):
                                 (zip_too, tr("a zip for the custom recovery"))) if on]
         keep = [t for on, t in ((zip_too and self.keep_recovery.isChecked(), tr("custom recovery")),
                                 (zip_too and self.keep_logo.isChecked(), tr("boot logo")),
+                                (zip_too and self._modem_stays(), tr("modem")),
                                 (hardware == "cn", "abl, engineering_cdt")) if on]
         lines = [f"<b>{self.release.version}</b>, {self.release.size_text}",
                  tr("Makes:") + " " + (", ".join(make) or tr("nothing, it's only downloaded"))]
@@ -322,6 +343,8 @@ class UpdateDialog(Dialog):
             lines.append(tr("For:") + " " + (tr("China hardware") if hardware == "cn" else tr("Global hardware")))
         if keep:
             lines.append(tr("Stays on the phone:") + " " + ", ".join(keep))
+        if hold is not None and zip_too and not self._modem_stays():
+            lines.append(tr("The zip writes this ROM's modem, with the new region lock."))
         self.summary.setText("<br>".join(lines))
 
         step = self.steps.currentIndex()
@@ -369,6 +392,6 @@ class UpdateDialog(Dialog):
         self.download = manager.add(Download(
             self.release, folder, make_folder=p.make_folder, make_zip=p.make_zip,
             hardware=p.hardware if p.make_zip else "", keep_recovery=p.keep_recovery, keep_logo=p.keep_logo,
-            android=self.props.get("ro.build.version.release", ""), build=self.props.get("ro.build.id", ""),
+            keep_modem=p.make_zip and self._modem_stays(), android=self.props.get("ro.build.version.release", ""), build=self.props.get("ro.build.id", ""),
             is_update=True))
         self.accept()

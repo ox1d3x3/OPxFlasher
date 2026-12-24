@@ -251,6 +251,30 @@ else
 fi
 ui "- Not older than the installed Android: yes"
 
+# this zip leaves the phone's modem alone: only right when the modem is new enough for this ROM
+MODEM_MIN=$(value keepmodem | cut -d' ' -f1)
+if [ -n "$MODEM_MIN" ]; then
+  MODEM_TS=$(value keepmodem | cut -d' ' -f2)
+  too_old="This zip keeps the phone's modem, which must be from $MODEM_MIN or newer. Install $MODEM_MIN first."
+  [ -z "$REGION_CHANGE" ] || abort "This zip keeps the phone's modem, which can't stay when changing region."
+  runs=$(sed -n 's/^ro\.build\.display\.[a-z_.]*=.*_\([0-9]\{1,3\}\.[0-9]\{1,3\}\.[0-9]\{1,3\}\.[0-9]\{1,4\}\)(.*/\1/p' "$TMP/installed.prop" | head -n 1)
+  if [ -n "$runs" ]; then
+    lo=""
+    for n in 1 2 3 4; do
+      a=$(echo "$runs" | cut -d. -f$n); b=$(echo "$MODEM_MIN" | cut -d. -f$n)
+      [ "$a" -gt "$b" ] && break
+      [ "$a" -lt "$b" ] && { lo=1; break; }
+    done
+    [ -z "$lo" ] || abort "The phone runs $runs. $too_old"
+    ui "- Keeps the phone's modem: it runs $runs"
+  elif [ "$MODEM_TS" -gt 0 ] && [ -n "$HAVE_TS" ]; then
+    [ "$HAVE_TS" -ge "$MODEM_TS" ] || abort "The installed Android is older. $too_old"
+    ui "- Keeps the phone's modem: the installed Android is new enough"
+  else
+    abort "Can't tell which build the phone runs, so its modem may be too old for this ROM. Flash from the PC with OPxFlasher instead."
+  fi
+fi
+
 # --- 4. every target exists and is big enough ------------------------------------------
 : > "$TMP/targets"
 needs_lp=""
@@ -537,6 +561,7 @@ fi
 ready=$(sed -n 's/^readyfile //p' "$TMP/list" | tr '\n' ' ' | sed 's/ *$//')
 keeprec=$(grep -c '^keeprecovery$' "$TMP/list")
 keeplogo=$(grep -c '^keeplogo$' "$TMP/list")
+keepmodem=$(grep -c '^keepmodem ' "$TMP/list")
 cnkeep=$(sed -n 's/^cnkeep //p' "$TMP/list" | tr '\n' ' ' | sed 's/ *$//')
 kept=$(sed -n 's/^kept //p' "$TMP/list" | tr '\n' ' ' | sed 's/ *$//')
 written=$(sed -n 's/^netrom //p' "$TMP/list" | tr '\n' ' ' | sed 's/ *$//')
@@ -558,6 +583,9 @@ if [ "$keeprec" -gt 0 ]; then
 fi
 if [ "$keeplogo" -gt 0 ]; then
   ui "Boot logo: left alone, yours stays."
+fi
+if [ "$keepmodem" -gt 0 ]; then
+  ui "Modem: left alone, the phone keeps its own."
 fi
 if [ -n "$cnkeep" ]; then
   ui "China hardware: kept the phone's own $cnkeep (Android 16)."

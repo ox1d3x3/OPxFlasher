@@ -37,10 +37,11 @@ class FlowLayout(QLayout):
 
     `cell` > 0 makes every item the same width instead (at least `cell`), filling the row: a grid of tiles."""
 
-    def __init__(self, parent=None, spacing: int = 8, cell: int = 0):
+    def __init__(self, parent=None, spacing: int = 8, cell: int = 0, rows: int | None = None):
         super().__init__(parent)
         self._items = []
         self._cell = cell
+        self._row_gap = rows  # between the lines; as between the items when not given
         self.setSpacing(spacing)
         self.setContentsMargins(0, 0, 0, 0)
 
@@ -109,7 +110,7 @@ class FlowLayout(QLayout):
     def _arrange(self, rect: QRect, move: bool) -> int:
         y = rect.y()
         for n, row in enumerate(self._rows(rect.width())):
-            y += self.spacing() if n else 0
+            y += (self.spacing() if self._row_gap is None else self._row_gap) if n else 0
             height = max(i.heightForWidth(w) if i.hasHeightForWidth() else i.sizeHint().height() for i, w in row)
             x = rect.x()
             for i, w in row:

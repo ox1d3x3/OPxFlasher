@@ -10,7 +10,7 @@ from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QSizePolicy, QStyle, QStyleOptionButton, QStylePainter
 
-from opx import settings
+from opx import modemhold, settings
 from opx.gui import theme
 from opx.i18n import tr
 
@@ -127,3 +127,23 @@ class KeepLogo(QCheckBox):
 
     def restore(self) -> None:
         self.setChecked(bool(settings.get("keep_logo", False)))
+
+
+class KeepModem(QCheckBox):
+    """"Keep my phone's modem": there only for China hardware and a ROM whose modem it had better not take
+    (opx.modemhold). The answer isn't remembered: every ROM starts with what's advised for this phone."""
+
+    def __init__(self, short: bool = False):
+        super().__init__(tr("Keep my modem (this one: new region lock)") if short else
+                         tr("Keep my phone's modem (this ROM's has a new region lock)"))
+        self.choice: modemhold.Choice | None = None
+        self.hide()
+
+    def offer(self, choice: modemhold.Choice | None) -> None:
+        self.setVisible(choice is not None)
+        if choice == self.choice:
+            return
+        self.choice = choice
+        self.setChecked(choice is not None and choice.advised)
+        self.setEnabled(choice is not None and choice.possible)
+        self.setToolTip(choice.text if choice else "")

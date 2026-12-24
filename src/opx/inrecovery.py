@@ -24,7 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from opx import flashlog
+from opx import flashlog, modemhold
 from opx.tools import Tool
 
 PHONE_DIR = "/sdcard/OPxFlasher"
@@ -52,6 +52,7 @@ DROPPED = ("The phone stopped answering during the copy. Plug it straight into t
 @dataclass
 class Options:
     keep_splash: bool = False  # leave the phone's boot logo alone
+    keep_modem: bool = False  # ... and its modem (opx.modemhold)
     hardware: str = ""  # "cn" / "global" when the ROM needs it (Android 17 on a OnePlus 13)
     reboot_after: bool = True
     delete_after: bool = True  # remove the zip from the phone after a good install (it's ~10 GB)
@@ -189,8 +190,9 @@ class Runner:
         if self.rom.kind == "fullrom" and path.suffix.lower() == ".zip":
             keeps, cnkeep = zip_keeps_recovery(path)
             logo_ok = not (self.options.keep_splash and zip_writes_logo(path))
-            if keeps and logo_ok and (bool(cnkeep) == (self.options.hardware == "cn")
-                                      or not cv.hardware_needed(self.rom)):
+            modem_ok = not (self.options.keep_modem and modemhold.zip_writes_modem(path))
+            if keeps and logo_ok and modem_ok and (
+                    bool(cnkeep) == (self.options.hardware == "cn") or not cv.hardware_needed(self.rom)):
                 self._done(f"using {path.name} (it keeps your custom recovery)")
                 return path
         stage = (lambda s: self.emit({"type": "log", "message": f"    {s}"}))
@@ -202,12 +204,13 @@ class Runner:
         try:
             made = cv.convert_or_reuse(self.rom, self.out_dir, make_zip=True, make_folder=False, progress=progress,
                                        stage=stage, cancel=self._stopped, keep_recovery_zip=True,
-                                       hardware=self.options.hardware, keep_splash=self.options.keep_splash)
+                                       hardware=self.options.hardware, keep_splash=self.options.keep_splash,
+                                       keep_modem=self.options.keep_modem)
         except cv.ConvertError as e:
             raise InRecoveryError(str(e)) from e
         zip_path = made["zip"]
-        self._done(f"{zip_path.name} (keeps your custom recovery"
-                   + (" and boot logo)" if self.options.keep_splash else ")"))
+        kept = ["custom recovery"] + ["boot logo"] * self.options.keep_splash + ["modem"] * self.options.keep_modem
+        self._done(f"{zip_path.name} (keeps your {', '.join(kept)})")
         return zip_path
 
     # --- 2./3. copy and check ----------------------------------------------------------------
@@ -343,6 +346,16 @@ class Runner:
                 saved = self.workdir / local
         return saved
 
+    def _note_modem(self, zip_path: Path) -> None:
+        """This phone kept its modem (or took the new one): the next ROM's question starts from that."""
+        from opx.convert import phone_profile
+
+        if self.options.hardware != "cn":
+            return
+        prof = phone_profile(self.rom)
+        if modemhold.concerns_rom(prof, self.rom):
+            modemhold.remember(self.serial, prof, stayed=not modemhold.zip_writes_modem(zip_path))
+
     # --- all -------------------------------------------------------------------------------
 
     def run(self) -> Outcome:
@@ -372,6 +385,7 @@ class Runner:
                 raise InRecoveryError(f"The install stopped before writing anything: {why}{where}")
             raise InRecoveryError(f"The install failed part way: {why} Do NOT reboot: install the zip again in "
                                   f"the recovery (it's still on the phone), or flash from the PC.{where}")
+        self._note_modem(zip_path)
         self._step(6)
         if self.options.delete_after:
             self._shell(f"rm -f '{remote}'", timeout=30)

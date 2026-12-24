@@ -45,6 +45,8 @@
   "cn_hardware_keep": ["abl", "engineering_cdt"],
   "cn_hardware_from_android": 17,
   "fastboot_fix": true,
+  "modem_hold": {"from": "17.0.2.300", "keep": "17.0.1.202", "regions": "GLO IN",
+                 "sha256": "591ddb8b", "built": "1794230563"},
   "custom_recoveries": [
     {"name": "AERA", "url": "https://aera-recovery.com/devices/dodge"}
   ]

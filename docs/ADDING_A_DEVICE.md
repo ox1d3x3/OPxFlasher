@@ -50,6 +50,9 @@ Ask owners of the other variants (CN / IN / EU / NA / Global) for their `ro.prod
   images stay as the phone has them, fastbootd runs first from the phone's own recovery, and the
   bootloader images (recovery included) are written last from the old bootloader. `cn_hardware_note`
   is shown with it, e.g. that nobody has tested it on that phone yet.
+- `modem_hold` (OnePlus 13): from build `from` on, the ROMs of these `regions` bring a modem China hardware had better
+  not take; a phone that runs `keep` or newer may keep its own. `sha256` is how that modem's hash starts, `built`
+  when the Global `keep` build was made (`ro.build.date.utc`). Give a source for it in the pull request.
 - `custom_recoveries` (optional): official download pages of custom recoveries built for this phone,
   e.g. `[{"name": "AERA", "url": "https://aera-recovery.com/devices/dodge"}]` (https only). OPxFlasher
   only links to them: the owner downloads the file and loads it in Flash image.
