@@ -136,6 +136,13 @@ def test_gui_check_for_update(window, monkeypatch):
     settle(app)
     assert shown == ["g3"] and not win.downloads.items and "not now" in win.log.toPlainText()
 
+    from PySide6.QtWidgets import QDialog
+
+    monkeypatch.setattr(update_dialog.UpdateDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    win.check_for_update()
+    settle(app)
+    assert not win.downloads_panel.isHidden() and "Cooking CPH2653_17.0.1.200(EX01)" in win.log.toPlainText()
+
 
 @pytest.fixture
 def wizard(window, monkeypatch, tmp_path):
@@ -256,3 +263,33 @@ def test_profiles_file_edited_by_hand():
     assert rp.for_phone("S1")[0] == "My phone"
     rp.delete("My phone")
     assert rp.for_phone("S1") == ("", None)
+
+
+@pytest.mark.parametrize("points", [10, 13])
+def test_update_window_cuts_nothing_off(wizard, monkeypatch, points):
+    """Each step, with the longest texts there are: a 13T's note, a deep folder, a problem."""
+    from PySide6.QtWidgets import QApplication
+    from test_look import bigger, cut_off
+
+    from opx.gui import theme
+
+    win, make = wizard
+    app = QApplication.instance()
+    theme.apply(app, "light")
+    try:
+        if points != 10:
+            bigger(app, points)
+        monkeypatch.setattr(win.session, "profile", load("oneplus-13t"))
+        settings.put("download_folder", "C:/Users/somebody/Downloads/" + "a rather long folder name/" * 5)
+        d = make()
+        d.hw_cn.click()
+        d.for_recovery.setChecked(True)
+        d.show()
+        for step in range(3):
+            d._show(step)
+            if step == 2:
+                d._stop("This build is downloading already, with other settings. Cancel it there first.")
+            settle(app, 4)
+            assert not cut_off(d), f"step {step + 1}: {cut_off(d)}"
+    finally:
+        theme.apply(app)

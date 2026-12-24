@@ -816,6 +816,28 @@ def test_china_13t_keeps_16s_abl_too(adb, fastboot, phone, fb_state, tmp_path, m
     assert (model == "PKX110") == any("China hardware, also after a conversion" in p for p in plan.problems)
 
 
+def test_13t_android_16_flash_writes_firmware_from_fastbootd(adb, fastboot, phone, fb_state, tmp_path):
+    """The split of the Super Flasher package 13T owners use: boot images and modem from the bootloader, the rest
+    from fastbootd. Before, abl went first and from the bootloader, right after the wipe."""
+    f = phone / "props.json"
+    f.write_text(json.dumps({**json.loads(f.read_text()), "ro.product.model": "PKX110", "ro.product.name": "PKX110",
+                             "ro.build.display.id": "PKX110_16.0.5.700(CN01)"}))
+    for name in ("abl", "engineering_cdt", "recovery"):
+        for slot in ("_a", "_b"):
+            put(phone, f"{name}{slot}", b"\x15" * 65536)
+    rom = open_rom(rf.build_ota_zip(tmp_path / "rom16.zip", rf.build_payload(CN_PARTS),
+                                    rf.ota_metadata(android="16", product="PKX110")))
+    plan, runner = setup(adb, fastboot, tmp_path, fl.FlashOptions(wipe_data=True, **ALLOW), rom=rom)
+    assert plan.ok, plan.problems
+    kinds = {s.partition: s.kind for s in plan.steps if s.partition}
+    assert kinds["boot"] == kinds["recovery"] == kinds["vbmeta"] == "flash-any"
+    assert kinds["abl"] == kinds["engineering_cdt"] == kinds["xbl_config"] == "flash-fw"
+    order = [s.partition or s.kind for s in plan.steps]
+    assert order.index("boot") < order.index("to-fastbootd") < order.index("abl")
+    runner.run()
+    assert (phone / "by-name" / "abl_b").read_bytes()[:4] == b"\x7fELF"  # 16's own: nothing is kept here
+
+
 def test_android_version_unknown_still_asks_and_a_china_backup_refuses_global(
         adb, fastboot, phone, fb_state, tmp_path, monkeypatch):
     rom = _rom17(tmp_path, CN_PARTS)
