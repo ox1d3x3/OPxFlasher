@@ -44,6 +44,7 @@
                         "vbmeta_vendor", "vendor_boot"],
   "cn_hardware_keep": ["abl", "engineering_cdt"],
   "cn_hardware_from_android": 17,
+  "fastboot_fix": true,
   "custom_recoveries": [
     {"name": "AERA", "url": "https://aera-recovery.com/devices/dodge"}
   ]

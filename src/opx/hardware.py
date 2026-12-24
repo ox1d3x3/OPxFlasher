@@ -9,6 +9,7 @@ flash and convert windows use it instead of asking every time.
 from __future__ import annotations
 
 from opx import settings
+from opx.i18n import tr
 
 SETTINGS_KEY = "phone_hardware"
 
@@ -49,6 +50,20 @@ def put(serial: str, code: str) -> None:
     else:
         data.pop(serial, None)
     settings.put(SETTINGS_KEY, data)
+
+
+def choice_texts(profile) -> tuple[str, str]:
+    """What the China / Global question offers for this phone, with its own model numbers."""
+    names = [m for m in profile.variants if not any(m != o and m.startswith(o) for o in profile.variants)]
+    china = [m for m in names if profile.variants[m] == "China"]
+    other = [m for m in names if m not in china]
+    return (tr("China hardware") + f" ({' / '.join(china)}, " + tr("also when it was converted") + ")",
+            tr("Global hardware") + f" ({' / '.join(other)} " + tr("from the factory") + ")")
+
+
+def china_model(profile) -> str:
+    """'PJZ110': the China model, for texts."""
+    return next((m for m, region in profile.variants.items() if region == "China"), tr("China model"))
 
 
 def model_hint(model: str) -> str:

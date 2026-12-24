@@ -792,6 +792,30 @@ def test_china_hardware_keeps_16s_abl_and_cdt_and_never_uses_the_new_fastbootd(
     assert back_at < log.index("flash boot_a") and back_at < log.index("flash recovery_a")
 
 
+@pytest.mark.parametrize("model", ["PKX110", "CPH2723"])
+def test_china_13t_keeps_16s_abl_too(adb, fastboot, phone, fb_state, tmp_path, model):
+    """A OnePlus 13T, also converted to 13s firmware: Android 17 goes on without its abl / engineering_cdt."""
+    f = phone / "props.json"
+    f.write_text(json.dumps({**json.loads(f.read_text()), "ro.product.model": model, "ro.product.name": model,
+                             "ro.build.display.id": f"{model}_16.0.10.500(CN01)"}))
+    for name in ("abl", "engineering_cdt", "recovery"):
+        for slot in ("_a", "_b"):
+            put(phone, f"{name}{slot}", b"\x16" * (65536 if name == "recovery" else 4096))
+    payload = rf.build_payload(CN_PARTS)
+    rom = open_rom(rf.build_ota_zip(tmp_path / "rom13t.zip", payload, rf.ota_metadata(android="17", product=model)))
+    plan, _ = setup(adb, fastboot, tmp_path / "q", fl.FlashOptions(**ALLOW), rom=rom)
+    assert any("PKX110" in p and "which hardware" in p for p in plan.problems)
+    plan, runner = setup(adb, fastboot, tmp_path / "f", fl.FlashOptions(hardware="cn", **ALLOW), rom=rom)
+    assert plan.ok, plan.problems
+    assert any("nobody has confirmed" in w for w in plan.warnings)
+    assert not {"abl", "engineering_cdt"} & {s.partition for s in plan.steps}
+    runner.run()
+    assert (phone / "by-name" / "abl_a").read_bytes() == (phone / "by-name" / "abl_b").read_bytes() == b"\x16" * 4096
+    assert (phone / "by-name" / "boot_b").read_bytes().startswith(b"B" * 8192)
+    plan, _ = setup(adb, fastboot, tmp_path / "g", fl.FlashOptions(hardware="global", **ALLOW), rom=rom)
+    assert (model == "PKX110") == any("China hardware, also after a conversion" in p for p in plan.problems)
+
+
 def test_android_version_unknown_still_asks_and_a_china_backup_refuses_global(
         adb, fastboot, phone, fb_state, tmp_path, monkeypatch):
     rom = _rom17(tmp_path, CN_PARTS)

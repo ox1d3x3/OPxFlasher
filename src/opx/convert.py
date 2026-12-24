@@ -36,6 +36,7 @@ from pathlib import Path
 from opx import __version__, lp
 from opx.catalog import has_version, version_tag
 from opx.flash import AVB_ORDER_LAST
+from opx.hardware import china_model, model_hint
 from opx.rom.ota import (
     FULLROM_JSON,
     RomError,
@@ -95,7 +96,7 @@ class Plan:
         return sum(i.size for i in self.items if not i.keep_on_phone)
 
 
-def _profile(rom: RomInfo):
+def phone_profile(rom: RomInfo):
     from opx import profile as profiles
 
     return profiles.for_product(rom.product)
@@ -130,7 +131,7 @@ def plan(rom: RomInfo) -> Plan:
     if rom.is_full is False:
         raise ConvertError("This is an incremental OTA: it only holds the changes from one build to the "
                            "next, so it can't become a full ROM. Use the full OTA of the build you want.")
-    prof = _profile(rom)
+    prof = phone_profile(rom)
     has_parts = any(i.in_super is not None for i in rom.images)
     items, skipped = [], []
     for img in rom.images:
@@ -204,7 +205,7 @@ def make_ready(rom: RomInfo, p: Plan, backup: Path, stage: Callable[[str], None]
     if not serial or not _SAFE.match(serial):
         raise ConvertError("The backup doesn't record the phone's serial number, so a convert ready zip couldn't "
                            "check it's flashed on the same phone.")
-    prof = _profile(rom)
+    prof = phone_profile(rom)
     protected = avb_protected(rom)
     slot = dev.get("slot_suffix", "")
     files = []
@@ -281,7 +282,7 @@ def hardware_needed(rom: RomInfo) -> bool:
     from opx import flash as fl
 
     try:
-        return fl.needs_hardware_choice(_profile(rom), fl._major(rom.android))
+        return fl.needs_hardware_choice(phone_profile(rom), fl._major(rom.android))
     except (AttributeError, OSError, ValueError):
         return False  # not a ROM we can read the phone / version of: nothing China-specific to do
 
@@ -289,12 +290,14 @@ def hardware_needed(rom: RomInfo) -> bool:
 def keep_cn_boot_chain(rom: RomInfo, p: Plan, stage: Callable[[str], None]) -> None:
     """China hardware: leave the profile's cn_hardware_keep images (abl, engineering_cdt) out of the zip,
     so the phone keeps its own Android 16 ones."""
-    keep = set(_profile(rom).cn_hardware_keep)
+    keep = set(phone_profile(rom).cn_hardware_keep)
     for it in p.items:
         if it.name in keep:
             it.keep_on_phone = True
             p.cn_kept.append(it.name)
     if p.cn_kept:
+        if phone_profile(rom).cn_hardware_note:
+            stage(phone_profile(rom).cn_hardware_note)
         stage(f"China hardware: {', '.join(p.cn_kept)} are left out; the phone keeps its own (they must be from "
               "Android 16.0.3.501 or newer: flash the newest 16 first if it isn't on 16).")
 
@@ -437,7 +440,7 @@ def convert(rom: RomInfo, out_dir: Path, make_zip: bool = True, make_folder: boo
     `keep_recovery_zip`: the recovery zip leaves the phone's recovery alone.
     `keep_splash`: ... and the phone's boot logo.
     `hardware` ("cn" / "global"): needed for a recovery zip when `hardware_needed(rom)`; "cn" leaves the
-    phone's own abl / engineering_cdt in place (China hardware). A convert ready zip from a PJZ backup is
+    phone's own abl / engineering_cdt in place (China hardware). A convert ready zip from a China model's backup is
     always China hardware."""
     if not (make_zip or make_folder):
         raise ConvertError("Choose a recovery zip, an image folder, or both.")
@@ -454,7 +457,7 @@ def convert(rom: RomInfo, out_dir: Path, make_zip: bool = True, make_folder: boo
             ready_model = "phone"
     if hardware not in ("", "cn", "global"):
         raise ConvertError(f"Unknown hardware {hardware!r}: use cn or global.")
-    if ready_model.upper().startswith("PJZ"):
+    if model_hint(ready_model) == "cn":
         if hardware == "global":
             raise ConvertError(f"The backup is from a {ready_model}: China hardware, also after a conversion. "
                                "Make the zip for China hardware.")
@@ -462,11 +465,11 @@ def convert(rom: RomInfo, out_dir: Path, make_zip: bool = True, make_folder: boo
             hardware = "cn"
     if make_zip and not hardware and hardware_needed(rom):
         raise ConvertError(
-            f"Android {rom.android or '17+'} recovery zips for the {_profile(rom).name} must know the phone's "
-            "hardware: China hardware (PJZ110, also converted to Global) keeps its Android 16 abl and "
+            f"Android {rom.android or '17+'} recovery zips for the {phone_profile(rom).name} must know the phone's "
+            f"hardware: China hardware ({china_model(phone_profile(rom))}, also converted) keeps its Android 16 abl and "
             "engineering_cdt, because this ROM's own break fastboot on it. Choose China or Global hardware "
             "(CLI: --hardware cn / global).")
-    cn = make_zip and hardware == "cn" and bool(_profile(rom).cn_hardware_keep)
+    cn = make_zip and hardware == "cn" and bool(phone_profile(rom).cn_hardware_keep)
     if chunk <= 0 or chunk % (1 << 20):
         raise ConvertError("Parts must be whole MiB.")
     stage = stage or (lambda s: None)

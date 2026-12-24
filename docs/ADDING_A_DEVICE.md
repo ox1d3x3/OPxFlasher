@@ -48,7 +48,8 @@ Ask owners of the other variants (CN / IN / EU / NA / Global) for their `ro.prod
 - `cn_hardware_keep` / `cn_hardware_from_android` (OnePlus 13: `["abl", "engineering_cdt"]`, `17`):
   from that Android version the flash dialog asks whether the phone is China hardware; if it is, those
   images stay as the phone has them, fastbootd runs first from the phone's own recovery, and the
-  bootloader images (recovery included) are written last from the old bootloader.
+  bootloader images (recovery included) are written last from the old bootloader. `cn_hardware_note`
+  is shown with it, e.g. that nobody has tested it on that phone yet.
 - `custom_recoveries` (optional): official download pages of custom recoveries built for this phone,
   e.g. `[{"name": "AERA", "url": "https://aera-recovery.com/devices/dodge"}]` (https only). OPxFlasher
   only links to them: the owner downloads the file and loads it in Flash image.

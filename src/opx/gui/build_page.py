@@ -27,6 +27,7 @@ from opx.gui.boxes import KeepLogo, QCheckBox, QRadioButton
 from opx.gui.downloads import DONE, FAILED, WAITING, Build, progress_text
 from opx.gui.shell import FlowLayout, Tile, action_bar, breakable
 from opx.gui.terminal import mono_font
+from opx.hardware import choice_texts
 from opx.i18n import tr
 from opx.rom import detect
 
@@ -111,13 +112,12 @@ class BuildPage(QWidget):
         self.hw_box = QGroupBox(tr("Your phone's hardware"))
         theme.tone(self.hw_box, "warn")
         hw = QVBoxLayout(self.hw_box)
-        self.hw_label = QLabel(tr("Recovery zip for which hardware? China hardware (PJZ110, also converted to "
-                                  "Global) keeps its Android 16 abl and engineering_cdt: this ROM's own break "
+        self.hw_label = QLabel(tr("Recovery zip for which hardware? China hardware (also when it was converted) "
+                                  "keeps its Android 16 abl and engineering_cdt: this ROM's own break "
                                   "fastboot on it."))
         self.hw_label.setWordWrap(True)
         theme.tone(self.hw_label, "warn")
-        self.hw_cn = QRadioButton(tr("China hardware (PJZ110, also converted to Global)"))
-        self.hw_global = QRadioButton(tr("Global hardware (CPH2653 / CPH2655 / CPH2649 from the factory)"))
+        self.hw_cn, self.hw_global = QRadioButton(tr("China hardware")), QRadioButton(tr("Global hardware"))
         for w in (self.hw_label, self.hw_cn, self.hw_global):
             hw.addWidget(w)
         self.hw_box.hide()
@@ -369,7 +369,11 @@ class BuildPage(QWidget):
         for w in (self.keep_recovery, self.keep_logo, self.ready, self.ready_edit, self.ready_browse):
             w.setEnabled(ok and zip_on and not busy)
         self.zip_box.setVisible(zip_on)
-        self.hw_box.setVisible(bool(ok and zip_on and cv.hardware_needed(self.detection.rom)))
+        asks = bool(ok and zip_on and cv.hardware_needed(self.detection.rom))
+        self.hw_box.setVisible(asks)
+        if asks:
+            for b, words in zip((self.hw_cn, self.hw_global), choice_texts(cv.phone_profile(self.detection.rom)), strict=True):
+                b.setText(words)
         self.hw_box.setEnabled(not busy)
         self.out_edit.setEnabled(not busy)
         self._show_job()

@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from opx import __version__, customrec, lockstate, phoneinfo, settings, support
+from opx import __version__, customrec, lockstate, phoneinfo, romprofile, settings, support
 from opx import backup as bk
 from opx import device as dev
 from opx import flash as fl
@@ -1786,29 +1786,24 @@ class MainWindow(QMainWindow):
             return
         rel = res.update
         self.say(f"Update available for {phone}: {inst.display} -> {rel.version}")
-        box = QMessageBox(QMessageBox.Question, tr("Update available"),
-                          f"{phone}\n" + tr("Installed:") + f" {inst.display or inst.version_text}\n"
-                          + tr("Update:") + f" {rel.version}  ({tr('patch')} {rel.security_patch or '-'}, "
-                          f"{rel.size_text})" + source, parent=self)
-        box.setInformativeText(tr(
-            "OPxFlasher downloads it from the official server, checks it against your phone and flashes it the "
-            "safe way for this phone: a China-hardware phone keeps its abl / engineering_cdt, and your custom "
-            "recovery stays. Don't take this update with the phone's own updater."))
-        go = box.addButton(tr("Download and install..."), QMessageBox.AcceptRole)
-        box.addButton(tr("Not now"), QMessageBox.RejectRole)
-        box.setDefaultButton(go)
-        box.exec()
-        if box.clickedButton() is not go:
-            return
-        self.open_catalog(inst.model, inst.region, rel.id, tr("Update for your phone:") + f" {rel.version}")
+        from opx.gui.update_dialog import UpdateDialog
 
-    def open_catalog(self, model: str = "", region: str = "", select_id: str = "", headline: str = "") -> None:
+        dialog = UpdateDialog(self, res, source.strip())
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            self.say("Update: not now.")
+            return
+        self._sync_hardware()
+        self.say(f"Cooking {rel.version}: it downloads and builds in the background.")
+        self.downloads_panel.open()
+
+    def open_catalog(self) -> None:
         """The Official ROMs page, for the connected phone (or the model typed there)."""
         from opx import update as up
 
         props = self.session.props if self.session else {}
         prof = self.session.profile if self.session else None
-        if not region and prof is not None:
+        region = ""
+        if prof is not None:
             region = up.region_code(prof.region_of(props.get("ro.product.name", ""))
                                     or prof.region_of(props.get("ro.product.model", "")))
         try:
@@ -1816,8 +1811,9 @@ class MainWindow(QMainWindow):
         except Exception:  # noqa: BLE001 - a guess only; the owner can still choose
             hardware = ""
         self.downloads_panel.close_panel()
-        self.catalog_page.open(model or props.get("ro.product.model", ""), props.get("ro.build.version.release", ""),
-                               props.get("ro.build.id", ""), region, hardware, select_id, headline)
+        self.catalog_page.open(props.get("ro.product.model", ""), props.get("ro.build.version.release", ""),
+                               props.get("ro.build.id", ""), region, hardware,
+                               self.session.serial if self.session else "")
         self.tabs.setCurrentWidget(self.catalog_page)
 
     def _download_finished(self, d) -> None:
@@ -2146,6 +2142,9 @@ class MainWindow(QMainWindow):
         from opx.gui import flash_dialog as fdm
 
         dialog = FlashDialog(self, self.check_rom_obj, self.check_device, self.report, hint)
+        _name, saved = romprofile.for_phone(self.check_device.facts.get("serial", "")) if prefer_recovery else ("", None)
+        if saved is not None and saved.keep_recovery and dialog.keep_recovery_box.isEnabled():
+            dialog.keep_recovery_box.setChecked(True)  # the update was made with this choice
         if prefer_recovery and dialog.route_rec is not None and dialog.route_rec.isEnabled() \
                 and customrec.installed(self.check_device.facts.get("serial", "")):
             dialog.route_rec.setChecked(True)  # the update installs inside AERA, which is on this phone
