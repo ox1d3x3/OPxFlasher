@@ -52,11 +52,15 @@ def put(serial: str, code: str) -> None:
     settings.put(SETTINGS_KEY, data)
 
 
-def choice_texts(profile) -> tuple[str, str]:
-    """What the China / Global question offers for this phone, with its own model numbers."""
+def choice_texts(profile, short: bool = False) -> tuple[str, str]:
+    """What the China / Global question offers for this phone, with its own model numbers. `short`: both fit on one
+    line of a full page."""
     names = [m for m in profile.variants if not any(m != o and m.startswith(o) for o in profile.variants)]
     china = [m for m in names if profile.variants[m] == "China"]
     other = [m for m in names if m not in china]
+    if short:
+        return (tr("China hardware") + f" ({' / '.join(china)}, " + tr("also converted") + ")",
+                tr("Global hardware") + " (" + tr("from the factory") + ")")
     return (tr("China hardware") + f" ({' / '.join(china)}, " + tr("also when it was converted") + ")",
             tr("Global hardware") + f" ({' / '.join(other)} " + tr("from the factory") + ")")
 
