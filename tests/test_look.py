@@ -273,13 +273,16 @@ LAPTOPS = {"100%": (1640, 940), "old window": (1180, 860), "125%": (1617, 825), 
 
 
 def _everything_on_the_catalog_page(win, monkeypatch):
-    from opx import catalog
+    from opx import catalog, romprofile
 
     roms = [catalog.Release(str(i), "OP 13", r, "CPH2653", f"CPH2653_17.0.{i}.1(EX01)", str(i), f"2026-0{i}-01 01:00",
                             f"2026-0{i}-01", "", 8_000_000_000, source_url="https://x") for i in range(1, 9) for r in ("GLO", "EU")]
     monkeypatch.setattr(catalog, "for_phone", lambda m: list(roms))
+    # the longest line about the list: a saved profile, and a list that isn't from the catalog itself
+    monkeypatch.setattr(catalog, "last_source", "a saved copy, for a test of the longest text")
+    romprofile.save("My OnePlus 13, converted to Global", romprofile.RomProfile(), "S1")
     p = win.catalog_page
-    p.open("CPH2653")
+    p.open("CPH2653", serial="S1")
     p.for_recovery.setChecked(True)
     p.hw_cn.setChecked(True)  # with its warning: the longest this page gets
 

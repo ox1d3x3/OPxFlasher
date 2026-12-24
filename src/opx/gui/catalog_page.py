@@ -486,7 +486,7 @@ class CatalogPage(QWidget):
         needed = self.hardware_needed()
         if needed:
             prof = profiles.detect({"ro.product.model": self.selected().model})
-            for b, words in zip((self.hw_cn, self.hw_global), choice_texts(prof), strict=True):
+            for b, words in zip((self.hw_cn, self.hw_global), choice_texts(prof, short=True), strict=True):
                 b.setText(words)
             self.hw_note.setText(" ".join(x for x in (self.hw_words, prof.cn_hardware_note) if x))
         for w in (self.hw_label, self.hw_cn, self.hw_global):
