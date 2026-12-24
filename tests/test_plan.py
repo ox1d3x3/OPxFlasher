@@ -336,3 +336,14 @@ def test_bootloader_that_only_names_the_chip_platform(tmp_path):
     assert status(r, "Installed build") == "block"
     assert fl.hard_blocks(r, list(fl.RISK_OVERRIDES)) == []  # all the owner's call in the warning
     assert fl.hard_blocks(r, []) != []  # but never without it
+
+
+def test_a_faked_security_patch_doesnt_make_a_newer_build_a_downgrade(adb, phone, tmp_path):
+    """A real OnePlus 13 (24 Dec 2026): root modules said 2026-12-05 on a build from November; the update had 2026-12-01."""
+    rom = rom_zip(tmp_path)  # patch 2026-09-01, built after the phone's
+    set_props(phone, **{"ro.build.version.security_patch": "2026-12-05"})
+    report = report_for(adb, rom)
+    assert status(report, "Security patch") == "info" and "newer build" in detail(report, "Security patch")
+    set_props(phone, **{"ro.build.date.utc": "1800000000"})  # the phone's build is the newer one: a real downgrade
+    report = report_for(adb, rom)
+    assert status(report, "Security patch") == "warn" and "Downgrade" in detail(report, "Security patch")
