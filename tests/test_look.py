@@ -196,6 +196,7 @@ def test_the_terminal_never_covers_the_buttons(styled):
     win.show()
     main = {win.catalog_page: win.catalog_page.convert_btn, win.build_page: win.build_page.convert_btn,
             win.verify_page: win.verify_page.verify_btn, win.lock_page: win.lock_page.check_btn,
+            win.report_page: win.report_page.check_btn,
             win.rom_tab: win.check_btn, win.image_tab: win.image_tab.check_btn, win.apps_tab: win.apps_tab.remove_btn}
     for size, beside in (((900, 620), False), ((1184, 888), False), ((1900, 1000), True), ((1184, 888), False)):
         win.resize(*size)

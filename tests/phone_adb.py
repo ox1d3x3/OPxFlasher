@@ -8,6 +8,7 @@ It serves partitions from a folder instead of a real phone:
   $FAKE_DEVICE_DIR/pstore/<file>         last-crash logs
 Environment knobs:
   FAKE_ACCESS = su | root-shell | none   how root is obtained
+  $FAKE_DEVICE_DIR/<name>.txt             another answer to one of the phone report's questions (REPORT below)
   FAKE_NO_SHA = 1                         phone has no sha256sum
   FAKE_CORRUPT = <partition>              flip a byte in dd output
   FAKE_STATE = device | recovery | unauthorized
@@ -100,6 +101,65 @@ STATUS = {
                                           "MemAvailable:    7400000 kB\n"),
     "cat /proc/uptime": ("uptime", "183845.12 1100000.00\n"),
 }
+
+def _named(cmd: str) -> str:
+    """The part of a phone report's command that says which one it is."""
+    return next((k for k in ("IHealth", "batterystats", "thermalservice", "/proc/meminfo", "cpuinfo_max_freq", "dropbox",
+                             "sensorservice", "media.camera", "wm size", "getenforce", "health_descriptor",
+                             "/sys/class/oplus_chg") if k in cmd), "")
+
+
+PSY, OPLUS = "/sys/class/power_supply/battery/", "/sys/class/oplus_chg/"
+# command -> (file in $FAKE_DEVICE_DIR that replaces it, the answer). Only real grep output: the filter ran already.
+REPORT = {
+    "IHealth": ("health", "batteryCycleCount: 212\nbatteryFullChargeUah: 5820000\nbatteryStateOfHealth: 0\n"
+                          "batteryFullChargeDesignCapacityUah: 6000000\neol: 1\nlifetimeA: 1\nlifetimeB: 1\n"),
+    "batterystats": ("learned", "  Estimated battery capacity: 6000 mAh\n  Last learned battery capacity: 5790 mAh\n"
+                                "  Time on battery: 9h 41m 12s 804ms (99.8%) realtime, 6h 2m 1s 100ms (62%) uptime\n"
+                                "  Screen on: 3h 7m 40s 12ms (32.3%) 61x, Interactive: 3h 6m 1s 5ms (32%)\n"),
+    "thermalservice": ("thermal", "Thermal Status: 0\nCached temperatures:\n"
+                       "\tTemperature{mValue=70.0, mType=3, mName=skin, mStatus=0}\nCurrent temperatures from HAL:\n"
+                       "\tTemperature{mValue=41.2, mType=0, mName=CPU0, mStatus=0}\n"
+                       "\tTemperature{mValue=44.9, mType=0, mName=CPU7, mStatus=0}\n"
+                       "\tTemperature{mValue=39.0, mType=1, mName=GPU0, mStatus=0}\n"
+                       "\tTemperature{mValue=33.4, mType=3, mName=skin, mStatus=0}\n"
+                       "\tTemperature{mValue=98.0, mType=8, mName=soc, mStatus=0}\n"
+                       "Current cooling devices from HAL:\nTemperature static thresholds from HAL:\n"),
+    "/proc/meminfo": ("swap", "SwapTotal:      12000000 kB\nSwapFree:        9000000 kB\n"),
+    "cpuinfo_max_freq": ("cpu", "".join(f"/sys/devices/system/cpu/cpu{i}/cpufreq/cpuinfo_max_freq:"
+                                        f"{4320000 if i > 5 else 3532800}\n" for i in range(8))),
+    "dropbox": ("crashes", "2026-12-24 08:00:01 SYSTEM_BOOT\n2026-12-24 08:00:02 SYSTEM_LAST_KMSG\n"
+                           "2026-12-24 21:10:00 data_app_crash\n2026-12-25 07:00:00 data_app_anr\n"),
+    "sensorservice": ("sensors", "".join(f"type: android.sensor.{t}\n" for t in (
+        "accelerometer", "gyroscope", "light", "magnetic_field", "proximity", "step_counter"))),
+    "media.camera": ("cameras", "Number of camera devices: 6\n"),
+    "wm size": ("screen", "Physical size: 1440x3168\nPhysical density: 640\nfps=120.00001\nfps=60.0\n"),
+    "getenforce": ("selinux", "Enforcing\n"),
+}
+GAUGE = {PSY + "cycle_count": "212", PSY + "voltage_now": "4213000", PSY + "current_now": "-640"}
+GAUGE_ROOT = {**GAUGE, OPLUS + "battery/battery_soh": "97", OPLUS + "battery/battery_fcc": "5820",
+              OPLUS + "battery/design_capacity": "6000", OPLUS + "battery/battery_manu_date": "2025-01-18",
+              OPLUS + "battery/battery_first_usage_date": "1970-01-01", OPLUS + "battery/authenticate": "1",
+              OPLUS + "battery/battery_type": "SiC-6000", OPLUS + "common/deep_dischg_counts": "3"}
+
+
+def report_answer(cmd: str, root: bool) -> str | None:
+    """What the phone report asks (None: not one of its commands)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from opx import remote
+
+    if cmd not in (remote.REPORT_ROOT if root else remote.REPORT).values():
+        return None
+    name = _named(cmd)
+    if name in ("/sys/class/oplus_chg", "health_descriptor"):
+        f = ROOT / ("wear.txt" if name == "health_descriptor" else "gauge-root.json" if root else "gauge.json")
+        if name == "health_descriptor":
+            return f.read_text() if f.exists() else ""
+        values = json.loads(f.read_text()) if f.exists() else GAUGE_ROOT if root else GAUGE
+        return "".join(f"{k}:{v}\n" for k, v in values.items())
+    file, answer = REPORT[name]
+    f = ROOT / f"{file}.txt"
+    return f.read_text() if f.exists() else answer
 
 
 def run_unprivileged(cmd: str, out) -> int | None:
@@ -225,6 +285,11 @@ def run(cmd: str, root: bool) -> int:
     if cmd == "id -u":
         out.write(b"0\n" if root else b"2000\n")
         return 0
+    if cmd.startswith(("grep -", "dumpsys ", "wm ", "getenforce")):
+        said = report_answer(cmd, root)
+        if said is not None:
+            out.write(said.encode())
+            return 0 if said else 1
     handled = run_unprivileged(cmd, out)
     if handled is not None:
         return handled

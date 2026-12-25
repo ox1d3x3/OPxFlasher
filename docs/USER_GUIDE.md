@@ -15,8 +15,9 @@ Everything OPxFlasher does, in the order you'd usually use it. For installing, s
     - [Convert to a full ROM](#convert-to-a-full-rom)
 10. [Phone won't start?](#phone-wont-start)
 11. [Apps (debloat)](#apps-debloat)
-12. [Diagnostics](#diagnostics)
-13. [Everyday helpers](#everyday-helpers)
+12. [Phone report](#phone-report)
+13. [Diagnostics](#diagnostics)
+14. [Everyday helpers](#everyday-helpers)
 
 ## How OPxFlasher keeps your phone safe
 
@@ -949,6 +950,32 @@ told before.
 **Let an AI do it...** and press **Update** (for Claude Code, Hermes and OpenClaw: remove the server there, then
 paste the new command). OPxFlasher's log tells you when that's needed.
 
+## Phone report
+
+**Phone report** (on the left, or `opx report`) checks the whole phone in a few seconds: press **Check the phone**. It
+needs the phone in Android with USB debugging on, works **with and without root**, and changes nothing.
+
+| Part | What it shows |
+|---|---|
+| **Battery** | Health in percent, charge cycles, how much a full charge holds now and when new, charge, temperature, voltage and current, when it was made, whether the phone calls it genuine, deep discharges, time since the last full charge |
+| **Temperatures** | CPU, GPU, skin, modem ... and whether Android is slowing the phone down because of heat |
+| **Storage and memory** | How much of the storage chip's rated life is used, free storage, free memory |
+| **Crashes and restarts** | Why it last restarted, whether Android itself crashed, how many apps crashed or stopped answering in the last days |
+| **Hardware** | Chip, cores, screen, how many cameras and which sensors Android sees |
+| **Network, software and security** | SIM, signal, modem, build, security patch and its age, bootloader, root, SELinux, encryption |
+
+- **Colours:** green is normal, amber is worth a look, red needs attention. White is only information.
+- **Battery health** comes from the battery's own meter when the phone gives it out, else from Android's health service,
+  else from a full charge now compared with new. A value with **~** is Android's own estimate from your last charges. Below
+  80% a phone runs clearly shorter than when it was new; below 70% think about a new battery.
+- **Without root** some phones keep a few values back. The report then says at the end which ones root would add. What a
+  phone doesn't tell at all is left out, never guessed.
+- **Save report...** makes a web page (or a text file) to keep, print or send; **Copy as text** is for a chat. There's no
+  serial number, IMEI, phone number, Wi-Fi name or app name in it.
+- It reads what the phone measures itself. It can't see a cracked glass, burn-in, or a dead speaker or button.
+
+`opx report --save report.html` does the same from the command line (exit code 1 when something needs attention).
+
 ## Diagnostics
 
 - **Save phone logs...** (`opx logs`): Android log, kernel log and the log of the last crash or
@@ -971,7 +998,7 @@ paste the new command). OPxFlasher's log tells you when that's needed.
   seconds and refreshes the phone details by itself when you plug a phone in or unplug it. It pauses
   while a backup, flash or other job runs, or while a dialog is open.
 - **Menus:** *File* (backups folder, verify a backup, export log, quit), *Phone* (refresh with F5,
-  reboot to Android / bootloader / fastbootd / recovery, phone not showing up, phone won't start),
+  phone report, reboot to Android / bootloader / fastbootd / recovery, phone not showing up, phone won't start),
   *Tools* (download adb and fastboot, read a logs zip, appearance, language) and *Help* (user
   guide with F1, command-line reference, report a problem, check for updates, releases, About).
 - **About** (*Help → About OPxFlasher*, or `opx about`): version and build, developer, project

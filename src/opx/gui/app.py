@@ -64,6 +64,7 @@ from opx.gui.image_tab import ImageTab
 from opx.gui.lock_page import LockPage
 from opx.gui.notify import Notifier
 from opx.gui.phone_view import PhoneView, state_for
+from opx.gui.report_page import ReportPage
 from opx.gui.root_tab import RootTab
 from opx.gui.shell import FlowLayout, LogDrawer, Pages, Sidebar, StatCard, Tile, action_bar, button_row
 from opx.gui.terminal import feed
@@ -563,6 +564,7 @@ class MainWindow(QMainWindow):
         self.image_tab = ImageTab(self)
         self.apps_tab = AppsTab(self)
         self.diag_tab = DiagTab(self)
+        self.report_page = ReportPage(self)
         self.console_page = ConsolePage(self)
         entries = []
         for icon, widget, name, tip in (
@@ -575,6 +577,7 @@ class MainWindow(QMainWindow):
             ("signal", self._build_signal_tab(), tr("Signal / region"),
              tr("Get mobile network back: restore your region files")),
             ("apps", self.apps_tab, tr("Apps"), tr("Remove system apps you don't use (debloat), and put them back")),
+            ("report", self.report_page, tr("Phone report"), tr("Battery health, charge cycles, temperatures, crashes ...")),
             ("diag", self.diag_tab, tr("Diagnostics"), tr("Phone logs, boot problems, partitions")),
             ("command", self.console_page, tr("Command Prompt"), tr("Type adb and fastboot commands yourself")),
         ):
@@ -700,6 +703,9 @@ class MainWindow(QMainWindow):
             a.setCheckable(True)
             a.triggered.connect(lambda _c=False, c=code: self._hardware_chosen(code=c))
             self.hw_acts[code] = a
+        phone.addSeparator()
+        act(phone, tr("Phone report"), lambda: self.tabs.setCurrentWidget(self.report_page),
+            tip=tr("Battery health, charge cycles, temperatures, storage, crashes and more: read-only"))
         phone.addSeparator()
         act(phone, tr("Unlock bootloader..."), self.unlock_bootloader,
             tip=tr("Unlock with the phone maker's own command; erases the phone"))
@@ -979,6 +985,8 @@ class MainWindow(QMainWindow):
             self.diag_tab.refresh_buttons()
         if hasattr(self, "lock_page"):
             self.lock_page.refresh()
+        if hasattr(self, "report_page"):
+            self.report_page.refresh()
         if hasattr(self, "reboot_btns"):
             for c in rb.choices(self.selected_device(), self._blocked_for_reboot()):
                 btn = self.reboot_btns[c.target]
