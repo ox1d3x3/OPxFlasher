@@ -278,6 +278,8 @@ def test_a_phone_that_doesnt_answer_is_not_a_yes(adb, coloros, monkeypatch):
     srv = mcp.Server(adb)
     out = call(srv, "debloat_start")
     assert "keyboard" in out["not_checked"] and "may not fit" in out["about_the_lists"]
+    out = call(srv, "debloat_preview", packages=["com.oplus.unknown2.service", "com.opos.ads"])
+    assert len(out["will_remove"]) == 1 and "didn't say" in out["not_removed"]["com.oplus.unknown2.service"]
 
 
 def test_a_global_phone_gets_the_global_list(adb, coloros, fake_device):
@@ -291,8 +293,6 @@ def test_a_global_phone_gets_the_global_list(adb, coloros, fake_device):
     assert {"com.oplus.contentportal", "com.facebook.services"} <= got and "com.oppo.market" not in got
     assert any(a.startswith("com.taobao.taobao") for a in [*got, *out.get("ask_first", [])])
     assert "System Update" in call(srv, "explain_apps", packages=["com.oplus.ota"])["apps"]["com.oplus.ota"]["about"]
-    out = call(srv, "debloat_preview", packages=["com.oplus.unknown2.service", "com.opos.ads"])
-    assert len(out["will_remove"]) == 1 and "didn't say" in out["not_removed"]["com.oplus.unknown2.service"]
 
 
 # --- connecting the programs ------------------------------------------------------------------------------------
