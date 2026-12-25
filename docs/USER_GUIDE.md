@@ -1014,11 +1014,12 @@ paste the new command). OPxFlasher's log tells you when that's needed.
     phone unchecked. Programs that draw the whole screen (`top`, `vi`) need the window below.
   - **Files:** drop one on the screen, or use **Insert file...**; or `cd` to the folder first.
   - **Up / Down**: earlier commands. **Ctrl+C** or **Stop**: stops the command (inside `adb shell`: what runs on the
-    phone). A `fastboot` command asks once more, because a stopped write leaves a partition half written.
-  - Commands that erase the phone, write a boot chain partition (`abl`, `xbl` ...) or a whole ROM ask you to type `yes`.
-  - It refuses to lock the bootloader and to write or erase the partitions that make the phone itself (IMEI,
-    calibration ...), as the rest of OPxFlasher does.
-  - While OPxFlasher writes to the phone nothing runs here, and while your `fastboot` command runs the rest of the app
+    phone). A `fastboot` command that writes asks once more, because a stopped write leaves a partition half written.
+  - `fastboot` commands that erase the phone, write a boot chain partition (`abl`, `xbl` ...) or a whole ROM ask you to type `yes`.
+  - `fastboot` commands that lock the bootloader, or write or erase the partitions that make the phone itself (IMEI,
+    calibration ...), are refused. **`adb` isn't checked:** with root, `adb shell` can change anything on the phone,
+    those partitions included.
+  - While OPxFlasher works with the phone (a backup, a flash) nothing runs here, and while your `fastboot` command runs the rest of the app
     waits.
   - What you type and what comes back **isn't in the exported log**: it can hold anything that's on your phone.
 - **Tools > Open Command Prompt window** (**Open terminal window** on Linux and macOS): the system's own command window

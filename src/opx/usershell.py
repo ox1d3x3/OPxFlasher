@@ -3,7 +3,7 @@
 Nothing typed goes to a shell of the PC. The line is split here and only adb and fastboot are started, directly, so
 `del`, `format C:` or `&& something` can't do anything. Before a command runs, `check` says no to the few that this
 app never does (locking the bootloader, writing the phone's identity partitions) and asks about those that erase the
-phone or can leave it dead. What's typed inside `adb shell` goes to the phone as it is.
+phone or can leave it dead. That goes for fastboot. adb commands aren't checked: `adb shell` with root can do anything.
 
 No Qt in here: gui/console_page.py shows it.
 """
@@ -114,6 +114,13 @@ class Verdict:
     ask: str = ""
 
 
+def writes(cmd: Command) -> bool:
+    """May this fastboot command be in the middle of a write? (getvar, devices, reboot aren't.)"""
+    return cmd.tool == "fastboot" and any(
+        a in ("flash", "flash:raw", "erase", "format", "-w", "update", "flashall", "wipe-super", "flashing", "oem")
+        or a.startswith("format:") or a.endswith("-logical-partition") for a in _commands(cmd.args))
+
+
 def _partition(name: str) -> str:
     return re.sub(r"_[ab]$", "", name.split(":")[0].lower())
 
@@ -150,6 +157,8 @@ def check(cmd: Command, never_flash: Callable[[str], bool]) -> Verdict:
         writes = a in ("flash", "erase", "format", "flash:raw") or a.startswith("format:")
         if writes and follow:
             part = _partition(follow[0])
+            if part in WIPES and a in ("flash", "flash:raw") and never_flash(part):
+                return Verdict(refuse=f"OPxFlasher never writes {part}: that's the data on the phone.")
             if part in WIPES:
                 asks.append(f"This erases {part}: apps, photos and files on the phone are lost.")
             elif never_flash(part):

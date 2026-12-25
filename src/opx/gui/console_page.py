@@ -339,7 +339,7 @@ class ConsolePage(QWidget):
         self.view.to_newest(really=True)
         if self.session is not None and self.session.cmd.shell:
             self.line.remember(text)
-            if self.win.writing:
+            if self.win.writing or self.win.busy:
                 self.say(self._busy_text(), "warn")
             else:
                 self.session.send(text + "\n")  # the phone's terminal shows it
@@ -390,7 +390,7 @@ class ConsolePage(QWidget):
         return tr("OPxFlasher is working with the phone. Wait until it's finished.")
 
     def start(self, cmd: us.Command) -> None:
-        if self.win.writing or (cmd.tool == "fastboot" and self.win.busy):
+        if self.win.writing or self.win.busy:  # adb too: a reboot or kill-server would cut off a backup or an install
             self.say(self._busy_text(), "warn")
             return
         try:
@@ -441,8 +441,8 @@ class ConsolePage(QWidget):
 
     @property
     def flashing(self) -> bool:
-        """A fastboot command runs: it may be writing."""
-        return self.session is not None and self.session.cmd.tool == "fastboot"
+        """A fastboot command runs that may be writing."""
+        return self.session is not None and us.writes(self.session.cmd)
 
     def interrupt(self) -> None:
         if self._asked is not None:
@@ -491,7 +491,8 @@ class ConsolePage(QWidget):
                 ("cd FOLDER", tr("go to the folder your files are in")),
                 ("cls", tr("clear the screen")))
         lines = [[(f"  {a:<34}", "typed"), (b, "out")] for a, b in rows]
-        lines += [[], [(tr("Only adb and fastboot run here. Commands that erase the phone ask first; OPxFlasher never locks "
-                           "the bootloader or writes the phone's identity partitions."), "note")],
+        lines += [[], [(tr("Only adb and fastboot run here. fastboot commands that erase the phone ask first; those that lock "
+                           "the bootloader or write the phone's identity partitions are refused."), "note")],
+                  [(tr("adb isn't checked: with root, adb shell can change anything on the phone."), "warn")],
                   [(tr("Programs that draw the whole screen (top, vi) need Tools > Open Command Prompt window."), "note")]]
         self.view.show_lines(lines)
