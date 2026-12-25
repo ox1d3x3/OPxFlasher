@@ -141,7 +141,7 @@ def test_gui_check_for_update(window, monkeypatch):
     monkeypatch.setattr(update_dialog.UpdateDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
     win.check_for_update()
     settle(app)
-    assert not win.downloads_panel.isHidden() and "Cooking CPH2653_17.0.1.200(EX01)" in win.log.toPlainText()
+    assert win.tabs.current_page() is win.guide_page and "Cooking CPH2653_17.0.1.200(EX01)" in win.log.toPlainText()
 
 
 @pytest.fixture

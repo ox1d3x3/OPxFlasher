@@ -1716,7 +1716,7 @@ def test_gui_phone_picture_follows_the_phone(window, monkeypatch, fb_state):
 def test_gui_is_organised_by_task(window):
     app, win = window
     names = [win.tabs.tabText(i) for i in range(win.tabs.count())]
-    assert names == ["Phone", "Backup", "ROMs", "Flash ROM", "Root", "Flash image", "Signal / region", "Apps", "Phone report", "Diagnostics",
+    assert names == ["Phone", "Update", "Backup", "ROMs", "Flash ROM", "Root", "Flash image", "Signal / region", "Apps", "Phone report", "Diagnostics",
                      "Command Prompt",
                      "Official ROMs", "Verify ROM", "Build a full ROM", "Lock check"]
     assert all(win.tabs.tabToolTip(i) for i in range(win.tabs.count()))

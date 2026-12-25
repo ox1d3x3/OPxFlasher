@@ -248,7 +248,7 @@ The flash window's **Quick setup** sets the options below it with one click; you
 
 ### Check for update
 
-**Check for update** (Phone page, or Phone > Check for update...) finds the newest official build
+**Check for update** (Phone page, **Update** on the left, or Phone > Check for update...) finds the newest official build
 for the phone's **own variant** and installs it the OPxFlasher way:
 
 1. The phone must be in Android with USB debugging on: OPxFlasher reads its model, region
@@ -259,14 +259,27 @@ for the phone's **own variant** and installs it the OPxFlasher way:
 3. **Download and install...** asks for the settings first, step by step (**Previous** / **Next**): what
    to make (an image folder for the PC, a zip for the custom recovery, or both), what stays on the
    phone (custom recovery, boot logo), China or Global hardware when the ROM needs to know, and where
-   to save it. **Start cooking** then downloads and builds in the background (top right of the window).
+   to save it. **Start cooking** then downloads and builds in the background, and the **Update** page opens (below).
    The settings can be saved as a **profile** for this phone: the next update starts with them, and so
    does the Official ROMs page when that phone is connected. Several profiles can be kept, picked and
    deleted in the second step. They're in `rom-profiles.json` next to the app's settings, on this PC
    only, and never part of an exported log. The hardware set on the Phone page wins over a profile's.
-4. When it's ready, press **Check and install...** there:
+4. When it's ready, press **Check and flash...** there:
    the ROM is checked against the phone and the flash window opens. When OPxFlasher knows AERA is on
    the phone (it installed it, or saw the phone running it), route B (inside AERA) is preselected.
+
+**The Update page** shows the whole way as steps, with one button for what comes next:
+
+| Step | What happens |
+|---|---|
+| Download and build | How far it is. If it stopped: why, and **Continue** |
+| Check and flash | Checks the ROM against the phone, then opens the flash window. Nothing is written before you confirm there |
+| First start | Waits for the phone. It's done when the phone says it runs the new build |
+| Get root back | Only when the phone had root. With an image saved on the Root page: **Re-root now**. Else the Root page with this ROM filled in, or a restart to the custom recovery to flash your kernel's zip there. **Look again** after that, or **Skip** |
+| Look it over | What to try, and the phone report |
+
+The steps follow what's really there: the files, the build the phone runs, whether it has root. So a step you did some
+other way is ticked too, and you can close OPxFlasher or restart the phone in between.
 
 Why not the phone's own updater: it writes everything in the package. On a China phone converted
 to Global, Android 17's own `abl` / `engineering_cdt` break bootloader fastboot, and a custom
