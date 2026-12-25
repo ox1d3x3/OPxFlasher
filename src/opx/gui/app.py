@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from opx import __version__, cmdwindow, customrec, lockstate, phoneinfo, romprofile, settings, support
+from opx import __version__, cmdwindow, customrec, guide, lockstate, phoneinfo, romprofile, settings, support
 from opx import backup as bk
 from opx import device as dev
 from opx import flash as fl
@@ -59,6 +59,7 @@ from opx.gui.diag_tab import DiagTab
 from opx.gui.downloads import BUILDING, Download, DownloadManager, Verify
 from opx.gui.downloads_panel import DownloadsButton, DownloadsPanel
 from opx.gui.flash_dialog import FlashDialog
+from opx.gui.guide_page import GuidePage
 from opx.gui.icon import app_icon, set_windows_app_id
 from opx.gui.image_tab import ImageTab
 from opx.gui.lock_page import LockPage
@@ -565,10 +566,12 @@ class MainWindow(QMainWindow):
         self.apps_tab = AppsTab(self)
         self.diag_tab = DiagTab(self)
         self.report_page = ReportPage(self)
+        self.guide_page = GuidePage(self)
         self.console_page = ConsolePage(self)
         entries = []
         for icon, widget, name, tip in (
             ("phone", phone_tab, tr("Phone"), tr("The connected phone: what it is, what it runs, and restarting it")),
+            ("update", self.guide_page, tr("Update"), tr("From Check for update to root back, step by step")),
             ("backup", backup_tab, tr("Backup"), tr("Start here: back up the phone before changing anything")),
             ("roms", build_tab, tr("ROMs"), tr("Get, verify and convert ROMs: nothing is written to the phone")),
             ("flash", rom_tab, tr("Flash ROM"), tr("Choose a ROM, check it against your phone, flash it")),
@@ -598,7 +601,8 @@ class MainWindow(QMainWindow):
                            tr("An image folder to flash from here, or a recovery zip that keeps what's yours"))
         for page in (self.verify_page, self.build_page):
             page.back_btn.clicked.connect(lambda: self.tabs.setCurrentWidget(self.build_tab))
-        under = dict.fromkeys(range(self.tabs.count() - 3, self.tabs.count()), 2)
+        roms_row = next(i for i in range(self.tabs.count()) if self.tabs.widget(i) is self.tabs._holder[build_tab])
+        under = dict.fromkeys(range(self.tabs.count() - 3, self.tabs.count()), roms_row)
         self.lock_page = LockPage(self)
         self.lock_page.back_btn.clicked.connect(lambda: self.tabs.setCurrentIndex(0))
         self.tabs.add_page(self.lock_page, tr("Lock check"), tr("Is anything custom left on this phone?"))
@@ -987,6 +991,8 @@ class MainWindow(QMainWindow):
             self.lock_page.refresh()
         if hasattr(self, "report_page"):
             self.report_page.refresh()
+        if hasattr(self, "guide_page"):
+            self.guide_page.refresh()
         if hasattr(self, "reboot_btns"):
             for c in rb.choices(self.selected_device(), self._blocked_for_reboot()):
                 btn = self.reboot_btns[c.target]
@@ -1835,7 +1841,11 @@ class MainWindow(QMainWindow):
             return
         self._sync_hardware()
         self.say(f"Cooking {rel.version}: it downloads and builds in the background.")
-        self.downloads_panel.open()
+        if self.session is not None and dialog.download is not None:
+            guide.begin(self.session.serial, rel, dialog.download.folder, inst.display or inst.version_text,
+                        self.session.access.usable)
+        self.guide_page.refresh()
+        self.tabs.setCurrentWidget(self.guide_page)
 
     def open_catalog(self) -> None:
         """The Official ROMs page, for the connected phone (or the model typed there)."""
@@ -1875,14 +1885,19 @@ class MainWindow(QMainWindow):
         if self.busy:
             QMessageBox.information(self, tr("Activity"), tr("The phone is in use. Try again when that's finished."))
             return
-        path = d.result_path
-        if path is None or not path.exists():
+        self.check_and_flash(d.result_path, getattr(d, "is_update", False))
+
+    def check_and_flash(self, path, flash: bool = True) -> None:
+        """Choose this ROM and check it against the phone; then, when nothing stands against it, the flash window."""
+        if self.busy:
+            return
+        if not path or not Path(path).exists():
             QMessageBox.warning(self, tr("Activity"), tr("It isn't there any more:") + f" {path}")
             return
         self.downloads_panel.close_panel()
         self.tabs.setCurrentWidget(self.rom_tab)
         self.rom_edit.setText(str(path))
-        self._flash_after_check = getattr(d, "is_update", False)
+        self._flash_after_check = flash
         self.check_rom()
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt)
@@ -2361,6 +2376,7 @@ class MainWindow(QMainWindow):
         if outcome.log:
             text += "\n\n" + tr("Install log:") + f" {outcome.log}"
         self.say(text)
+        self._guide_goes_on(self.check_device.facts.get("serial", ""), self.check_rom_obj.path)
         self.notifier.tell(tr("The ROM is installed."), good=True)
         QMessageBox.information(self, what, text)
 
@@ -2518,6 +2534,8 @@ class MainWindow(QMainWindow):
         label.setText(f"Done: {what.lower()} complete")
         self.finish_bar(_bar)
         self.say(f"Done: {what} complete.")
+        self._guide_goes_on(plan.device.get("serial", "") if isinstance(getattr(plan, "device", None), dict) else "",
+                            getattr(plan, "rom_path", ""))
         text = (f"{what} complete. The phone is rebooting." if plan.options.reboot_after
                 else f"{what} complete. The phone is still in the bootloader.")
         hint = rootmod.reroot_hint(plan, rootmod.load_saved()) if getattr(plan, "steps", None) else ""
@@ -2526,6 +2544,13 @@ class MainWindow(QMainWindow):
             if getattr(plan, "rom_path", ""):
                 self.root_tab.offer_rom(plan.rom_path)
         QMessageBox.information(self, what, text)
+
+    def _guide_goes_on(self, serial: str, rom_path) -> None:
+        """Something was written: when that phone is being updated, its page shows what's next."""
+        guide.flashed(serial, rom_path or "")
+        if guide.load(serial) is not None:
+            self.guide_page.refresh()
+            self.tabs.setCurrentWidget(self.guide_page)
 
     def _note_recovery(self, plan) -> None:
         """Keep "this phone has AERA" right: set when a custom recovery was written, cleared when the

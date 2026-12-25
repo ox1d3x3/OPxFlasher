@@ -152,6 +152,13 @@ QLabel#tileTitle { font-weight: 600; background: transparent; }
 QLabel#tileText { font-size: 9pt; color: $muted; background: transparent; }
 QLabel#tileTitle:disabled, QLabel#tileText:disabled { color: $faint; }
 
+QFrame#stepCard { background: $card; border: 1px solid $line; border-radius: 12px; }
+QFrame#stepCard[fill="now"] { border-color: $line_strong; }
+QLabel#stepMark { border-radius: 14px; background: $raised_down; color: $muted; font-weight: 700; }
+QLabel#stepMark[fill="now"] { background: $accent; color: white; }
+QLabel#stepMark[fill="good"] { background: $fill_good; color: $good; }
+QLabel#stepMark[fill="warn"] { background: $fill_warn; color: $warn; }
+QLabel#stepTitle { font-size: 11pt; font-weight: 600; }
 QFrame#statCard { background: $card; border: 1px solid $line; border-radius: 12px; }
 QLabel#statValue { font-size: 11pt; font-weight: 600; }
 QLabel#statMore { font-size: 9pt; }
