@@ -92,8 +92,6 @@ class FlowLayout(QLayout):
         gap = self.spacing()
         if self._cell and shown:
             columns = max(1, min(len(shown), (width + gap) // (self._cell + gap)))
-            while columns > 2 and len(shown) % columns == 1:  # no lonely last one
-                columns -= 1
             w = (width - gap * (columns - 1)) // columns
             for start in range(0, len(shown), columns):
                 yield [(i, w) for i in shown[start:start + columns]]

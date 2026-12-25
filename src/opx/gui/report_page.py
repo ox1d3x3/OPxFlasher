@@ -44,6 +44,22 @@ class Columns(FlowLayout):
         return max(ends) - gap
 
 
+class Cards(FlowLayout):
+    """Tiles of one width, never a lonely one in the last row."""
+
+    def _rows(self, width: int):
+        shown = [i for i in self._items if not i.isEmpty()]
+        if not shown:
+            return
+        gap = self.spacing()
+        n = max(1, min(len(shown), (width + gap) // (self._cell + gap)))
+        while n > 2 and len(shown) % n == 1:
+            n -= 1
+        w = (width - gap * (n - 1)) // n
+        for start in range(0, len(shown), n):
+            yield [(i, w) for i in shown[start:start + n]]
+
+
 def _box(section: phonereport.Section) -> QGroupBox:
     box = QGroupBox(section.title)
     grid = QGridLayout(box)
@@ -157,7 +173,7 @@ class ReportPage(QWidget):
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(10)
         if report.cards:
-            cards = FlowLayout(spacing=8, cell=150)
+            cards = Cards(spacing=8, cell=150)
             for c in report.cards:
                 card = StatCard(c.icon, c.name)
                 card.show_value(c.value, " ".join(x for x in (c.name, c.more) if x), c.tone)

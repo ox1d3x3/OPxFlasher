@@ -115,6 +115,25 @@ def test_an_ordinary_restart_is_no_crash():
     assert pr.restart_reason({"ro.boot.bootreason": "kernel_panic"})[1] and pr.restart_reason({}) == ("", False)
 
 
+def test_region_lock(adb_env, monkeypatch):
+    from opx import hardware
+
+    assert not any(s.key == "region" for s in report(monkeypatch).sections)  # not an OPPO / OnePlus system
+    props(adb_env, **{"ro.build.version.oplusrom": "V17.0.0"})
+    rep = report(monkeypatch)
+    assert row(rep, "Phone hardware").value == "China" and row(rep, "This firmware checks the region").value == "it doesn't say"
+    assert "3932433284" in row(rep, "The lock's own state").value
+    props(adb_env, **{"ro.product.model": "CPH2653", "ro.oplus.radio.global_regionlock.enabled": "true",
+                      "persist.sys.oplus.radio.globalregionlock": "0,0", "persist.sys.radio.global_regionlock.allcheck": "false"})
+    rep = report(monkeypatch)
+    assert row(rep, "Phone hardware").value == "not set"  # it may be a converted one: not called Global
+    assert row(rep, "This firmware checks the region").value == "yes"
+    assert row(rep, "globalregionlock").value == "0,0" and row(rep, "global_regionlock.allcheck").value == "false"
+    hardware.put("FAKE0001", "cn")
+    assert "converted" in row(report(monkeypatch), "Phone hardware").note
+    assert not [r for r in rep.problems if "region" in r.name.lower()]  # information, never an alarm
+
+
 def test_garbage_doesnt_stop_it(adb_env, monkeypatch):
     from phone_adb import REPORT, STATUS
 
