@@ -167,14 +167,19 @@ def test_a_long_run_goes_on_where_it_stopped_in_another_server(adb, coloros, mon
     while done.get("status") != "done":
         done = call(mcp.Server(adb), "debloat_apply", preview_id=pid, user_agreed=True)  # a new server every time
         parts += 1
+        if parts == 3:
+            monkeypatch.setattr(mcp, "WORK_SECONDS", 20)  # shown often enough: the rest in one go
         assert parts < 200 and done["status"] in ("partial", "done")
     assert parts > 1 and len(done["removed"]) > 40 and not done["problems"]
     runs = ap.runs("FAKE0001")
     assert len(runs) == 1 and set(runs[0]["packages"]) == set(done["removed"])  # one run: one undo
     back, n = {}, 0
+    monkeypatch.setattr(mcp, "WORK_SECONDS", 0.3)
     while back.get("status") != "done":
         back = call(mcp.Server(adb), "restore_apps", last_run=True)
         n += 1
+        if n == 3:
+            monkeypatch.setattr(mcp, "WORK_SECONDS", 20)
         assert n < 200
     assert not [p for p, st in json.loads(coloros.read_text()).items() if st["removed"]]
 
