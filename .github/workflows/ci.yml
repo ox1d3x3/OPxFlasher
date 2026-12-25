@@ -8,14 +8,42 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read  # "Tested already?" looks up the merged pull request and its test run
+  actions: read
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # A merge puts the very files on main that the pull request's run has just tested. Testing them again takes the
+  # runners (the few macOS ones above all) from the next pull request. Anything else on main is tested.
+  tested:
+    name: Tested already?
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      same: ${{ steps.look.outputs.same }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          same=false
+          tree=$(gh api "repos/$REPO/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          for head in $(gh api "repos/$REPO/commits/$GITHUB_SHA/pulls" --jq '.[] | select(.merged_at != null) | .head.sha'); do
+            [ "$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha)" = "$tree" ] || continue
+            good=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&status=success" --jq .total_count)
+            [ "${good:-0}" -gt 0 ] && same=true && echo "::notice::Same files as $head, whose tests passed."
+          done
+          echo "same=$same" >> "$GITHUB_OUTPUT"
+
   test:
     name: ${{ matrix.os == 'windows-latest' && 'Windows' || matrix.os == 'macos-latest' && 'macOS' || 'Linux' }} / Python ${{ matrix.python }}
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.same != 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -49,7 +77,7 @@ jobs:
         run: python -m pip install ".[dev,zstd]"
 
       - name: Test
-        run: python -m pytest -q -p no:cacheprovider --durations=15
+        run: python -m pytest -q -p no:cacheprovider --durations=15 -n auto --dist worksteal --timeout 180
 
   lint:
     name: Lint
