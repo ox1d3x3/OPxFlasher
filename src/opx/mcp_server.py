@@ -29,7 +29,7 @@ import sys
 import threading
 import time
 
-from opx import __version__, advice, safefile
+from opx import __version__, advice, debloatlists, safefile
 from opx import apps as ap
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -301,7 +301,8 @@ class Server:
         s = self.session(serial)
         used = ap.default_apps(s.adb)
         apps = ap.scan_apps(s.adb, s.profile.keep_apps)
-        a = advice.advise(apps, level, include, keep, used)
+        rom = debloatlists.rom_of(s.props)
+        a = advice.advise(apps, level, include, keep, used, rom)
         out: dict = {"phone": self._phone(s), "level": level, "can_go": len(a.remove),
                      "apps": advice.by_category(a.remove)}
         if a.ask_first:
@@ -326,8 +327,9 @@ class Server:
         if s.access.usable and ap.op_debloater_status(s.adb) == "ready":
             out["op_debloater"] = ("Installed on this phone. Offer it: send_to_op_debloater with run=true removes them "
                                    "with the module, so they stay gone after system updates.")
-        out["about_the_lists"] = "Made for ColorOS 16 (China) and still drafts: tell the user" + (
-            "." if s.props.get("ro.build.version.oplusrom") else ", and that this phone runs something else.")
+        out["about_the_lists"] = f"OP Debloater's list for {debloatlists.ROMS[rom]}" + (
+            "." if s.props.get("ro.build.version.oplusrom")
+            else ". This phone doesn't look like ColorOS or OxygenOS: tell the user the list may not fit.")
         if not used:
             out["not_checked"] = ("The phone didn't say which keyboard, home screen, phone and messages app it uses. If "
                                   "one of those is in the list, ask the user whether they use it.")
@@ -343,7 +345,8 @@ class Server:
     def t_scan_apps(self, serial: str | None = None, show: str = "removable", filter: str = "",
                     page: int = 1) -> object:  # noqa: A002 (the tool's own argument name)
         s = self.session(serial)
-        known = advice.catalog()
+        rom = debloatlists.rom_of(s.props)
+        known = advice.catalog(rom)
         tests = {
             "removable": lambda a: not a.keep and not a.removed,
             "unknown": lambda a: not a.keep and not a.removed and not a.user_app and a.package not in known,
@@ -357,7 +360,7 @@ class Server:
         for a in found[(page - 1) * PAGE:page * PAGE]:
             state = [w for w, on in (("removed", a.removed), ("disabled", a.disabled), ("installed by the user",
                      a.user_app), (f"protected: {a.keep}", a.keep)) if on]
-            lines.append(advice.describe(a.package) + (f" ({', '.join(state)})" if state else ""))
+            lines.append(advice.describe(a.package, rom) + (f" ({', '.join(state)})" if state else ""))
         out = {"show": show, "found": len(found), "page": page, "pages": pages, "apps": lines}
         if page < pages:
             out["next"] = f"More: same call with page={page + 1}. Or narrow it with filter."
@@ -373,7 +376,7 @@ class Server:
             if a is None:
                 out[p] = "not on this phone"
                 continue
-            k = advice.catalog().get(p)
+            k = advice.catalog(debloatlists.rom_of(s.props)).get(p)
             res = s.adb.run("shell", f"dumpsys package {p} | grep -E 'versionName=|flags=\\[' | head -4; cmd package "
                                      f"resolve-activity --brief -c android.intent.category.LAUNCHER {p} | tail -1",
                             timeout=30)
@@ -418,7 +421,8 @@ class Server:
                 refused[p.package] = "not in OPxFlasher's lists, and the phone didn't say whether it's part of Android"
             elif p.removable:
                 todo.append(p.package)
-        out: dict = {"phone": s.props.get("ro.product.model", ""), "will_remove": [advice.describe(p) for p in todo]}
+        out: dict = {"phone": s.props.get("ro.product.model", ""), "will_remove": [
+            advice.describe(p, debloatlists.rom_of(s.props)) for p in todo]}
         if refused:
             out["not_removed"] = refused
         if guesses:
@@ -588,7 +592,8 @@ class Server:
 
     def t_list_removed(self, serial: str | None = None) -> object:
         s = self.session(serial)
-        return {"removed_by_opxflasher": [advice.describe(p) for p in ap.removed_by_us(s.serial)],
+        rom = debloatlists.rom_of(s.props)
+        return {"removed_by_opxflasher": [advice.describe(p, rom) for p in ap.removed_by_us(s.serial)],
                 "runs": [{"when": r.get("when"), "by": r.get("source", ""), "apps": len(r["packages"])}
                          for r in ap.runs(s.serial)[-10:]],
                 "next": "restore_apps puts them back: some by name, last_run=true, or all=true."}

@@ -845,24 +845,29 @@ chain as OP Debloater); Restore undoes all three. Apps Android can't run without
 (System UI, Settings, the phone app, the package installer, ...) are locked, and a device
 profile can lock more (`keep_apps`: exact names, `prefix*` or `*contains*`). On OPPO / OnePlus /
 realme phones that includes the ColorOS core services (athena, battery, security, cosa, smart
-engine, scene service ...), Play services, WebView, overlays and root managers.
+engine, scene service ...), Play services, WebView, overlays and root managers, and everything on OP Debloater's list of
+protected apps, for other brands too.
 
-**Built-in lists** (drafts for ColorOS 16 CN, to be confirmed on a OnePlus 13; from the OP Debloater
-catalog). Each shows exactly which apps it will remove and asks first:
+**Built-in lists** come from [OP Debloater](https://github.com/ox1d3x3/op-debloat) and fit the system on the phone: one set
+for **ColorOS (China)**, one for **OxygenOS / ColorOS (Global, EU, India, NA)**. A phone converted to Global gets the Global
+ones; the other set is in a menu below. Opening a list removes nothing: you see each app, what it is and what happens on
+this phone, tick what should go, and press **Remove**. Apps some people need are in the list but not ticked.
 
 | List | What it removes |
 |---|---|
 | Minimal | Ads, telemetry and partner stubs. Safe for everyone. |
-| Recommended | Minimal plus stores, CN media, browser feeds, Breeno voice. |
-| Aggressive | Recommended plus caution-level extras (marked `[caution]` in the file). |
-| Third-party apps | Douyin, Weibo, JD, Baidu and other preinstalled China apps. |
-| Breeno / AI | The Breeno assistant and AI suite. |
-| HeyTap / OPPO China services | HeyTap accounts, cloud, wallet and other China services. |
-| Google extras | Optional Google apps (Meet, YouTube Music, TV, One, Gemini ...). Play services stay. |
+| Recommended | Minimal plus common bloat: stores and promotions, feeds, extras few people use. |
+| Aggressive | Recommended plus apps some people use. Look through it first. |
+| Breeno / AI, AI | The assistants and AI features. |
+| CN Ecosystem | China: HeyTap / OPPO accounts, cloud, wallet and other services. |
+| China apps, CN Preloads | Douyin, Weibo, Baidu and other Chinese apps some ROMs come with. |
+| Google Extras | Optional Google apps (Meet, YouTube Music, TV, One, Gemini ...). Play services stay. |
 
+- The **What it is** column says what an app does, for every app one of the lists knows. The search looks in there too.
 - Remove or restore selected apps; **Restore all I removed** undoes everything OPxFlasher removed on this phone.
 - **Built-in lists** menu, or share lists: **Save my list...** writes what you removed (one package per line); **Remove from list...** applies someone else's list, skipping anything locked or not on your phone.
-- Command line: `opx apps list [--removed] [--search X]`, `opx apps remove <pkg>... | --from list.txt` (the built-in lists are in OPxFlasher's `debloat` folder),
+- Command line: `opx apps list [--removed] [--search X]`, `opx apps remove <pkg>... | --from list.txt | --list rec`
+  (`opx apps lists` shows the built-in ones; `--careful` adds the apps some people need),
   `opx apps restore <pkg>... | --all`, `opx apps export list.txt`.
 - **Restore last run** puts back everything the last debloat run removed (every run is recorded).
 

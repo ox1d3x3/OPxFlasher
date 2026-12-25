@@ -1219,9 +1219,27 @@ def cmd_restore_rom(args) -> int:
     return 0
 
 
+def _built_in_list(name: str, rom: str):
+    """"recommended", "rec", or "cn/aggressive" for the other system's (None: no such list)."""
+    from opx import debloatlists as dl
+
+    where, _, wanted = name.strip().lower().rpartition("/")
+    if (where or rom) not in dl.ROMS:
+        return None
+    return next((b for b in dl.builtin(where or rom) if wanted in (b.id, b.title.lower())), None)
+
+
 def cmd_apps(args) -> int:
     from opx import apps as ap
+    from opx import debloatlists as dl
 
+    if args.action == "lists":
+        for rom, name in dl.ROMS.items():
+            print(f"{name}:")
+            for b in dl.builtin(rom):
+                print(f"  {rom}/{b.id:<6} {b.title} ({len(b.entries)} apps): {b.about}")
+        print("\nRemove one: opx apps remove --list rec   (looks up the connected phone's own system)")
+        return 0
     s = open_session(_pick_adb_serial(args.serial))
     keep = s.profile.keep_apps
     try:
@@ -1249,6 +1267,16 @@ def cmd_apps(args) -> int:
         packages = list(args.packages)
         if args.file:
             packages += ap.read_list(Path(args.file))
+        if args.list:
+            built_in = _built_in_list(args.list, dl.rom_of(s.props))
+            if built_in is None:
+                print(f"No built-in list '{args.list}': opx apps lists shows them.")
+                return 2
+            careful = [e.package for e in built_in.entries if e.careful]
+            packages += [p for p in built_in.packages if args.careful or p not in careful]
+            print(f"List: {built_in.title} for {dl.ROMS[built_in.rom]}" + (
+                f". {len(careful)} app(s) some people need are left out (--careful adds them)."
+                if careful and not args.careful else ""))
         if args.action == "restore" and args.all:
             packages += ap.removed_by_us(s.serial)
         packages = list(dict.fromkeys(packages))
@@ -1700,10 +1728,13 @@ def build_parser() -> argparse.ArgumentParser:
     rr.set_defaults(fn=cmd_restore_rom)
 
     ap_ = sub.add_parser("apps", help="debloat: remove system apps for your user, or put them back")
-    ap_.add_argument("action", choices=["list", "remove", "restore", "export"])
+    ap_.add_argument("action", choices=["list", "lists", "remove", "restore", "export"])
     ap_.add_argument("packages", nargs="*", help="package names (export: the file to write)")
     ap_.add_argument("-s", "--serial")
     ap_.add_argument("--from", dest="file", help="a debloat list file: one package per line")
+    ap_.add_argument("--list", metavar="NAME", help="a built-in list for the phone's system: min, rec, max ... (opx apps "
+                                                    "lists), or the other system's: cn/rec, glo/rec")
+    ap_.add_argument("--careful", action="store_true", help="with --list: also the apps some people need")
     ap_.add_argument("--all", action="store_true", help="restore: everything OPxFlasher removed on this phone")
     ap_.add_argument("--removed", action="store_true", help="list: only removed apps")
     ap_.add_argument("--search", help="list: only names containing this")

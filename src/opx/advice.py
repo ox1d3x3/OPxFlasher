@@ -1,7 +1,7 @@
 """What OPxFlasher knows about the apps on a phone, for whoever has to decide: an AI, or you.
 
-The built-in lists (src/opx/debloat) say for each app what it is, what it does and whether to be careful. Matched
-against a phone they become advice: what can go at a level, what to ask about first, what nobody has looked at yet.
+The lists (debloatlists.py) say for each app what it is, what it does and whether to be careful. Matched against a
+phone they become advice: what can go at a level, what to ask about first, what nobody has looked at yet.
 """
 
 from __future__ import annotations
@@ -11,17 +11,16 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from opx import apps as ap
+from opx import debloatlists
 
-# list file (without the number) -> the level or the extra group it stands for
-LEVEL_FILES = {"minimal": "safe", "recommended": "recommended", "aggressive": "aggressive"}
-GROUP_FILES = {"third-party-apps": "china_apps", "breeno-ai": "ai", "heytap-ecosystem": "china_services",
-               "google-extras": "google"}
+# OP Debloater's list -> the level or the extra group it stands for
+LEVEL_LISTS = {"min": "safe", "rec": "recommended", "max": "aggressive"}
+GROUP_LISTS = {"gapps": "google", "ai": "ai", "cn": "china_services", "cnpre": "china_apps"}
 LEVELS = ("safe", "recommended", "aggressive")
 GROUPS = {"google": "optional Google apps (YouTube, Photos, Drive, Gemini...)",
-          "ai": "the Breeno assistant and AI features",
+          "ai": "the AI features and assistants (Breeno, OnePlus AI, Gemini)",
           "china_services": "HeyTap / OPPO services that only matter in China",
           "china_apps": "preinstalled Chinese apps (Douyin, Weibo, JD...)"}
-_LINE = re.compile(r"^(\S+)\s+#\s*([^:]+):\s*(.*?)\s*(\[caution\])?\s*$")
 
 
 @dataclass
@@ -31,40 +30,31 @@ class Known:
     what: str
     category: str
     caution: bool = False
-    level: str = ""  # the first level that removes it; "" = only in an extra group
+    level: str = ""  # the first level that removes it; "" = only in an extra group, or never
     groups: set[str] = field(default_factory=set)
 
     def line(self) -> str:
         return f"{self.package} = {self.name}: {self.what}" + (" [careful]" if self.caution else "")
 
 
-@lru_cache(maxsize=1)
-def catalog() -> dict[str, Known]:
-    """Every app in the built-in lists."""
+@lru_cache(maxsize=4)
+def catalog(rom: str = "cn") -> dict[str, Known]:
+    """Every app somebody described. The levels and groups are those of this system's lists ("cn" or "glo"); an app
+    that's only in the other system's is described, and never advised."""
     out: dict[str, Known] = {}
-    for _title, _about, path in ap.builtin_lists():
-        level = next((v for k, v in LEVEL_FILES.items() if path.stem.endswith(k)), "")
-        group = next((v for k, v in GROUP_FILES.items() if path.stem.endswith(k)), "")
-        category = ""
-        for raw in path.read_text("utf-8").splitlines():
-            if m := re.match(r"^# --- (.*) ---$", raw):
-                category = m[1]
-            elif not raw.startswith("#") and raw.strip():
-                m = _LINE.match(raw)
-                name, what, caution = (m[2].strip(), m[3], bool(m[4])) if m else (raw.split()[0], "", False)
-                pkg = raw.split("#", 1)[0].strip()
-                k = out.setdefault(pkg, Known(pkg, name, what, category, caution))
-                k.caution = k.caution or caution
-                if level and (not k.level or LEVELS.index(level) < LEVELS.index(k.level)):
-                    k.level = level
-                if group:
-                    k.groups.add(group)
+    for e in debloatlists.entries(rom).values():
+        level = next((v for k, v in LEVEL_LISTS.items() if k in e.lists), "")
+        out[e.package] = Known(e.package, e.name, e.what, e.category, e.careful, level,
+                               {v for k, v in GROUP_LISTS.items() if k in e.lists})
+    for other in debloatlists.ROMS:
+        for e in debloatlists.entries(other).values():
+            out.setdefault(e.package, Known(e.package, e.name, e.what, e.category, e.careful))
     return out
 
 
-def describe(package: str) -> str:
+def describe(package: str, rom: str = "cn") -> str:
     """"com.x = Name: what it does", or just the package when nobody described it."""
-    k = catalog().get(package)
+    k = catalog(rom).get(package)
     return k.line() if k else package
 
 
@@ -74,8 +64,8 @@ _FILLER = {"the", "my", "a", "an", "app", "apps", "and", "all", "any", "of", "fo
 def matches(package: str, words: list[str], names_only: bool = False) -> bool:
     """Does one of these mean this app? A package name, or words ("the wallet") from its name, description or
     category; names_only leaves the description and category out."""
-    k = catalog().get(package)
-    text = " ".join((k.name,) if names_only else (k.name, k.what, k.category)).lower() if k else ""
+    known = [e for rom in debloatlists.ROMS if (e := debloatlists.entries(rom).get(package))]
+    text = " ".join(" ".join((e.name,) if names_only else (e.name, e.what, e.category)) for e in known).lower()
     parts = re.split(r"[._]", package.lower())
     for w in words:
         w = w.strip().lower()
@@ -101,12 +91,12 @@ class Advice:
 
 
 def advise(apps: list[ap.App], level: str = "recommended", groups: list[str] | None = None,
-           keep: list[str] | None = None, default_apps: dict[str, str] | None = None) -> Advice:
-    """The built-in lists, matched against this phone."""
+           keep: list[str] | None = None, default_apps: dict[str, str] | None = None, rom: str = "cn") -> Advice:
+    """The lists for this system, matched against this phone."""
     wanted = LEVELS[:LEVELS.index(level) + 1]
     out = Advice()
     for a in apps:
-        k = catalog().get(a.package)
+        k = catalog(rom).get(a.package)
         if a.keep:
             out.protected += 1
             if k and default_apps and a.package in default_apps:
