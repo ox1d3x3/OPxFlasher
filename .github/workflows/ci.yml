@@ -41,24 +41,25 @@ jobs:
           echo "same=$same" >> "$GITHUB_OUTPUT"
 
   test:
-    name: ${{ matrix.os == 'windows-latest' && 'Windows' || matrix.os == 'macos-latest' && 'macOS' || startsWith(matrix.os, 'macos') && 'macOS Intel' || 'Linux' }} / Python ${{ matrix.python }}
+    name: ${{ matrix.os == 'windows-latest' && 'Windows' || startsWith(matrix.os, 'macos') && 'macOS' || 'Linux' }} / Python ${{ matrix.python }}${{ matrix.part && format(' ({0})', matrix.part) || '' }}
     needs: tested
     if: ${{ !cancelled() && needs.tested.outputs.same != 'true' }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.13"]
         include:
-          - os: macos-latest
-            python: "3.13"
-          - os: macos-26-intel
-            python: "3.13"
+          # Intel: these start at once. Apple silicon ones (macos-latest) are short: jobs waited 5 to 15 minutes and
+          # were often dropped unstarted. Those are tested once a week instead (apple-silicon.yml).
+          - {os: macos-26-intel, python: "3.13", part: 1/2}
+          - {os: macos-26-intel, python: "3.13", part: 2/2}
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONFAULTHANDLER: "1"
+      OPX_TEST_PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v6
 

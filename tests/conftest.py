@@ -12,6 +12,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from opx.tools import Tool  # noqa: E402
 
 
+def pytest_collection_modifyitems(config, items):
+    """OPX_TEST_PART=2/3 runs every third test from the second on: the parts together are all of them."""
+    part = os.environ.get("OPX_TEST_PART")
+    if part:
+        n, of = map(int, part.split("/"))
+        assert 1 <= n <= of, part
+        mine = set(sorted(t.nodeid for t in items)[n - 1::of])  # by name: the same split on every machine
+        config.hook.pytest_deselected(items=[t for t in items if t.nodeid not in mine])
+        items[:] = [t for t in items if t.nodeid in mine]
+
+
 @pytest.fixture(autouse=True)
 def _own_settings(tmp_path_factory, monkeypatch):
     """Every test gets its own settings.json (per-phone hardware, saved validations ...), never the real one."""

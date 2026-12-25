@@ -21,7 +21,7 @@ Please don't post full serial numbers, IMEIs or backup files publicly.
 git clone https://github.com/ox1d3x3/OPxFlasher
 cd OPxFlasher
 python -m pip install -e ".[dev,zstd]"
-python -m pytest                                   # the whole suite, no phone needed
+python -m pytest -n auto                           # the whole suite on all cores, no phone needed
 ruff check src tests packaging scripts             # lint (settings in pyproject.toml)
 python scripts/extract_strings.py --check          # translation template is current
 opxflasher                                         # run the app

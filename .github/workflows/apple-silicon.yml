@@ -1,0 +1,28 @@
+name: Apple silicon
+
+# The tests on an Apple silicon Mac, once a week. Pull requests use Intel Macs: these runners are short, and waiting
+# for one took longer than everything else together.
+
+on:
+  schedule:
+    - cron: "23 17 * * 0"  # Sunday 17:23 UTC: Monday 01:23 in Perth
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Apple silicon / Python 3.13
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONFAULTHANDLER: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install ".[dev,zstd]"
+      - run: python -m pytest -q -p no:cacheprovider --durations=15 -n auto --dist worksteal --timeout 180
