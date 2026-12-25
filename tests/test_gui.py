@@ -1285,7 +1285,7 @@ def test_gui_about_and_menus(window, monkeypatch):
     from opx.gui import about_dialog
 
     app, win = window
-    menus = [a.text().replace("&", "") for a in win.menuBar().actions()]
+    menus = [a.text().replace("&", "") for a in win.menuBar().actions() if a is not win.command_act]
     assert menus == ["File", "Phone", "ROMs", "Tools", "Help"]
     assert about.DEVELOPER in win.version_label.text() and gui_version() in win.version_label.text()
     win.show_about()
@@ -1718,7 +1718,7 @@ def test_gui_is_organised_by_task(window):
     assert win.tabs.current_page() is win.root_tab
     win.tabs.setCurrentWidget(win.phone_tab)
     assert win.sidebar.nav.currentRow() == -1 and win.sidebar.device.property("selected") == "true"
-    menus = [a.text().replace("&", "") for a in win.menuBar().actions()]
+    menus = [a.text().replace("&", "") for a in win.menuBar().actions() if a is not win.command_act]
     assert menus == ["File", "Phone", "ROMs", "Tools", "Help"]
     used = [a.text() for a in win.use_backup_btn.menu().actions()]
     assert used == ["Verify a backup...", "Restore full ROM...", "Make recovery zip..."]
