@@ -134,6 +134,8 @@ def test_the_recovery_zip_leaves_both_modems_alone(tmp_path):
     assert code == 0, out
     assert [(p.block / f"modem{s}").read_bytes() for s in ("_a", "_b")] == before
     assert (p.block / "boot_a").read_bytes().startswith(parts["boot"])
+    assert "- The phone runs 17.0.1.202 now" in out
+    assert "Your phone keeps its: custom recovery, modem, fastboot files (China hardware)" in out
     assert "Keeps the phone's modem: it runs 17.0.1.202" in out and "Modem: left alone" in out
 
 

@@ -47,8 +47,11 @@ prop() { "$GETPROP" "$1" 2>/dev/null; }
 
 sha_of_entry() { unzip -p "$ZIP" "$1" 2>/dev/null | sha256sum | cut -d' ' -f1; }
 
-ui "OPxFlasher full ROM restore"
-ui "---------------------------"
+ui "=============================="
+ui "  OPxFlasher by Ox1d3x3"
+ui "  AIO tool for OnePlus / OPPO"
+ui "=============================="
+ui "Full ROM restore"
 
 for tool in unzip sha256sum dd cut; do
   command -v "$tool" >/dev/null 2>&1 || abort "This recovery has no '$tool'. Use OrangeFox, or restore from the PC."
@@ -66,7 +69,11 @@ MODEL=$(value model)
 BUILD=$(value build)
 CHUNK=$(value chunk)
 SUPER_SIZE=$(value supersize)
-ui "Backup: $MODEL $BUILD, slot ${WANT_SLOT#_}"
+ui " "
+# what this zip is and what made it (worked out on the PC)
+sed -n 's/^info //p' "$TMP/list" > "$TMP/info"
+while read -r line; do ui "$line"; done < "$TMP/info"
+ui " "
 
 # --- 1. same phone -----------------------------------------------------------
 ok=""
