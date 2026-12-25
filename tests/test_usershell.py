@@ -54,7 +54,8 @@ def test_empty_and_own():
     "fastboot flashing lock", "fastboot -s X flashing lock_critical", "fastboot oem lock", "fastboot OEM device-lock",
     "fastboot reboot flashing lock", "fastboot flash persist x.img", "fastboot erase modemst1", "fastboot erase ocdt_a",
     "fastboot flash --slot a persist x.img", "fastboot --slot=all flash oplusreserve1 x.img", "fastboot erase frp",
-    "fastboot flash boot x.img erase persist", "fastboot flash:raw persist x"])
+    "fastboot flash boot x.img erase persist", "fastboot flash userdata x.img", "fastboot flash metadata x.img",
+    "fastboot flash:raw persist x"])
 def test_refused(line):
     assert us.check(us.parse(line), never).refuse
 
@@ -239,10 +240,34 @@ def test_page_stays_out_of_a_flash(page):
     enter("adb devices")
     p.win.writing = False
     assert p.session is None and "working with the phone" in text(p)
-    p.win.busy = True
+    p.win.busy = True  # a backup, or an install in the recovery: a reboot would cut it off
     enter("fastboot devices")
+    enter("adb reboot")
     p.win.busy = False
     assert p.session is None
+
+
+def test_an_open_phone_shell_is_held_while_the_app_works(page):
+    p, enter, wait = page
+    enter("adb shell")
+    wait(lambda: p.prompt.text() == "PJZ110:/ $")
+    p.win.busy = True
+    enter("reboot")
+    p.win.busy = False
+    enter("id")
+    wait(lambda: "ran id" in text(p))
+    assert "ran reboot" not in text(p)
+
+
+def test_a_question_to_the_bootloader_stops_at_once(page, monkeypatch):
+    """`fastboot getvar all` without a phone in fastboot waits for ever: nothing is being written."""
+    p, enter, wait = page
+    monkeypatch.setenv("OPX_FASTBOOT", tool_cmd(sys.executable, "-c", "input()"))
+    enter("fastboot getvar all")
+    assert p.session is not None and not p.flashing
+    p.interrupt()
+    wait(lambda: p.session is None)
+    assert "half written" not in text(p)
 
 
 def test_stopping_a_flash_asks_twice(page, monkeypatch):
