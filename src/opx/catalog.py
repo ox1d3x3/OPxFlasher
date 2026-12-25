@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import tempfile
 import urllib.error
@@ -26,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from opx import __version__, otadl
+from opx import __version__, otadl, safefile
 from opx.tools import user_tools_dir
 
 API = "https://roms.danielspringer.at/api/ota.php"
@@ -152,7 +151,7 @@ def _adopt_legacy_partial(dest_dir: Path, release: Release) -> None:
     for suffix in (".part", ".part.json"):
         src = old.with_name(old.name + suffix)
         if src.exists():
-            os.replace(src, new.with_name(new.name + suffix))
+            safefile.move(src, new.with_name(new.name + suffix))
 
 
 def cache_dir() -> Path:
@@ -352,7 +351,7 @@ def snapshot(out: Path, opener=None, progress=None) -> dict:
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".part")
     tmp.write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(out)
+    safefile.move(tmp, out)
     return {"count": len(releases), "devices": len(devices), "path": out}
 
 

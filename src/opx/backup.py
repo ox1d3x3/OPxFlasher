@@ -20,7 +20,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from opx import __version__
+from opx import __version__, safefile
 from opx.profile import USER_DATA_PARTITIONS, PartitionRule, Profile, is_user_data
 from opx.remote import BY_NAME_DIRS, MAPPER_DIR, RemoteShell, check_name
 
@@ -361,7 +361,7 @@ def run_backup(
         device_sha = None
         status = "failed" if error else "unverified"
         if not error:
-            partial.replace(target)
+            safefile.move(partial, target)
             if verify_on_device:
                 emit({"type": "log", "message": f"Verifying {item.name} on the phone..."})
                 device_sha = shell.sha256_of(item.path)

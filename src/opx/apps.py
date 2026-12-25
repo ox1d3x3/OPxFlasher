@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from opx import safefile
 from opx.tools import Tool
 
 PKG_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$")
@@ -237,7 +238,7 @@ def _save_undo(serial: str, packages: list[str]) -> None:
     data.update(serial=serial, removed=entries)  # keeps the recorded runs
     tmp = f.with_name(f.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2), "utf-8")
-    tmp.replace(f)
+    safefile.move(tmp, f)
 
 
 # --- remove / restore -------------------------------------------------------------
@@ -460,7 +461,7 @@ def record_run(serial: str, packages: list[str], source: str = "", run_id: str =
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_name(f.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2), "utf-8")
-    tmp.replace(f)
+    safefile.move(tmp, f)
 
 
 def runs(serial: str) -> list[dict]:

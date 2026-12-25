@@ -28,7 +28,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from opx import __version__, flashlog, modemhold
+from opx import __version__, flashlog, modemhold, safefile
 from opx.backup import manifest_file
 from opx.fastboot import (
     Fastboot,
@@ -618,9 +618,7 @@ def save_journal(plan: FlashPlan, path: Path) -> None:
         "updated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         **asdict(plan),
     }
-    tmp = Path(str(path) + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2), "utf-8")
-    tmp.replace(path)
+    safefile.write_text(Path(path), json.dumps(data, indent=2), wait=30)  # in the middle of a flash
 
 
 def load_journal(path: Path) -> FlashPlan:

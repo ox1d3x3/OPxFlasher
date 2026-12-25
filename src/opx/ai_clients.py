@@ -13,6 +13,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from opx import safefile
 from opx.mcp_server import server_command
 
 NAME = "opxflasher"
@@ -201,7 +202,7 @@ def add(c: Client) -> tuple[Path, Path | None]:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(new, "utf-8")
-    tmp.replace(path)
+    safefile.move(tmp, path)
     return path, backup
 
 

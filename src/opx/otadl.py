@@ -25,7 +25,6 @@ import binascii
 import hashlib
 import http.client
 import json
-import os
 import socket
 import threading
 import time
@@ -36,6 +35,8 @@ import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+
+from opx import safefile
 
 UPDATER_USER_ID = "oplus-ota|16002018"
 CHUNK = 1 << 20
@@ -270,9 +271,10 @@ class _Job:
             return
         with self.lock:
             data = {"key": self._key(), "segments": [list(s) for s in self.segments]}
-        tmp = self.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data), encoding="utf-8")
-        os.replace(tmp, self.state_file)
+        try:
+            safefile.write_text(self.state_file, json.dumps(data))
+        except PermissionError:
+            pass  # another program keeps it open: what's saved is a little behind, which costs a few MB on resuming
 
     @property
     def done(self) -> int:
@@ -535,7 +537,7 @@ def fetch(url: str, out: Path, headers: dict[str, str], *, size: int = 0, md5: s
         job.part.unlink(missing_ok=True)
         job.state_file.unlink(missing_ok=True)
         raise
-    os.replace(job.part, out)
+    safefile.move(job.part, out, wait=60)  # a scanner may read all of a new 9 GB file first
     job.state_file.unlink(missing_ok=True)
     stage(f"Saved {out.name}" + (" (MD5 verified)." if md5 else "."))
     return out
