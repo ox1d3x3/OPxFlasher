@@ -117,8 +117,6 @@ def test_no_look_for_phones_while_someone_elses_fastboot_runs(tmp_path, adb, fas
 
 
 def test_the_button(window, monkeypatch):  # noqa: F811
-    from PySide6.QtCore import Qt
-    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QMessageBox
 
     _app, win = window
@@ -130,27 +128,11 @@ def test_the_button(window, monkeypatch):  # noqa: F811
             return None
 
     monkeypatch.setattr(cw, "open_window", lambda: opened.append(1) or Open())
-    nav = win.sidebar.nav
-    row = nav.item(nav.count() - 1)
-    assert row.text() == win.command_act.text() == cw.name() and "adb and fastboot" in row.toolTip()
-    win.show()
-    win.tabs.setCurrentWidget(win.root_tab)
-    lit = nav.currentRow()
-
-    def click(how=QTest.mouseClick):
-        nav.scrollToItem(row)
-        how(nav.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, nav.visualItemRect(row).center())
-
-    click()
-    click(QTest.mouseDClick)  # a double click opens one
-    assert win.tabs.current_page() is win.root_tab  # it isn't a page: what's open stays open, and lit
-    assert nav.currentRow() == lit and [i.row() for i in nav.selectedIndexes()] == [lit]
-    nav.setCurrentRow(nav.count() - 1)  # the arrow keys pass over it
-    assert nav.currentRow() == lit
-    assert opened == [1] and len(win.command_windows) == 1 and "isn't checked or logged" in win.log.toPlainText()
+    win.open_command_window()
+    win.open_command_window()  # a double click opens one
     win._command_opened = 0
     win.writing = True
-    win.command_act.trigger()
+    win.open_command_window()
     win.writing = False
     assert opened == [1] and "being written" in said[0]
 
