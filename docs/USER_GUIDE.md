@@ -1006,7 +1006,8 @@ paste the new command). OPxFlasher's log tells you when that's needed.
   on a page that needs the room it gets smaller or folds to one line, and opens again on the next page. The windows that download, verify, build a ROM or fix the bootloader have one
   too. Long answers are cut after 40 lines, and a question repeated while waiting is shown once. **Log** next to
   it shows OPxFlasher's messages only.
-- **Command Prompt** (in the menu bar, or **Ctrl+T**; **Terminal window** on Linux, and in the Tools menu on macOS):
+- **Command Prompt** (on the left, below Diagnostics, in the **Tools** menu, or **Ctrl+T**; **Terminal window** on
+  Linux and macOS):
   opens a normal command window where `adb` and `fastboot` work straight away, to type any command yourself. It uses
   OPxFlasher's own platform-tools, for that window only: nothing is installed or changed on the PC, and it doesn't run as
   administrator. It starts in your user folder; to flash a file, type its full path or `cd` to its folder first.

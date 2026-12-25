@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import sys
 import threading
+import time
 from contextlib import nullcontext
 from datetime import datetime
 from html import escape
@@ -607,6 +608,7 @@ class MainWindow(QMainWindow):
         self.export_log_btn = QPushButton(tr("Export log..."))
         self.export_log_btn.setToolTip(tr("Save the log and phone details as a zip for a bug report (serials hidden)"))
         self.export_log_btn.clicked.connect(self.export_log)
+        self._command_opened = float("-inf")
         self.command_windows = []  # the processes of those still open, on Windows
         self.log_drawer = LogDrawer(self.export_log_btn)
         self.log = self.log_drawer.text
@@ -719,6 +721,7 @@ class MainWindow(QMainWindow):
         tools = bar.addMenu(tr("&Tools"))
         self.command_act = act(tools, cmdwindow.name(), self.open_command_window, "Ctrl+T", tip=tr(
             "Open a command window where adb and fastboot work, to type commands yourself"))
+        self.sidebar.add_action("command", self.command_act)
         tools.addSeparator()
         act(tools, tr("Download adb and fastboot"), self.download_tools)
         act(tools, tr("Replace platform-tools..."), self.replace_platform_tools)
@@ -759,9 +762,6 @@ class MainWindow(QMainWindow):
             lang.addAction(a)
             self.lang_actions[code] = a
 
-        if not bar.isNativeMenuBar():  # one click, right in the bar (macOS shows only menus there)
-            bar.addAction(self.command_act)
-
         help_menu = bar.addMenu(tr("&Help"))
         act(help_menu, tr("User guide"), web(about.GUIDE_URL), QKeySequence.HelpContents)
         act(help_menu, tr("Command-line reference"), web(about.CLI_URL))
@@ -795,6 +795,8 @@ class MainWindow(QMainWindow):
 
     def open_command_window(self) -> None:
         """A real Command Prompt (or the system's terminal) with OPxFlasher's adb and fastboot on its PATH."""
+        if time.monotonic() - self._command_opened < 1:
+            return  # a double click: one window is enough
         if self.writing:
             QMessageBox.warning(self, tr("Not now"), tr(
                 "The phone is being written. A command typed now could break that. Wait until it's finished."))
@@ -808,6 +810,7 @@ class MainWindow(QMainWindow):
         except (OSError, cmdwindow.NoTerminal) as e:
             QMessageBox.warning(self, cmdwindow.name(), tr("The command window didn't open:") + f"\n{e}")
             return
+        self._command_opened = time.monotonic()
         self.command_windows = [w for w in (*self.command_windows, opened) if w is not None and w.poll() is None]
         self.say(f"{cmdwindow.name()} opened. What you type there isn't checked or logged by OPxFlasher.")
 
