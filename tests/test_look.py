@@ -213,6 +213,7 @@ def test_the_terminal_never_covers_the_buttons(styled):
         assert not cut_off(win), cut_off(win)
 
 
+@pytest.mark.timeout(400)  # 25 s here; a busy Mac runner took more than two minutes
 def test_closed_windows_leave_nothing_behind_that_crashes_a_restyle():
     """In a process of its own: a crash in Qt takes the whole process with it."""
     import subprocess
@@ -264,7 +265,7 @@ for _ in range(8):
 print("fine")
 """
     src = str(Path(__file__).resolve().parents[1] / "src")
-    done = subprocess.run([sys.executable, "-X", "faulthandler", "-c", code], capture_output=True, text=True, timeout=120,
+    done = subprocess.run([sys.executable, "-X", "faulthandler", "-c", code], capture_output=True, text=True, timeout=360,
                           env={**os.environ, "PYTHONPATH": src, "QT_QPA_PLATFORM": "offscreen"})
     assert done.returncode == 0 and "fine" in done.stdout, done.stderr[-3000:]
 

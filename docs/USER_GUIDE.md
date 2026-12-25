@@ -962,6 +962,7 @@ needs the phone in Android with USB debugging on, works **with and without root*
 | **Storage and memory** | How much of the storage chip's rated life is used, free storage, free memory |
 | **Crashes and restarts** | Why it last restarted, whether Android itself crashed, how many apps crashed or stopped answering in the last days |
 | **Hardware** | Chip, cores, screen, how many cameras and which sensors Android sees |
+| **Region lock** | OPPO / OnePlus: the phone's hardware, whether the firmware checks the region, what the phone's settings say, and how to see the lock's own state (below) |
 | **Network, software and security** | SIM, signal, modem, build, security patch and its age, bootloader, root, SELinux, encryption |
 
 - **Colours:** green is normal, amber is worth a look, red needs attention. White is only information.
@@ -972,6 +973,11 @@ needs the phone in Android with USB debugging on, works **with and without root*
   phone doesn't tell at all is left out, never guessed.
 - **Save report...** makes a web page (or a text file) to keep, print or send; **Copy as text** is for a chat. There's no
   serial number, IMEI, phone number, Wi-Fi name or app name in it.
+- **Region lock:** phones made for China can block calls with SIM cards of some countries, also after they were converted
+  to Global. The state is in the modem and Android shows it only on its own page: type `*#*#3932433284#*#*` in the phone's
+  dialer and look at **state**. **1** or **3**: locked. **0**, **2**, **4** or **5**: unlocked. **-1**: not active, but a SIM
+  from a country on the list can switch it on. (After [koaaN's list](https://github.com/koaaN/oplus-region-unlock#state-values);
+  owners on XDA describe -1.) OPxFlasher only shows this. It doesn't change the lock.
 - It reads what the phone measures itself. It can't see a cracked glass, burn-in, or a dead speaker or button.
 
 `opx report --save report.html` does the same from the command line (exit code 1 when something needs attention).

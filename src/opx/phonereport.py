@@ -398,6 +398,7 @@ def read(session, progress: Progress | None = None, cancel: Callable[[], bool] |
     step()
     _network(rep, props, phoneinfo.mobile_text(ask("getprop gsm.operator.alpha"), ask("getprop gsm.network.type")),
              *phoneinfo.parse_wifi(ask(STATUS["wifi"])))
+    _region(rep, props, session.serial)
     _software(rep, session, ask("uname -r").strip(), ask(REPORT["selinux"]).strip(), now)
     rep.sections = [s for s in rep.sections if s.rows]
     if progress is not None:
@@ -579,6 +580,49 @@ def _network(rep: PhoneReport, props: dict[str, str], mobile: str, wifi: str, si
     words = {"connected": tr("connected"), "on": tr("not connected"), "off": tr("off")}
     s.add(tr("Wi-Fi"), words.get(wifi, ""), INFO, f"{signal} dBm" if signal is not None else "")
     s.add(tr("Modem"), phoneinfo.modem(props))
+
+
+REGION_CODE = "*#*#3932433284#*#*"  # OPPO's own page about its region lock, typed on the phone
+
+
+def region_settings(props: dict[str, str]) -> dict[str, str]:
+    """Everything Android's settings say about the region lock, by its name after "radio.": {'globalregionlock': '0,0'}."""
+    out = {}
+    for key, value in sorted(props.items()):
+        if re.search(r"region_?lock", key, re.I) and value.strip():
+            out[key.rsplit("radio.", 1)[-1]] = value.strip()[:60]
+    return out
+
+
+def _region(rep: PhoneReport, props: dict[str, str], serial: str) -> None:
+    """OPPO's lock of China hardware to China. Its state is in the modem, and Android hands it out only to its own
+    parts: so what the phone's settings say, and where the owner sees the rest."""
+    from opx import hardware, modemhold
+
+    found = region_settings(props)
+    if not found and not props.get("ro.build.version.oplusrom"):
+        return
+    s = Section("region", tr("Region lock"))
+    rep.sections.append(s)
+    code = hardware.get(serial)
+    model = props.get("ro.product.model", "")
+    china = code == "cn" or (not code and hardware.model_hint(model) == "cn")
+    s.add(tr("Phone hardware"), hardware.label(code) if code else tr("China") if china else tr("not set"), INFO,
+          tr("China hardware can have the lock, also after it was converted to Global.") if china
+          else "" if code else tr("Choose it on the Phone page: a converted phone reports its new model."))
+    on = props.get("ro.oplus.radio.global_regionlock.enabled", "").lower()
+    s.add(tr("This firmware checks the region"), {"true": tr("yes"), "1": tr("yes"), "false": tr("no"), "0": tr("no")}.get(
+        on, tr("it doesn't say")), INFO, "" if on else tr("Global builds don't have this setting. That says nothing about "
+                                                         "the lock in the modem."))
+    for key, value in found.items():
+        if not key.endswith("global_regionlock.enabled"):
+            s.add(key, value, INFO, tr("a setting of the phone, as it is"))
+    kept = modemhold.kept(serial)
+    if kept:
+        s.add(tr("Modem kept"), kept, INFO, tr("OPxFlasher left this older modem in place"))
+    s.add(tr("The lock's own state"), tr("on the phone, type") + f" {REGION_CODE}", INFO,
+          tr("Look at \"state\": 1 or 3 = locked. 0, 2, 4 or 5 = unlocked. -1 = not active; a SIM from a country on "
+             "the list can switch it on."))
 
 
 def _software(rep: PhoneReport, session, kernel: str, selinux: str, now: datetime) -> None:
