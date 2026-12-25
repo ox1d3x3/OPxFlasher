@@ -87,7 +87,7 @@ def test_install_restores_the_phone(made, tmp_path, big_phone):
     assert code == 0, log
     assert "Restore finished" in log
     head = log.splitlines()
-    assert head[1].strip() == "OPxFlasher by Ox1d3x3" and head[4] == "Full ROM restore"
+    assert head[6].strip() == "OPxFlasher by Ox1d3x3" and head[9] == "Full ROM restore"
     assert "Slot: A" in head and any(x.startswith("Made with: OPxFlasher ") for x in head) and "FAKE0001" not in log
     now = snapshot(block)
     assert now["boot_a"] == want["boot_a"] and now["super"] == want["super"]

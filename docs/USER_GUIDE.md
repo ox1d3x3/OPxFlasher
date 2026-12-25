@@ -344,7 +344,7 @@ On phones with a known custom recovery (the OnePlus 13: AERA), the flash window 
   stop it half way. OPxFlasher reads the installer's result over USB, saves its log, deletes the
   zip from the phone and restarts it to Android.
 
-The recovery's screen starts with **OPxFlasher by Ox1d3x3** and what the zip is: phone, ROM version and region, Android,
+The recovery's screen starts with the name in big letters, **OPxFlasher by Ox1d3x3** and what the zip is: phone, ROM version and region, Android,
 security patch, what your phone keeps (recovery, boot logo, modem, fastboot files) and the OPxFlasher version that made
 it. Then comes the version the phone runs now. Read it before the writing starts: every check comes first. Zips made
 before 0.8.0-rc.11 have the old, short header.
