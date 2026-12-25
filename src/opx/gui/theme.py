@@ -134,6 +134,11 @@ QLabel#terminalState { color: #4cd471; font-size: 9pt; }
 QPushButton#terminalButton { background: transparent; border: none; color: #a0a0a8; padding: 2px 8px; font-size: 9pt; min-height: 16px; }
 QPushButton#terminalButton:hover { color: white; background: #2c2d32; }
 QPlainTextEdit#terminal { background: #0c0d10; color: #a9b1bd; border: none; border-radius: 9px; padding: 8px 10px; selection-background-color: #2f5fa8; }
+QFrame#retroBox { background: #020a05; border: 1px solid #1d5c35; border-radius: 12px; }
+QPlainTextEdit#retro { background: transparent; color: #5df08a; border: none; padding: 0; selection-background-color: #1f7a41; selection-color: #ffffff; }
+QFrame#retroBox QScrollBar::handle:vertical { background: #1f7a41; }
+QLabel#retroPrompt { color: #2fbf62; background: transparent; }
+QLineEdit#retroLine { background: transparent; color: #e6ffed; border: none; padding: 2px 0; min-height: 18px; selection-background-color: #1f7a41; selection-color: #ffffff; }
 QPushButton#segment { background: transparent; border: none; color: $muted; padding: 3px 10px; min-height: 16px; }
 QPushButton#segment:hover { color: $text; }
 QPushButton#segment:checked { background: $selected; color: $text; font-weight: 600; }

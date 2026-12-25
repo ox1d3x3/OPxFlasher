@@ -473,6 +473,37 @@ def op_debloat_engine(args: list[str]) -> int:
     return 0
 
 
+def phone_shell() -> int:
+    """`adb shell` with a terminal: a prompt, what's typed comes back, su changes the prompt, Ctrl+C a new one."""
+    def say(text):
+        sys.stdout.buffer.write(text.encode())
+        sys.stdout.buffer.flush()
+
+    who = "$"
+    while True:
+        say(f"\x1b]0;adb\x07PJZ110:/ {who} ")
+        typed = b""
+        while not typed.endswith((b"\n", b"\x03", b"\x04")):
+            c = os.read(0, 1)
+            if not c:
+                return 0
+            typed += c
+        word = typed.decode().strip("\n")
+        if word.endswith("\x03"):
+            say("^C\r\n")
+        elif word.endswith("\x04") or word == "exit":
+            say(word.strip("\x04") + "\r\n")
+            if who == "$":
+                return 0
+            who = "$"
+        else:
+            say(word + "\r\n")
+            if word == "su":
+                who = "#"
+            elif word:
+                say(f"\x1b[1;32mran {word}\x1b[0m\r\n")
+
+
 def main(argv: list[str]) -> int:
     args = list(argv)
     if args[:1] == ["-s"]:
@@ -493,6 +524,8 @@ def main(argv: list[str]) -> int:
     if args[:1] == ["get-state"]:
         print("recovery" if in_aera else os.environ.get("FAKE_STATE", "device"))
         return 0
+    if args[:1] == ["shell"] and "-tt" in args:
+        return phone_shell()
     handled = aera(args)
     if handled is not None:
         return handled

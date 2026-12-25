@@ -162,7 +162,7 @@ def _install_folder(src: Path, dest: Path, skip: tuple[str, ...] = ()) -> None:
         if old_adb.is_file():
             try:
                 subprocess.run([str(old_adb), "kill-server"], stdin=subprocess.DEVNULL, capture_output=True, timeout=15,
-                               **_no_window())
+                               **no_window())
             except (OSError, subprocess.SubprocessError):
                 pass
         shutil.rmtree(dest)
@@ -250,7 +250,7 @@ class Tool:
         try:
             # `adb shell` reads its stdin: as an MCP server ours is the AI program talking to us
             proc = subprocess.Popen(self.argv(*args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, **_no_window())
+                                    stderr=subprocess.PIPE, **no_window())
         except OSError:
             if console is not None:
                 console.end(key, -1)
@@ -293,7 +293,7 @@ class Tool:
     def popen(self, *args: str) -> subprocess.Popen:
         console, key = _console_for(self.name, args)
         return _Watched(console, key, self.argv(*args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE, **_no_window())
+                        stderr=subprocess.PIPE, **no_window())
 
 
 _console = None  # opx.console.Console while something shows the commands (the app's terminal)
@@ -406,7 +406,7 @@ class _Watched(subprocess.Popen):
         return self._report(super().wait(timeout))
 
 
-def _no_window() -> dict:
+def no_window() -> dict:
     if os.name == "nt":
         return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
     return {}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 import threading
@@ -53,6 +54,7 @@ from opx.gui.apps_tab import AppsTab
 from opx.gui.boxes import QCheckBox, QRadioButton
 from opx.gui.build_page import BuildPage
 from opx.gui.catalog_page import CatalogPage
+from opx.gui.console_page import ConsolePage
 from opx.gui.diag_tab import DiagTab
 from opx.gui.downloads import BUILDING, Download, DownloadManager, Verify
 from opx.gui.downloads_panel import DownloadsButton, DownloadsPanel
@@ -561,6 +563,7 @@ class MainWindow(QMainWindow):
         self.image_tab = ImageTab(self)
         self.apps_tab = AppsTab(self)
         self.diag_tab = DiagTab(self)
+        self.console_page = ConsolePage(self)
         entries = []
         for icon, widget, name, tip in (
             ("phone", phone_tab, tr("Phone"), tr("The connected phone: what it is, what it runs, and restarting it")),
@@ -573,6 +576,7 @@ class MainWindow(QMainWindow):
              tr("Get mobile network back: restore your region files")),
             ("apps", self.apps_tab, tr("Apps"), tr("Remove system apps you don't use (debloat), and put them back")),
             ("diag", self.diag_tab, tr("Diagnostics"), tr("Phone logs, boot problems, partitions")),
+            ("command", self.console_page, tr("Command Prompt"), tr("Type adb and fastboot commands yourself")),
         ):
             self.tabs.add_page(widget, name, tip, header=widget is not phone_tab)  # that one starts with the phone
             entries.append((icon, self.tabs.count() - 1))
@@ -719,9 +723,10 @@ class MainWindow(QMainWindow):
             tip=tr("Servers used when the OTA catalog is down; add your own"))
 
         tools = bar.addMenu(tr("&Tools"))
-        self.command_act = act(tools, cmdwindow.name(), self.open_command_window, "Ctrl+T", tip=tr(
-            "Open a command window where adb and fastboot work, to type commands yourself"))
-        self.sidebar.add_action("command", self.command_act)
+        act(tools, tr("Command Prompt"), lambda: self.tabs.setCurrentWidget(self.console_page), "Ctrl+T",
+            tip=tr("Type adb and fastboot commands yourself"))
+        act(tools, tr("Open Command Prompt window") if os.name == "nt" else tr("Open terminal window"),
+            self.open_command_window, tip=tr("The system's own command window, where adb and fastboot work too"))
         tools.addSeparator()
         act(tools, tr("Download adb and fastboot"), self.download_tools)
         act(tools, tr("Replace platform-tools..."), self.replace_platform_tools)
@@ -1878,7 +1883,7 @@ class MainWindow(QMainWindow):
             self.log_drawer.place(event.size().width())
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt)
-        if self.writing:
+        if self.writing or self.console_page.flashing:
             QMessageBox.warning(self, tr("Not now"), tr(
                 "The phone is being written. Closing OPxFlasher now could leave it unable to start.\n\n"
                 "Wait until it's finished, or press Stop after this step."))
@@ -1899,6 +1904,7 @@ class MainWindow(QMainWindow):
             screen.remember_window(self)
         self.notifier.close()
         self.hide()  # gone at once; a job may need a moment to stop
+        self.console_page.close_down()
         self.downloads.shutdown()
         super().closeEvent(event)
 

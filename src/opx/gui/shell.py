@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -471,32 +470,15 @@ class Sidebar(QFrame):
             item = QListWidgetItem(icons.tile_icon(icon), pages.tabText(i))
             item.setToolTip(pages.tabToolTip(i))
             self.nav.addItem(item)
-        self._actions: dict[int, QAction] = {}  # rows that do something instead of opening a page
         self.nav.currentRowChanged.connect(self._picked)
-        self.nav.itemClicked.connect(self._clicked)
+        self.nav.itemClicked.connect(lambda item: self._picked(self.nav.row(item)))  # the lit row again: back to it
         lay.addWidget(self.nav, 1)
         lay.addWidget(foot)
         pages.currentChanged.connect(self._sync)
         self._sync(pages.currentIndex())
 
-    def add_action(self, icon: str, action: QAction) -> None:
-        """A row below the pages that runs `action` on a click. It's never lit, and the arrow keys don't run it."""
-        item = QListWidgetItem(icons.tile_icon(icon), action.text())
-        item.setToolTip(action.toolTip())
-        item.setFlags(Qt.ItemFlag.ItemIsEnabled)
-        self.nav.addItem(item)
-        self._actions[self.nav.row(item)] = action
-
-    def _clicked(self, item: QListWidgetItem) -> None:
-        row = self.nav.row(item)
-        self._picked(row)  # also the lit row again: back to its page
-        if row in self._actions:
-            self._actions[row].trigger()
-
     def _picked(self, row: int) -> None:
-        if row in self._actions:
-            self._sync(self.pages.currentIndex())  # the open page's row stays lit
-        elif row >= 0:
+        if row >= 0:
             self.pages.setCurrentIndex(self._index[row])
 
     def _sync(self, index: int) -> None:
@@ -613,7 +595,7 @@ class LogDrawer(QWidget):
         self._save_size = QTimer(self, interval=400, singleShot=True)
         self._save_size.timeout.connect(self._remember_size)
         self._soon = QTimer(self, interval=0, singleShot=True)
-        self._soon.timeout.connect(self.arrange)
+        self._soon.timeout.connect(self._shown)
         self._fit()
 
     def _pick(self, log: bool) -> None:
@@ -647,11 +629,19 @@ class LogDrawer(QWidget):
 
     def _other_page(self, *_index) -> None:
         self.insist = False
+        if self.open and self.isVisible() and self.wanted != self.toggle.isChecked():
+            self._shown()  # from or to a page that folds it: at once, not a moment after the page is drawn
         self._soon.start()
+
+    @property
+    def wanted(self) -> bool:
+        """Open here? Not on a page that is a terminal itself, unless the user opens it there."""
+        page = self.pages.current_page() if self.pages is not None else None
+        return self.open and (self.insist or not getattr(page, "folds_terminal", False))
 
     def place(self, window_width: int) -> None:
         """Next to the page or under it: called when the window's size changes."""
-        beside = self.open and window_width >= self.BESIDE - (60 if self.beside else 0)  # no flicker
+        beside = self.wanted and window_width >= self.BESIDE - (60 if self.beside else 0)  # no flicker
         if self.split is not None and beside != self.beside:
             self.split.setOrientation(Qt.Orientation.Horizontal if beside else Qt.Orientation.Vertical)
             self._fit()
@@ -667,7 +657,7 @@ class LogDrawer(QWidget):
             total = split.width() if self.beside else split.height()
             bar = self.bar.sizeHint().height()
             own = bar
-            if self.open:
+            if self.wanted:
                 saved = settings.get("terminal_size", {})
                 saved = saved.get("beside" if self.beside else "under") if isinstance(saved, dict) else None
                 own = saved if isinstance(saved, int) else round(total * 0.36) if self.beside else 180
