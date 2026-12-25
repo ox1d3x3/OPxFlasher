@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from opx import __version__, customrec, lockstate, phoneinfo, romprofile, settings, support
+from opx import __version__, cmdwindow, customrec, lockstate, phoneinfo, romprofile, settings, support
 from opx import backup as bk
 from opx import device as dev
 from opx import flash as fl
@@ -607,6 +607,7 @@ class MainWindow(QMainWindow):
         self.export_log_btn = QPushButton(tr("Export log..."))
         self.export_log_btn.setToolTip(tr("Save the log and phone details as a zip for a bug report (serials hidden)"))
         self.export_log_btn.clicked.connect(self.export_log)
+        self.command_windows = []  # the processes of those still open, on Windows
         self.log_drawer = LogDrawer(self.export_log_btn)
         self.log = self.log_drawer.text
 
@@ -716,6 +717,9 @@ class MainWindow(QMainWindow):
             tip=tr("Servers used when the OTA catalog is down; add your own"))
 
         tools = bar.addMenu(tr("&Tools"))
+        self.command_act = act(tools, cmdwindow.name(), self.open_command_window, "Ctrl+T", tip=tr(
+            "Open a command window where adb and fastboot work, to type commands yourself"))
+        tools.addSeparator()
         act(tools, tr("Download adb and fastboot"), self.download_tools)
         act(tools, tr("Replace platform-tools..."), self.replace_platform_tools)
         act(tools, tr("Read a logs zip..."), lambda: self.diag_tab.read_logs())
@@ -755,6 +759,9 @@ class MainWindow(QMainWindow):
             lang.addAction(a)
             self.lang_actions[code] = a
 
+        if not bar.isNativeMenuBar():  # one click, right in the bar (macOS shows only menus there)
+            bar.addAction(self.command_act)
+
         help_menu = bar.addMenu(tr("&Help"))
         act(help_menu, tr("User guide"), web(about.GUIDE_URL), QKeySequence.HelpContents)
         act(help_menu, tr("Command-line reference"), web(about.CLI_URL))
@@ -785,6 +792,24 @@ class MainWindow(QMainWindow):
     def say(self, text: str, terminal: bool = True) -> None:
         """A line for the log and the terminal (`terminal` False: it's there already)."""
         self.log_drawer.say(text, terminal)
+
+    def open_command_window(self) -> None:
+        """A real Command Prompt (or the system's terminal) with OPxFlasher's adb and fastboot on its PATH."""
+        if self.writing:
+            QMessageBox.warning(self, tr("Not now"), tr(
+                "The phone is being written. A command typed now could break that. Wait until it's finished."))
+            return
+        if not self.tools_ok and not cmdwindow.tool_folders():
+            QMessageBox.information(self, cmdwindow.name(), tr(
+                "adb and fastboot aren't on this PC yet: Tools > Download adb and fastboot."))
+            return
+        try:
+            opened = cmdwindow.open_window()
+        except (OSError, cmdwindow.NoTerminal) as e:
+            QMessageBox.warning(self, cmdwindow.name(), tr("The command window didn't open:") + f"\n{e}")
+            return
+        self.command_windows = [w for w in (*self.command_windows, opened) if w is not None and w.poll() is None]
+        self.say(f"{cmdwindow.name()} opened. What you type there isn't checked or logged by OPxFlasher.")
 
     def _appearance_changed(self) -> None:
         """Texts with a colour of their own inside (links) and the light: redone for dark / light."""
@@ -2336,6 +2361,8 @@ class MainWindow(QMainWindow):
         label.setText("Preparing...")
         self.log_drawer.open_terminal()
         self.say(f"{what} started." + (f" Journal: {journal}" if journal else ""))
+        if any(w.poll() is None for w in self.command_windows):
+            self.say(f"Your {cmdwindow.name()} is still open: don't use adb or fastboot there until this is finished.")
         self._runner = runner
         if hasattr(runner, "interactive"):
             runner.interactive = True  # mode switches that take a while open the waiting window, no timeout

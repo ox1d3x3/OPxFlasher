@@ -306,6 +306,65 @@ def show_commands(console) -> None:
     _console = console
 
 
+def fastboot_elsewhere() -> bool:
+    """Is a fastboot running that OPxFlasher didn't start (a flash typed in a command window, say)? Asking the
+    bootloader questions in the middle of that is what a flaky USB link doesn't survive."""
+    with _FASTBOOT_IO:  # none of ours while this is held
+        try:
+            return f"fastboot{_EXE}" in _running_programs()
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return False
+
+
+def _running_programs() -> set[str]:
+    if os.name == "nt":
+        return _windows_programs()
+    if sys.platform == "darwin":
+        out = subprocess.run(["/bin/ps", "-axco", "command"], capture_output=True, text=True, timeout=5).stdout
+        return {line.strip() for line in out.splitlines()}
+    names = set()
+    for comm in Path("/proc").glob("[0-9]*/comm"):
+        try:
+            names.add(comm.read_text("utf-8", "replace").strip())
+        except OSError:
+            continue  # it ended meanwhile
+    return names
+
+
+def _windows_programs() -> set[str]:
+    """Names of the running programs, from Windows itself (tasklist would take a second every time)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", wintypes.WCHAR * 260)]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    for step in (k32.Process32FirstW, k32.Process32NextW):
+        step.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+        step.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    snap = k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snap in (None, wintypes.HANDLE(-1).value):
+        raise OSError("no process list")
+    try:
+        entry, names = Entry(), set()
+        entry.dwSize = ctypes.sizeof(Entry)
+        more = k32.Process32FirstW(snap, ctypes.byref(entry))
+        while more:
+            names.add(entry.szExeFile.lower())
+            more = k32.Process32NextW(snap, ctypes.byref(entry))
+        return names
+    finally:
+        k32.CloseHandle(snap)
+
+
 @contextmanager
 def quietly():
     """Commands of this thread aren't shown: the look for phones every few seconds."""

@@ -1006,7 +1006,14 @@ paste the new command). OPxFlasher's log tells you when that's needed.
   on a page that needs the room it gets smaller or folds to one line, and opens again on the next page. The windows that download, verify, build a ROM or fix the bootloader have one
   too. Long answers are cut after 40 lines, and a question repeated while waiting is shown once. **Log** next to
   it shows OPxFlasher's messages only.
-- **Export log...** (next to it): saves the log, the terminal, app/OS versions, phone details and the
+- **Command Prompt** (in the menu bar, or **Ctrl+T**; **Terminal window** on Linux, and in the Tools menu on macOS):
+  opens a normal command window where `adb` and `fastboot` work straight away, to type any command yourself. It uses
+  OPxFlasher's own platform-tools, for that window only: nothing is installed or changed on the PC, and it doesn't run as
+  administrator. It starts in your user folder; to flash a file, type its full path or `cd` to its folder first.
+  Commands typed there go **straight to the phone**: OPxFlasher doesn't check them against the never-flash list or the
+  phone, and doesn't log them. It won't open while OPxFlasher is writing to the phone, and don't use one that's open
+  already then. While your own `fastboot` command runs, OPxFlasher stops looking for phones, so it can't get in its way.
+- **Export log...** (next to the terminal): saves the log, the terminal, app/OS versions, phone details and the
   last flash journals as a zip for a GitHub issue. Serial numbers are hidden.
 - **Check for updates:** asks GitHub for newer releases (including release candidates) only
   when you click it. OPxFlasher sends nothing on its own.

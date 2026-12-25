@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from opx.tools import Tool, ToolNotFound, quietly
+from opx.tools import PhoneBusy, Tool, ToolNotFound, fastboot_elsewhere, quietly
 
 ADB_STATES = {"device", "recovery", "sideload", "unauthorized", "offline", "rescue", "bootloader"}
 
@@ -118,10 +118,12 @@ def scan(adb: Tool | None = None, fastboot: Tool | None = None) -> Scan:
 def quick_scan(adb: Tool | None = None, fastboot: Tool | None = None) -> frozenset[tuple[str, str, str]] | None:
     """Cheap presence check for the connection light: (serial, transport, adb state or
     "fastboot") for every phone, from `adb devices` and `fastboot devices` only (no getvar).
-    None when adb or fastboot is missing."""
+    None when adb or fastboot is missing. PhoneBusy while a fastboot runs that isn't ours."""
     try:
         adb = adb or Tool("adb")
         fastboot = fastboot or Tool("fastboot")
+        if fastboot_elsewhere():
+            raise PhoneBusy("fastboot is in use in another window")  # the next look is in a few seconds
         with quietly():
             found = {(d.serial, "adb", d.state) for d in parse_adb_devices(adb.run("devices", timeout=10).stdout)}
             res = fastboot.run("devices", timeout=10)
