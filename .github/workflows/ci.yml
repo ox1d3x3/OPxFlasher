@@ -49,13 +49,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python: ["3.10", "3.13"]
         include:
+          # `part`: 1/2 and 2/2 together are all tests (tests/conftest.py), so a slower system isn't the one to wait for
+          - {os: ubuntu-latest, python: "3.10"}
+          - {os: ubuntu-latest, python: "3.13"}
+          - {os: windows-latest, python: "3.10", part: 1/2}
+          - {os: windows-latest, python: "3.10", part: 2/2}
+          - {os: windows-latest, python: "3.13", part: 1/2}
+          - {os: windows-latest, python: "3.13", part: 2/2}
           # Intel: these start at once. Apple silicon ones (macos-latest) are short: jobs waited 5 to 15 minutes and
           # were often dropped unstarted. Those are tested once a week instead (apple-silicon.yml).
-          - {os: macos-26-intel, python: "3.13", part: 1/2}
-          - {os: macos-26-intel, python: "3.13", part: 2/2}
+          - {os: macos-26-intel, python: "3.13", part: 1/3}
+          - {os: macos-26-intel, python: "3.13", part: 2/3}
+          - {os: macos-26-intel, python: "3.13", part: 3/3}
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONFAULTHANDLER: "1"
