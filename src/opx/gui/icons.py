@@ -22,6 +22,7 @@ GLYPHS = {
     "image": '<rect x="6.500" y="6.500" width="11" height="11" rx="2"/><path d="M9.500 6.500V3.500M14.500 6.500V3.500M9.500 20.500v-3M14.500 20.500v-3M6.500 9.500h-3M6.500 14.500h-3M20.500 9.500h-3M20.500 14.500h-3"/>',
     "signal": '<path d="M4.500 19.500v-3M9.500 19.500v-6.500M14.500 19.500V9M19.500 19.500V4.500"/>',
     "apps": '<rect x="4" y="4" width="6.600" height="6.600" rx="1.800"/><rect x="13.400" y="4" width="6.600" height="6.600" rx="1.800"/><rect x="4" y="13.400" width="6.600" height="6.600" rx="1.800"/><rect x="13.400" y="13.400" width="6.600" height="6.600" rx="1.800"/>',
+    "command": '<path d="M5 7.500l4.500 4.500L5 16.500M12.500 17H19"/>',
     "diag": '<path d="M3 12.500h4l2.600-7 4.300 13.500 2.600-6.500H21"/>',
     "recovery": '<path d="M19.700 12a7.700 7.700 0 1 1-2.500-5.700"/><path d="M19.800 3.500v4.200h-4.200"/>',
     "kernel": '<circle cx="12" cy="12" r="3.200"/><path d="M12 3.500v3M12 17.500v3M3.500 12h3M17.500 12h3M6 6l2.100 2.100M15.900 15.900L18 18M18 6l-2.100 2.100M8.100 15.900L6 18"/>',
@@ -40,7 +41,7 @@ GLYPHS = {
 TILES = {
     "battery": "#2fa84f", "heat": "#e8821e", "storage": "#2f7cf6", "memory": "#9a4fd6", "clock": "#6e6e76",
     "phone": "#6e6e76", "backup": "#2fa84f", "roms": "#2f7cf6", "flash": "#e3222f", "root": "#9a4fd6",
-    "image": "#e8821e", "signal": "#1f9fae", "apps": "#5a5bd8", "diag": "#d63a6f",
+    "image": "#e8821e", "signal": "#1f9fae", "apps": "#5a5bd8", "diag": "#d63a6f", "command": "#4a4a52",
     "recovery": "#9a4fd6", "kernel": "#e8821e", "shield": "#2fa84f", "display": "#2f7cf6", "wrench": "#6e6e76",
     "layers": "#5a5bd8", "clean": "#d63a6f",
     "picture": "#d63a6f", "folder": "#2f7cf6", "zip": "#e8821e", "download": "#2f7cf6", "check": "#2fa84f", "stock": "#2f7cf6",

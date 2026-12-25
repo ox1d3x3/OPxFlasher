@@ -1285,7 +1285,7 @@ def test_gui_about_and_menus(window, monkeypatch):
     from opx.gui import about_dialog
 
     app, win = window
-    menus = [a.text().replace("&", "") for a in win.menuBar().actions() if a is not win.command_act]
+    menus = [a.text().replace("&", "") for a in win.menuBar().actions()]
     assert menus == ["File", "Phone", "ROMs", "Tools", "Help"]
     assert about.DEVELOPER in win.version_label.text() and gui_version() in win.version_label.text()
     win.show_about()
@@ -1709,7 +1709,8 @@ def test_gui_is_organised_by_task(window):
                      "Official ROMs", "Verify ROM", "Build a full ROM", "Lock check"]
     assert all(win.tabs.tabToolTip(i) for i in range(win.tabs.count()))
     nav = [win.sidebar.nav.item(i).text() for i in range(win.sidebar.nav.count())]
-    assert nav == names[1:-4]  # the phone's own page opens from its card, the last ones from the ROMs page
+    # the phone's own page opens from its card, the last ones from the ROMs page; the last row opens a command window
+    assert nav == [*names[1:-4], win.command_act.text()]
     win.tabs.setCurrentWidget(win.catalog_page)
     assert win.sidebar.nav.currentItem().text() == "ROMs"  # it belongs there
     win.sidebar.nav.itemClicked.emit(win.sidebar.nav.currentItem())
@@ -1718,7 +1719,7 @@ def test_gui_is_organised_by_task(window):
     assert win.tabs.current_page() is win.root_tab
     win.tabs.setCurrentWidget(win.phone_tab)
     assert win.sidebar.nav.currentRow() == -1 and win.sidebar.device.property("selected") == "true"
-    menus = [a.text().replace("&", "") for a in win.menuBar().actions() if a is not win.command_act]
+    menus = [a.text().replace("&", "") for a in win.menuBar().actions()]
     assert menus == ["File", "Phone", "ROMs", "Tools", "Help"]
     used = [a.text() for a in win.use_backup_btn.menu().actions()]
     assert used == ["Verify a backup...", "Restore full ROM...", "Make recovery zip..."]

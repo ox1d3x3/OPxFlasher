@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -470,15 +471,32 @@ class Sidebar(QFrame):
             item = QListWidgetItem(icons.tile_icon(icon), pages.tabText(i))
             item.setToolTip(pages.tabToolTip(i))
             self.nav.addItem(item)
+        self._actions: dict[int, QAction] = {}  # rows that do something instead of opening a page
         self.nav.currentRowChanged.connect(self._picked)
-        self.nav.itemClicked.connect(lambda item: self._picked(self.nav.row(item)))  # the lit row again: back to it
+        self.nav.itemClicked.connect(self._clicked)
         lay.addWidget(self.nav, 1)
         lay.addWidget(foot)
         pages.currentChanged.connect(self._sync)
         self._sync(pages.currentIndex())
 
+    def add_action(self, icon: str, action: QAction) -> None:
+        """A row below the pages that runs `action` on a click. It's never lit, and the arrow keys don't run it."""
+        item = QListWidgetItem(icons.tile_icon(icon), action.text())
+        item.setToolTip(action.toolTip())
+        item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+        self.nav.addItem(item)
+        self._actions[self.nav.row(item)] = action
+
+    def _clicked(self, item: QListWidgetItem) -> None:
+        row = self.nav.row(item)
+        self._picked(row)  # also the lit row again: back to its page
+        if row in self._actions:
+            self._actions[row].trigger()
+
     def _picked(self, row: int) -> None:
-        if row >= 0:
+        if row in self._actions:
+            self._sync(self.pages.currentIndex())  # the open page's row stays lit
+        elif row >= 0:
             self.pages.setCurrentIndex(self._index[row])
 
     def _sync(self, index: int) -> None:
