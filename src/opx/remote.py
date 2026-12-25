@@ -43,6 +43,39 @@ STATUS = {
     "memory": "head -n 3 /proc/meminfo",
     "uptime": "cat /proc/uptime",
 }
+# for the phone report (phonereport.py), matched exactly like STATUS. Each one lets only the named fields through, on
+# the phone: the whole answers have the battery's serial number, app names or camera users in them.
+_PSY, _OPLUS = "/sys/class/power_supply/battery", "/sys/class/oplus_chg"
+GAUGE_FILES = (
+    *(f"{_PSY}/{f}" for f in ("cycle_count", "charge_full", "charge_full_design", "current_now", "voltage_now")),
+    *(f"{_OPLUS}/battery/{f}" for f in (
+        "battery_soh", "battery_cc", "battery_fcc", "battery_qmax", "design_capacity", "battery_manu_date",
+        "battery_first_usage_date", "battery_type", "authenticate")),
+    f"{_OPLUS}/common/deep_dischg_counts",
+)
+REPORT = {
+    "health": "dumpsys android.hardware.health.IHealth/default | grep -oE '(batteryCycleCount|batteryFullChargeUah|"
+              "batteryFullChargeDesignCapacityUah|batteryStateOfHealth|batteryManufacturingDateSeconds|"
+              "batteryFirstUsageSeconds|eol|lifetimeA|lifetimeB): [0-9]+'",
+    "learned": "dumpsys batterystats --charged | grep -E '^ *(Estimated battery capacity|Last learned battery capacity|"
+               "Time on battery|Screen on): '",
+    "gauge": "grep -sH . " + " ".join(GAUGE_FILES),
+    "thermal": "dumpsys thermalservice | grep -E 'Thermal Status:|temperatures|cooling devices|Temperature.mValue='",
+    "swap": "grep -E '^Swap(Total|Free):' /proc/meminfo",
+    "cpu": "grep -sH . /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq",
+    "crashes": "dumpsys dropbox | grep -oE '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8} [A-Za-z_]+'",
+    "sensors": "dumpsys sensorservice | grep -oE 'type: +android[.]sensor[.][a-z_]+' | sort -u",
+    "cameras": "dumpsys media.camera | grep -E '^Number of camera devices: [0-9]+'",
+    "screen": "wm size; wm density; dumpsys display | grep -oE 'fps=[0-9.]+' | sort -u",
+    "selinux": "getenforce",
+}
+# what only root can read; wrapped in su -c '...', so without single quotes
+REPORT_ROOT = {
+    "gauge": REPORT["gauge"],
+    "storage": "grep -sH . /sys/bus/platform/devices/*ufs*/health_descriptor/life_time_estimation_a "
+               "/sys/bus/platform/devices/*ufs*/health_descriptor/life_time_estimation_b "
+               "/sys/bus/platform/devices/*ufs*/health_descriptor/eol_info",
+}
 
 
 class UnsafeCommand(ValueError):
@@ -65,7 +98,7 @@ def _assert_read_only(cmd: str) -> None:
     tokens = cmd.split()
     if not tokens:
         raise UnsafeCommand("empty command")
-    if cmd in ("uname -r", KERNEL_LOCK_COMMAND, *STATUS.values()):
+    if cmd in ("uname -r", KERNEL_LOCK_COMMAND, *STATUS.values(), *REPORT.values(), *REPORT_ROOT.values()):
         return
     if cmd in LOG_COMMANDS.values() or PSTORE_CAT_RE.match(cmd) or cmd == f"ls -1 {PSTORE_DIR}":
         return

@@ -29,6 +29,7 @@ opx partitions --all [--csv parts.csv]       # every partition with size, slot a
 opx backup --mode network|critical|full --out backups [--dry-run]
 opx verify backups/<folder>                  # re-check a backup offline
 opx unlock                                   # unlock the bootloader (ERASES the phone; asks 3 times)
+opx report [--save report.html]             # battery health, cycles, temperatures, storage, crashes ... read-only
 opx lock-check <official-ota.zip>            # is anything custom left? read-only, doesn't lock
                                              # exit code 0 nothing found, 1 not ready, 3 can't tell
 ```

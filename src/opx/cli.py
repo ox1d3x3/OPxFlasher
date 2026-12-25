@@ -187,6 +187,23 @@ def cmd_lock_check(args) -> int:
     return {lockcheck.NOTHING_FOUND: 0, lockcheck.NOT_READY: 1}.get(rep.verdict, 3)
 
 
+def cmd_report(args) -> int:
+    """Battery, temperatures, storage, crashes ... of the phone. 0: nothing serious, 1: something needs attention."""
+    from opx import phonereport
+
+    s = open_session(_pick_adb_serial(args.serial))
+    try:
+        rep = phonereport.read(s, progress=lambda what, _at, _of: print(f"Reading: {what}...") if what else None)
+        print("\n" + "\n".join(rep.lines()))
+        if args.save:
+            phonereport.save(rep, args.save)
+            print(f"\nSaved: {args.save}")
+    except (phonereport.ReportError, OSError) as e:
+        print(e)
+        return 2
+    return 1 if rep.tone == phonereport.BAD else 0
+
+
 def cmd_update(args) -> int:
     """Check for an update for the connected phone: its own variant, newer than it runs."""
     from opx import catalog, hardware, modemhold
@@ -1546,6 +1563,12 @@ def build_parser() -> argparse.ArgumentParser:
     lk.add_argument("rom", help="the official full OTA zip of the build the phone runs")
     lk.add_argument("--serial")
     lk.set_defaults(fn=cmd_lock_check)
+
+    ph = sub.add_parser("report", help="full phone report: battery health and charge cycles, temperatures, storage wear, "
+                                       "crashes, sensors ... (read-only; with root it reads more)")
+    ph.add_argument("--save", metavar="FILE", help="also save it, as .html or .txt (no serial number in it)")
+    ph.add_argument("-s", "--serial")
+    ph.set_defaults(fn=cmd_report)
 
     sub.add_parser("devices", help="list connected phones").set_defaults(fn=cmd_devices)
 

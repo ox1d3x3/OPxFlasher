@@ -181,6 +181,11 @@ def size(n: int) -> str:
     return f"{n / 1e9:.0f} GB" if n >= 1e10 else f"{n / 1e9:.1f} GB"
 
 
+def duration(seconds: int) -> str:
+    days, hours, minutes = seconds // 86400, seconds % 86400 // 3600, seconds % 3600 // 60
+    return f"{days} d {hours} h" if days else f"{hours} h {minutes} min" if hours else f"{minutes} min"
+
+
 def cards(s: Status) -> dict[str, tuple]:
     return {"battery": _battery(s.battery), "temperature": _temperature(s.battery), "network": _network(s),
             "storage": _room(s.storage, tr("storage")), "memory": _room(s.memory, tr("memory")),
@@ -223,9 +228,7 @@ def _room(room: tuple[int, int] | None, what: str) -> tuple:
 def _uptime(seconds: int | None) -> tuple:
     if seconds is None:
         return ("-",)
-    days, hours, minutes = seconds // 86400, seconds % 86400 // 3600, seconds % 3600 // 60
-    text = f"{days} d {hours} h" if days else f"{hours} h {minutes} min" if hours else f"{minutes} min"
-    return text, tr("since its last start")
+    return duration(seconds), tr("since its last start")
 
 
 def low_battery_text(b: Battery) -> str:

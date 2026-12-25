@@ -1705,7 +1705,7 @@ def test_gui_phone_picture_follows_the_phone(window, monkeypatch, fb_state):
 def test_gui_is_organised_by_task(window):
     app, win = window
     names = [win.tabs.tabText(i) for i in range(win.tabs.count())]
-    assert names == ["Phone", "Backup", "ROMs", "Flash ROM", "Root", "Flash image", "Signal / region", "Apps", "Diagnostics",
+    assert names == ["Phone", "Backup", "ROMs", "Flash ROM", "Root", "Flash image", "Signal / region", "Apps", "Phone report", "Diagnostics",
                      "Command Prompt",
                      "Official ROMs", "Verify ROM", "Build a full ROM", "Lock check"]
     assert all(win.tabs.tabToolTip(i) for i in range(win.tabs.count()))
@@ -2197,3 +2197,33 @@ def test_gui_fix_bootloader_fastboot(window, fb_state, monkeypatch, tmp_path):
     blocked = fbd.FixBootDialog(win, win.session.profile, "16", "PJZ110", "cn", win.session.adb)
     assert blocked.blocked and not blocked.get_btn.isEnabled()  # Android 16: nothing to fix
     blocked.close()
+
+
+def test_phone_report_page(window, tmp_path, adb_env):
+    app, win = window
+    page = win.report_page
+    win.tabs.setCurrentWidget(page)
+    assert page.check_btn.isEnabled() and page.save_btn.isHidden()
+    page.start()
+    assert page.running and win.busy and not page.stop_btn.isHidden()
+    settle(app)
+    assert not page.running and not win.busy and page.report.tone == "good"
+    from PySide6.QtWidgets import QLabel
+
+    shown = {w.text() for w in page.results.findChildren(QLabel)}
+    assert {"97%", "212", "45 °C", "Charge cycles"} <= shown
+    for name in ("r.html", "r.txt"):
+        page._save(path=str(tmp_path / name))
+        assert "FAKE0001" not in (tmp_path / name).read_text("utf-8")
+    page._copy()
+    assert "Charge cycles: 212" in QApplication.clipboard().text()
+    # a second look replaces the first; a stop, or a phone that can't be read, keeps what's there
+    (adb_env / "gauge-root.json").write_text(json.dumps({"/sys/class/oplus_chg/battery/battery_soh": "61"}))
+    page.start()
+    settle(app)
+    assert page.report.tone == "bad" and page.verdict.text() == "One thing needs attention: Battery health"
+    old = page.report
+    page.start()
+    page._stop()
+    settle(app)
+    assert page.report is old and "Stopped" in page.verdict.text() and page.check_btn.isEnabled()
