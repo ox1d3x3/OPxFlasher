@@ -116,3 +116,14 @@ def test_nobody_listening(monkeypatch):
     assert py("print('x')").run("devices").stdout.strip() == "x"
     p = py("pass").popen("push")
     assert isinstance(p, subprocess.Popen) and p.wait() == 0
+
+
+def test_a_command_is_over_when_it_ends(monkeypatch):
+    """At once, not at the next look every 50 ms; and also when a server it started keeps its output open."""
+    code = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(6)']); print('up')"
+    t = time.monotonic()
+    # (reading what's left has its own limit: the timeout)
+    assert tools.Tool("adb", prefix=[sys.executable, "-c", code]).run(timeout=2).stdout.strip() == "up"
+    assert time.monotonic() - t < 5
+    r = tools.Tool("adb", prefix=[sys.executable, "-c", "import time; time.sleep(9)"]).run(timeout=0.5)
+    assert r.returncode == 124

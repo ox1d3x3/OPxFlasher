@@ -29,11 +29,14 @@ def _own_settings(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(tools, "tested_fastboot_dir", lambda: tools.user_tools_dir().parent / "none-in-tests")
 
 FAKE = Path(__file__).with_name("fake_adb.py")
+FAKE_FASTBOOT = Path(__file__).with_name("fake_fastboot.py")
 
 
 def tool_cmd(*parts) -> str:
     """An OPX_ADB / OPX_FASTBOOT value that survives spaces in paths on both OSes."""
     parts = [str(p) for p in parts]
+    if parts[1:2] and parts[1] in (str(FAKE), str(FAKE_FASTBOOT)):
+        parts.insert(1, "-S")  # they need nothing that's installed: a third faster to start
     if os.name == "nt":
         return " ".join(f'"{p}"' for p in parts)
     return shlex.join(parts)
@@ -96,7 +99,7 @@ def fake_device(tmp_path, monkeypatch):
 
 @pytest.fixture
 def adb(fake_device):
-    return Tool("adb", prefix=[sys.executable, str(FAKE)])
+    return Tool("adb", prefix=[sys.executable, "-S", str(FAKE)])
 
 
 @pytest.fixture
@@ -107,7 +110,6 @@ def adb_env(fake_device, monkeypatch):
     return fake_device
 
 
-FAKE_FASTBOOT = Path(__file__).with_name("fake_fastboot.py")
 
 
 @pytest.fixture
@@ -133,4 +135,4 @@ def fb_state(fake_device, monkeypatch):
 
 @pytest.fixture
 def fastboot(fb_state):
-    return Tool("fastboot", prefix=[sys.executable, str(FAKE_FASTBOOT)])
+    return Tool("fastboot", prefix=[sys.executable, "-S", str(FAKE_FASTBOOT)])

@@ -21,7 +21,7 @@ classifiers = [
 [project.optional-dependencies]
 gui = ["PySide6-Essentials>=6.6"]
 zstd = ["zstandard>=0.21"]
-dev = ["pytest>=7", "PySide6-Essentials>=6.6"]
+dev = ["pytest>=7", "pytest-xdist>=3.6", "pytest-timeout>=2.3", "PySide6-Essentials>=6.6"]
 
 [project.scripts]
 opx = "opx.cli:main"

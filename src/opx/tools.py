@@ -271,7 +271,7 @@ class Tool:
             for t in readers:
                 t.start()
             try:
-                proc.wait(timeout=timeout)
+                _ended(proc, readers[0], deadline)
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
@@ -404,6 +404,15 @@ class _Watched(subprocess.Popen):
 
     def wait(self, timeout=None):
         return self._report(super().wait(timeout))
+
+
+def _ended(proc: subprocess.Popen, reader: threading.Thread, deadline: float) -> None:
+    """Wait for the command to end. Outside Windows, Popen.wait(timeout) looks only every 50 ms, which doubles the time
+    of a short command; its output ends at the same moment as the command, so that's what is waited for. Not only that:
+    an adb server it started can keep the output open after the command itself is gone."""
+    while os.name != "nt" and reader.is_alive() and proc.poll() is None and time.monotonic() < deadline:
+        reader.join(0.05)
+    proc.wait(timeout=max(0.001, deadline - time.monotonic()))
 
 
 def no_window() -> dict:
