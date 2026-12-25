@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from opx import __version__, lp, modemhold
+from opx import __version__, lp, modemhold, safefile
 from opx.catalog import has_version, version_tag
 from opx.flash import AVB_ORDER_LAST
 from opx.hardware import china_model, model_hint
@@ -642,10 +642,10 @@ def convert(rom: RomInfo, out_dir: Path, make_zip: bool = True, make_folder: boo
                 (building_folder / FULLROM_JSON).write_text(json.dumps(folder_manifest, indent=2), encoding="utf-8")
                 (building_folder / "SHA256SUMS").write_text(
                     "".join(f"{r['sha256']}  {r['file']}\n" for r in records), encoding="utf-8")
-                building_folder.rename(folder_out)
+                safefile.move(building_folder, folder_out, wait=60)
                 made["folder"] = folder_out
             if make_zip:
-                building_zip.rename(zip_out)
+                safefile.move(building_zip, zip_out, wait=60)
                 made["zip"] = zip_out
         except BaseException:
             stage("Deleting the unfinished files...")

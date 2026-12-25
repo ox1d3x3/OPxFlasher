@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from opx import safefile
 from opx.rom import payload as pl
 from opx.rom import sparse
 
@@ -467,7 +468,7 @@ def materialize(rom: RomInfo, name: str, target: Path,
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
-    partial.replace(target)
+    safefile.move(partial, target)
     return target
 
 

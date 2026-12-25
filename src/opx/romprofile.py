@@ -12,7 +12,7 @@ import threading
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from opx import settings
+from opx import safefile, settings
 
 NAME_MAX = 40
 _lock = threading.Lock()
@@ -46,7 +46,7 @@ def _store(data: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), "utf-8")
-    tmp.replace(p)
+    safefile.move(tmp, p)
 
 
 def clean_name(name: str) -> str:

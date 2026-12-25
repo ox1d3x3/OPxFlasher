@@ -7,6 +7,8 @@ import os
 import threading
 from pathlib import Path
 
+from opx import safefile
+
 _lock = threading.Lock()  # a flash or download thread and the window may save something at the same moment
 
 
@@ -46,6 +48,6 @@ def put(key: str, value) -> None:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(data, indent=2), "utf-8")
-        tmp.replace(p)
+        safefile.move(tmp, p, wait=2)
         global _read
         _read = ()

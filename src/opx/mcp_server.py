@@ -29,7 +29,7 @@ import sys
 import threading
 import time
 
-from opx import __version__, advice
+from opx import __version__, advice, safefile
 from opx import apps as ap
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -218,7 +218,7 @@ def save_preview(pid: str, entry: dict) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(data), "utf-8")
-    tmp.replace(f)
+    safefile.move(tmp, f)
 
 
 class Server:

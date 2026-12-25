@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from opx import safefile
 from opx.rom import protobuf as pb
 
 MAGIC = b"CrAU"
@@ -304,5 +305,5 @@ def extract(payload: Payload, name: str, out_path: Path, progress: Callable[[int
         if h.digest() != part.sha256:
             partial.unlink(missing_ok=True)
             raise PayloadError(f"{name}: extracted image does not match the payload's hash")
-    partial.replace(out_path)
+    safefile.move(partial, out_path)
     return out_path
