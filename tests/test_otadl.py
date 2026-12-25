@@ -258,6 +258,7 @@ def test_real_http_redirect_keeps_updater_headers(tmp_path, monkeypatch):
             self.end_headers()
             self.wfile.write(body)
 
+    monkeypatch.setattr("socket.getfqdn", lambda *_: "localhost")  # a Mac looks for that name for 35 seconds
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     monkeypatch.delenv("HTTP_PROXY", raising=False)
@@ -291,6 +292,7 @@ def test_cancel_doesnt_wait_for_a_server_that_went_quiet(tmp_path, monkeypatch):
             if end - start > 40_000:
                 quiet.wait(60)
 
+    monkeypatch.setattr("socket.getfqdn", lambda *_: "localhost")  # a Mac looks for that name for 35 seconds
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
