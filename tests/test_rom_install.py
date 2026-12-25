@@ -116,6 +116,19 @@ def test_installs_the_rom(rom_zip, tmp_path):
     assert (tmp_path / "rtmp" / "opx-install.result").read_text() == "ok\n"  # what OPxFlasher reads over adb
 
 
+LOGO = [" _____ _____     _____ _         _",
+        "|     |  _  |_ _|   __| |___ ___| |_ ___ ___",
+        "|  |  |   __|_'_|   __| | .'|_ -|   | -_|  _|",
+        "|_____|__|  |_,_|__|  |_|__,|___|_|_|___|_|"]
+
+
+def test_the_logo_is_the_same_in_both_installers_and_survives_any_echo():
+    for script in ("rom-install.sh", "update-binary.sh"):
+        text = (cv.SCRIPT.parent / script).read_text("utf-8")
+        assert "\n".join(f'ui "{x}"' for x in LOGO) in text, script
+    assert all(len(x) <= 45 and not set(x) & set("\\`$\"") for x in LOGO)
+
+
 def test_the_recovery_shows_what_the_zip_is(rom_zip, tmp_path):
     """The first lines on the phone's screen: the name, which ROM, what made the zip."""
     from opx import __version__, about
@@ -124,14 +137,15 @@ def test_the_recovery_shows_what_the_zip_is(rom_zip, tmp_path):
     phone = Phone(tmp_path, parts, props={"ro.serialno": "SECRET99"})
     code, out = phone.install(z)
     lines = out.splitlines()
-    assert code == 0 and lines[1].strip() == f"{about.APP} by {about.HANDLE}" and lines[4] == "Full ROM installer"
+    assert code == 0 and lines[6].strip() == f"{about.APP} by {about.HANDLE}" and lines[9] == "Full ROM installer"
+    assert lines[:4] == LOGO  # arrives as it is, spaces included
     head = lines[:lines.index(next(x for x in lines if x.startswith("- Phone")))]
     assert "Phone: OnePlus 13 PJZ110" in head
     assert any(x.startswith("ROM: ") and x.endswith(" CN") for x in head), head
     assert any(x.startswith(f"Made with: OPxFlasher {__version__}, ") for x in head)
     assert all(len(x) <= 60 and x.isascii() for x in head), head
     assert "SECRET99" not in out  # people post photos of this screen
-    assert (tmp_path / "rtmp" / "opx-install.log").read_text().startswith("=====")
+    assert (tmp_path / "rtmp" / "opx-install.log").read_text().splitlines()[:4] == LOGO
 
 
 def test_the_header_shows_even_when_the_zip_is_damaged(rom_zip, tmp_path):

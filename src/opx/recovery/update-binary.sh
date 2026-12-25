@@ -47,6 +47,13 @@ prop() { "$GETPROP" "$1" 2>/dev/null; }
 
 sha_of_entry() { unzip -p "$ZIP" "$1" 2>/dev/null | sha256sum | cut -d' ' -f1; }
 
+# the name in big letters. Plain characters only (no backslash, backtick or $): some recoveries' echo changes those.
+# 45 columns, so a recovery's screen fits it on one line
+ui " _____ _____     _____ _         _"
+ui "|     |  _  |_ _|   __| |___ ___| |_ ___ ___"
+ui "|  |  |   __|_'_|   __| | .'|_ -|   | -_|  _|"
+ui "|_____|__|  |_,_|__|  |_|__,|___|_|_|___|_|"
+ui " "
 ui "=============================="
 ui "  OPxFlasher by Ox1d3x3"
 ui "  AIO tool for OnePlus / OPPO"
