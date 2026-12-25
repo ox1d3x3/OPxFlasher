@@ -345,7 +345,15 @@ def aera(args: list[str]) -> int | None:
             return 1
         if os.environ.get("FAKE_PUSH_CORRUPT"):
             data = data[:-1] + bytes([data[-1] ^ 1])
-        dst.write_bytes(data)
+        for _ in range(30):
+            try:
+                dst.write_bytes(data)
+                break
+            except PermissionError:  # Windows: the copy just deleted is still held (a virus scanner); no phone does that
+                time.sleep(0.1)
+        else:
+            sys.stderr.write(f"adb: error: this PC keeps {dst} locked\n")
+            return 1
         return 0
     if args[:1] == ["pull"] and args[1].startswith("/tmp/"):
         f = phone_file(args[1])
