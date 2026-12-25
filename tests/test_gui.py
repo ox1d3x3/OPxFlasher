@@ -776,7 +776,7 @@ def test_gui_apps_tab(window, monkeypatch, tmp_path):
 
     tab.search.setText("systemui")  # locked: can't be removed
     tab.table.selectRow(0)
-    assert "Locked" in tab.table.item(0, 1).text() and not tab.remove_btn.isEnabled()
+    assert "Locked" in tab.table.item(0, 2).text() and not tab.remove_btn.isEnabled()
 
     tab.search.setText("heytap")
     tab.table.selectRow(0)
@@ -785,7 +785,7 @@ def test_gui_apps_tab(window, monkeypatch, tmp_path):
     tab.remove_selected()
     settle(app)
     assert json.loads((phone / "packages.json").read_text())["com.heytap.browser"]["removed"]
-    assert "by OPxFlasher" in tab.table.item(0, 1).text()
+    assert "by OPxFlasher" in tab.table.item(0, 2).text()
     assert tab.restore_all_btn.isEnabled()
 
     out = tmp_path / "mine.txt"
@@ -805,15 +805,26 @@ def test_gui_apps_tab(window, monkeypatch, tmp_path):
     state = json.loads((phone / "packages.json").read_text())
     assert state["com.oplus.games"]["removed"] and not state["com.android.settings"]["removed"]
 
-    # built-in lists: one menu entry per shipped list; using one removes what's on the phone
-    titles = [a.text() for a in tab.builtin_btn.menu().actions()]
-    assert "ColorOS 16 CN: Recommended" in titles and tab.builtin_btn.isEnabled()
-    rec = next(a for a in tab.builtin_btn.menu().actions() if a.text() == "ColorOS 16 CN: Recommended")
-    assert "Minimal plus" in rec.toolTip()
+    # built-in lists: this phone's own first, the other system's in a menu below; one opens for a look first
+    from opx.gui import recommend_dialog
+
+    acts = tab.builtin_btn.menu().actions()
+    assert acts[0].text() == "ColorOS (China)" and acts[-1].menu().title().startswith("OxygenOS")
+    rec = next(a for a in acts if a.text() == "Recommended")
+    assert "Minimal plus" in rec.toolTip() and tab.builtin_btn.isEnabled()
     tab.restore_all()
     settle(app)
+    seen = []
+
+    def look(dlg):
+        seen.append([(p.package, p.reason) for p in dlg.planned])
+        return recommend_dialog.RecommendDialog.Accepted
+
+    monkeypatch.setattr(recommend_dialog.RecommendDialog, "exec", look)
     rec.trigger()
     settle(app)
+    assert ("com.heytap.browser", "Browser: HeyTap browser with news feed") in seen[0]
+    assert all(p in state for p, _ in seen[0])  # only what's on this phone
     state = json.loads((phone / "packages.json").read_text())
     assert state["com.heytap.browser"]["removed"] and not state["com.android.systemui"]["removed"]
 

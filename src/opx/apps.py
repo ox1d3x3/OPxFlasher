@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from opx import safefile
+from opx import debloatlists, safefile
 from opx.tools import Tool
 
 PKG_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$")
@@ -98,7 +98,7 @@ def keep_reason(package: str, extra_keep: list[str] | None = None) -> str:
             hit = package == pattern
         if hit:
             return "Needed by this phone (device profile)"
-    return ""
+    return "On the protected list" if debloatlists.is_protected(package) else ""
 
 
 def _packages(adb: Tool, flags: str) -> set[str]:
@@ -290,16 +290,10 @@ def restore(adb: Tool, serial: str, package: str) -> None:
     _save_undo(serial, [p for p in removed_by_us(serial) if p != package])
 
 
-BUILTIN_LISTS = Path(__file__).parent / "debloat"
-
-
-def builtin_lists() -> list[tuple[str, str, Path]]:
-    """The lists that ship with OPxFlasher: (title, one-line description, path)."""
-    out = []
-    for f in sorted(BUILTIN_LISTS.glob("*.txt")):
-        head = [ln[1:].strip() for ln in f.read_text("utf-8").splitlines()[:2] if ln.startswith("#")]
-        out.append((head[0] if head else f.stem, head[1] if len(head) > 1 else "", f))
-    return out
+def recommended(built_in: debloatlists.BuiltinList) -> list[Recommendation]:
+    """A built-in list the way an imported one looks. The apps to be careful with are there, but not ticked."""
+    return [Recommendation(e.package, "aggressive" if e.careful else "safe", f"{e.name}: {e.what}")
+            for e in built_in.entries]
 
 
 def read_list(path: Path) -> list[str]:

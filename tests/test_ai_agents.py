@@ -57,10 +57,9 @@ def packages(out: dict) -> set[str]:
 
 def test_every_app_in_our_lists_says_what_it_is():
     cat = advice.catalog()
-    assert len(cat) > 150
-    for p, k in cat.items():
+    assert len(cat) > 220 and set(cat) == set(advice.catalog("glo"))  # the same apps are known, the advice differs
+    for p, k in (*cat.items(), *advice.catalog("glo").items()):
         assert k.name != p and k.what and k.category, p
-        assert k.level or k.groups, p
     assert cat["com.opos.ads"].level == "safe" and cat["com.oplus.games"].caution
 
 
@@ -278,7 +277,20 @@ def test_a_phone_that_doesnt_answer_is_not_a_yes(adb, coloros, monkeypatch):
     monkeypatch.setenv("FAKE_SILENT", "1")
     srv = mcp.Server(adb)
     out = call(srv, "debloat_start")
-    assert "keyboard" in out["not_checked"] and "drafts" in out["about_the_lists"]
+    assert "keyboard" in out["not_checked"] and "may not fit" in out["about_the_lists"]
+
+
+def test_a_global_phone_gets_the_global_list(adb, coloros, fake_device):
+    f = fake_device / "props.json"
+    f.write_text(json.dumps({**json.loads(f.read_text()), "ro.build.display.id": "CPH2653_17.0.1.202(EX01)",
+                             "ro.build.version.oplusrom": "V17.0.0"}))
+    srv = mcp.Server(adb)
+    out = call(srv, "debloat_start", include=["china_apps"])
+    assert "Global" in out["about_the_lists"] and "may not fit" not in out["about_the_lists"]
+    got = packages(out)
+    assert {"com.oplus.contentportal", "com.facebook.services"} <= got and "com.oppo.market" not in got
+    assert any(a.startswith("com.taobao.taobao") for a in [*got, *out.get("ask_first", [])])
+    assert "System Update" in call(srv, "explain_apps", packages=["com.oplus.ota"])["apps"]["com.oplus.ota"]["about"]
     out = call(srv, "debloat_preview", packages=["com.oplus.unknown2.service", "com.opos.ads"])
     assert len(out["will_remove"]) == 1 and "didn't say" in out["not_removed"]["com.oplus.unknown2.service"]
 

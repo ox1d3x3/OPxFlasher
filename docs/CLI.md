@@ -93,7 +93,8 @@ opx root unroot --work opx-root-<model>-<time> --backup backups/<folder>
 
 ```sh
 opx apps list [--removed] [--search heytap]
-opx apps remove <package>... | --from debloat.txt [-y]
+opx apps lists                               # the built-in debloat lists (China and Global systems)
+opx apps remove <package>... | --from debloat.txt | --list rec [--careful] [-y]
 opx apps restore <package>... | --all
 opx apps export debloat.txt                  # what OPxFlasher removed on this phone
 

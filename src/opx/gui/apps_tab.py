@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from opx import advice, debloatlists
 from opx import apps as ap
 from opx.gui import theme
 from opx.gui.boxes import QCheckBox
@@ -70,7 +71,7 @@ class AppsTab(QWidget):
 
         row = QHBoxLayout()
         self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Search package names"))
+        self.search.setPlaceholderText(tr("Search names, packages and what they do"))
         self.search.textChanged.connect(self._fill)
         row.addWidget(self.search, 1)
         self.only_removed = QCheckBox(tr("Only removed"))
@@ -81,11 +82,12 @@ class AppsTab(QWidget):
         row.addWidget(self.load_btn)
         layout.addLayout(row)
 
-        self.table = QTableWidget(0, 2)
+        self.table = QTableWidget(0, 3)
         theme.table(self.table)
-        self.table.setHorizontalHeaderLabels([tr("Package"), tr("State")])
+        self.table.setHorizontalHeaderLabels([tr("Package"), tr("What it is"), tr("State")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self.refresh_buttons)
@@ -102,15 +104,11 @@ class AppsTab(QWidget):
         self.import_btn.setToolTip(tr("Remove the apps in a shared debloat list (one package per line)"))
         self.import_btn.clicked.connect(lambda: self.remove_from_list())
         self.builtin_btn = QPushButton(tr("Built-in lists"))
-        self.builtin_btn.setToolTip(tr("Debloat lists that come with OPxFlasher (drafts, reversible)"))
-        menu = QMenu(self.builtin_btn)
-        for title, about, path in ap.builtin_lists():
-            act = menu.addAction(title)
-            act.setToolTip(about)
-            act.setStatusTip(about)
-            act.triggered.connect(lambda _=False, p=path: self.remove_from_list(p))
-        menu.setToolTipsVisible(True)
-        self.builtin_btn.setMenu(menu)
+        self.builtin_btn.setToolTip(tr("OP Debloater's lists for the system on this phone: look through one, then remove"))
+        self.lists_menu = QMenu(self.builtin_btn)
+        self.lists_menu.setToolTipsVisible(True)
+        self.builtin_btn.setMenu(self.lists_menu)
+        self.lists_for = ""  # "cn" or "glo", as the phone's system is
         self.export_btn = QPushButton(tr("Save my list..."))
         self.export_btn.setToolTip(tr("Save what you removed as a list to share or reuse"))
         self.export_btn.clicked.connect(self.export_list)
@@ -139,6 +137,43 @@ class AppsTab(QWidget):
         layout.addWidget(self.status)
         self.refresh_buttons()
 
+    # --- the built-in lists ------------------------------------------------------
+
+    def _rom(self) -> str:
+        return debloatlists.rom_of(self.win.session.props) if self.win.session else "glo"
+
+    def _offer_lists(self, rom: str) -> None:
+        """This system's lists first, the other's below in a menu of their own."""
+        if self.lists_for == rom:
+            return
+        self.lists_for = rom
+        self.lists_menu.clear()
+        for r in sorted(debloatlists.ROMS, key=lambda r: r != rom):
+            name = debloatlists.ROMS[r]
+            if r == rom:
+                self.lists_menu.addSection(name)
+                menu = self.lists_menu
+            else:
+                self.lists_menu.addSeparator()
+                menu = self.lists_menu.addMenu(name)
+                menu.setToolTipsVisible(True)
+            for built_in in debloatlists.builtin(r):
+                act = menu.addAction(built_in.title)
+                act.setToolTip(built_in.about)
+                act.setStatusTip(built_in.about)
+                act.triggered.connect(lambda _=False, b=built_in: self.open_list(b))
+
+    def open_list(self, built_in: debloatlists.BuiltinList) -> None:
+        """What each app in it is, and whether it would go: nothing is removed before Remove is pressed."""
+        planned = [p for p in ap.plan_recommendations(ap.recommended(built_in), self.apps) if p.status != "not installed"]
+        title = f"{built_in.title}: {debloatlists.ROMS[built_in.rom]}"
+        if not any(p.removable for p in planned):
+            QMessageBox.information(self, title, tr(
+                "None of the system apps on this phone is left to remove with this list. Apps you can uninstall on the "
+                "phone itself aren't in it."))
+            return
+        self._review(planned, title, built_in.title, f"list: {title}")
+
     # --- state -----------------------------------------------------------------
 
     def _live(self) -> bool:
@@ -146,6 +181,7 @@ class AppsTab(QWidget):
 
     def refresh_buttons(self) -> None:
         live = self._live()
+        self._offer_lists(self._rom())
         current = getattr(self.win.session, "serial", None)
         if self.apps and self.loaded_for != current and current is not None:
             self.apps, self.by_name, self.loaded_for = [], {}, None  # another phone: its list is stale
@@ -177,7 +213,9 @@ class AppsTab(QWidget):
     def _fill(self) -> None:
         text = self.search.text().strip().lower()
         mine = set(ap.removed_by_us(self.win.session.serial)) if self.win.session else set()
-        shown = [a for a in self.apps if (not text or text in a.package.lower())
+        known = advice.catalog(self._rom())
+        about = {a.package: f"{k.name}: {k.what}" for a in self.apps if (k := known.get(a.package))}
+        shown = [a for a in self.apps if (not text or text in f"{a.package} {about.get(a.package, '')}".lower())
                  and (not self.only_removed.isChecked() or a.removed)]
         self.table.setRowCount(len(shown))
         for r, a in enumerate(shown):
@@ -192,8 +230,11 @@ class AppsTab(QWidget):
             st = QTableWidgetItem(state)
             if a.removed:
                 st.setForeground(Qt.gray)
-            self.table.setItem(r, 0, name)
-            self.table.setItem(r, 1, st)
+            what = QTableWidgetItem(about.get(a.package, ""))
+            what.setToolTip(what.text() + ("\n" + tr("Be careful: some people need it.") if a.package in known
+                                           and known[a.package].caution else ""))
+            for column, item in enumerate((name, what, st)):
+                self.table.setItem(r, column, item)
         self.refresh_buttons()
 
     # --- actions ----------------------------------------------------------------
@@ -345,8 +386,6 @@ class AppsTab(QWidget):
         self.win.run_job(Job(_scan_all, s.adb, s.profile.keep_apps), done, self._failed)
 
     def import_recommendations(self, path: Path | str | None = None) -> None:
-        from opx.gui.recommend_dialog import RecommendDialog
-
         if not path:
             path, _ = QFileDialog.getOpenFileName(self, tr("Choose recommendations"), "",
                                                   "Recommendations (*.json *.txt);;All files (*)")
@@ -360,15 +399,19 @@ class AppsTab(QWidget):
         if not recs:
             QMessageBox.information(self, tr("Apps"), tr("No apps in that file."))
             return
-        from opx.gui.recommend_dialog import OP_DEBLOATER
+        self._review(ap.plan_recommendations(recs, self.apps), Path(path).name, Path(path).stem,
+                     f"recommendations: {Path(path).name}")
 
-        planned = ap.plan_recommendations(recs, self.apps)
-        dlg = RecommendDialog(self, planned, Path(path).name)
-        result = dlg.exec()
+    def _review(self, planned: list[ap.Planned], title: str, label: str, source: str) -> None:
+        from opx.gui.recommend_dialog import OP_DEBLOATER, RecommendDialog
+
+        dlg = RecommendDialog(self, planned, title)
+        result, ticked = dlg.exec(), dlg.ticked()
+        dlg.deleteLater()
         if result == OP_DEBLOATER:
-            self.send_to_op_debloater(dlg.ticked(), Path(path).stem)
+            self.send_to_op_debloater(ticked, label)
         elif result == RecommendDialog.Accepted:
-            self._apply_run(dlg.ticked(), f"recommendations: {Path(path).name}")
+            self._apply_run(ticked, source)
 
     def send_to_op_debloater(self, packages: list[str], label: str) -> None:
         """Rooted phones: the OP Debloater module removes them (systemless, its own undo, re-apply after OTA)."""

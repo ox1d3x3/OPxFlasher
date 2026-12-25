@@ -1,0 +1,22 @@
+# Apps China ROMs of OPPO / OnePlus come with, beyond OP Debloater's list. Ordinary apps: nothing depends on them.
+# Sources: community lists, incl. aiy365/oneplus-coloros-debloat (MIT). Same format as catalog-cn.tsv.
+com.ss.android.ugc.aweme|safe|China apps|cnpre|Douyin|Short videos (the Chinese TikTok)
+com.ss.android.article.news|safe|China apps|cnpre|Toutiao|News feed
+com.smile.gifmaker|safe|China apps|cnpre|Kuaishou|Short videos
+com.sina.weibo|safe|China apps|cnpre|Weibo|Social network
+com.xingin.xhs|safe|China apps|cnpre|Xiaohongshu (RED)|Lifestyle posts and shopping
+com.zhihu.android|safe|China apps|cnpre|Zhihu|Questions and answers
+com.jingdong.app.mall|safe|China apps|cnpre|JD|Online shopping
+com.sankuai.meituan|safe|China apps|cnpre|Meituan|Food delivery and bookings
+com.xunmeng.pinduoduo|safe|China apps|cnpre|Pinduoduo|Online shopping
+com.baidu.BaiduMap|safe|China apps|cnpre|Baidu Maps|Maps for China
+com.baidu.searchbox|safe|China apps|cnpre|Baidu|Search and news feed
+com.youku.phone|safe|China apps|cnpre|Youku|Video streaming
+com.UCMobile|safe|China apps|cnpre|UC Browser|Browser with a news feed
+com.ximalaya.ting.android|safe|China apps|cnpre|Himalaya|Audiobooks and podcasts
+com.dragon.read|safe|China apps|cnpre|Fanqie Novel|E-books
+com.tongcheng.android|safe|China apps|cnpre|Tongcheng Travel|Travel bookings
+com.oneplus.member|safe|China apps|cnpre|OnePlus Membership|Membership and rewards
+com.oppo.store|safe|China apps|cnpre|OPPO / OnePlus Store|Shop app
+com.oplus.play|safe|China apps|cnpre|Instant Games|Games that play without installing
+com.oplus.tips|safe|China apps|cnpre|Tips|Tips on using the phone
