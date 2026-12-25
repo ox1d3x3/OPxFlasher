@@ -39,6 +39,7 @@ from pathlib import Path
 
 from opx import __version__, lp
 from opx.restore import RestoreError, backup_as_rom, manifest_of
+from opx.zipheader import info_lines, made_with
 
 Progress = Callable[[str, int, int], None]  # (what, done, total)
 
@@ -218,6 +219,8 @@ def _build_script_zip(folder, out_dir, manifest, facts, physical, super_file, bo
     done = 0
     lines = [f"serial {serial}", f"slot {slot}", f"model {shown(facts.get('model'))}",
              f"build {shown(facts.get('build'))}", f"chunk {chunk}", f"supersize {super_size}"]
+    lines += info_lines(("Phone", facts.get("model")), ("Backup of", facts.get("build")), ("Slot", slot.strip("_").upper()),
+                        made_with())
     lines += [f"board {b}" for b in boards]
     sums: list[str] = []
 

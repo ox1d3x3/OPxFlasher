@@ -46,6 +46,7 @@ from opx.rom.ota import (
     materialize,
     sha256_file,
 )
+from opx.zipheader import info_lines, made_with
 
 CHUNK = 1 << 30
 FORMAT = "opxflasher-fullrom"
@@ -682,9 +683,24 @@ def _add_parts(zf: zipfile.ZipFile, path: Path, item: Item, chunk: int, tick) ->
     return parts
 
 
+def _about_zip(rom: RomInfo, p: Plan) -> list[tuple[str, str]]:
+    """What the recovery shows at the start: which ROM, what the phone keeps, what made the zip."""
+    prof, region = phone_profile(rom), region_code(rom)
+    known = prof is not None and prof.id != "oplus-generic"
+    version = rom_version_tag(rom).replace("-", ".") or modemhold.dotted(modemhold.rom_version(rom) or ())
+    keeps = [name for name, on in (("custom recovery", p.recovery_kept), ("boot logo", p.logo_kept),
+                                   ("modem", p.modem_kept), ("fastboot files (China hardware)", p.cn_kept)) if on]
+    return [("Phone", f"{prof.name if known else ''} {rom.product}"),
+            ("ROM", (f"{version} {region}" if version else f"{rom.build_incremental or 'version not known'} {region}")),
+            ("Android", rom.android), ("Security patch", rom.security_patch),
+            ("Changes region", f"yes, for {p.ready['model'] or 'one phone'} only" if p.ready else ""),
+            ("Your phone keeps its", ", ".join(keeps)), made_with()]
+
+
 def _install_list(rom: RomInfo, p: Plan, records: list[dict], chunk: int) -> str:
     meta = rom.metadata
     lines = [f"product {rom.product}", f"device {rom.codename}", f"chunk {chunk}"]
+    lines += info_lines(*_about_zip(rom, p))
     lines += [f"board {b}" for b in p.boards]
     if meta.get("post-timestamp", "").isdigit():
         lines.append(f"timestamp {meta['post-timestamp']}")

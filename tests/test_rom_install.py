@@ -116,6 +116,39 @@ def test_installs_the_rom(rom_zip, tmp_path):
     assert (tmp_path / "rtmp" / "opx-install.result").read_text() == "ok\n"  # what OPxFlasher reads over adb
 
 
+def test_the_recovery_shows_what_the_zip_is(rom_zip, tmp_path):
+    """The first lines on the phone's screen: the name, which ROM, what made the zip."""
+    from opx import __version__, about
+
+    z, parts = rom_zip
+    phone = Phone(tmp_path, parts, props={"ro.serialno": "SECRET99"})
+    code, out = phone.install(z)
+    lines = out.splitlines()
+    assert code == 0 and lines[1].strip() == f"{about.APP} by {about.HANDLE}" and lines[4] == "Full ROM installer"
+    head = lines[:lines.index(next(x for x in lines if x.startswith("- Phone")))]
+    assert "Phone: OnePlus 13 PJZ110" in head
+    assert any(x.startswith("ROM: ") and x.endswith(" CN") for x in head), head
+    assert any(x.startswith(f"Made with: OPxFlasher {__version__}, ") for x in head)
+    assert all(len(x) <= 60 and x.isascii() for x in head), head
+    assert "SECRET99" not in out  # people post photos of this screen
+    assert (tmp_path / "rtmp" / "opx-install.log").read_text().startswith("=====")
+
+
+def test_the_header_shows_even_when_the_zip_is_damaged(rom_zip, tmp_path):
+    z, parts = rom_zip
+    bad = tmp_path / "bad.zip"
+    with zipfile.ZipFile(z) as a, zipfile.ZipFile(bad, "w") as b:
+        b.writestr("META-INF/com/google/android/update-binary", a.read("META-INF/com/google/android/update-binary"))
+    code, out = Phone(tmp_path, parts).install(bad)
+    assert code != 0 and "OPxFlasher by Ox1d3x3" in out and "no ROM list" in out
+
+
+def test_info_lines_are_plain_text():
+    from opx.zipheader import info_lines
+
+    assert info_lines(("ROM", "17.0 `id` $(x) \\n é"), ("None", ""), ("Slot", None)) == ["info ROM: 17.0 id (x) n"]
+
+
 def test_reinstalling_the_same_build_is_fine(rom_zip, tmp_path):
     z, parts = rom_zip
     phone = Phone(tmp_path, parts, installed={"ro.system.build.date.utc": "1790000000"})

@@ -127,8 +127,11 @@ blocks() { # name size -> "MiB sectors"
 mib_of() { blocks "$1" "$2" | cut -d' ' -f1; }
 sectors_of() { blocks "$1" "$2" | cut -d' ' -f2; }
 
-ui "OPxFlasher full ROM installer"
-ui "-----------------------------"
+ui "=============================="
+ui "  OPxFlasher by Ox1d3x3"
+ui "  AIO tool for OnePlus / OPPO"
+ui "=============================="
+ui "Full ROM installer"
 
 for tool in unzip sha256sum dd cut head sed grep tr; do
   command -v "$tool" >/dev/null 2>&1 || abort "This recovery has no '$tool'. Use OrangeFox, or flash from the PC."
@@ -148,7 +151,11 @@ ROM_PATCH=$(value patch)
 ROM_FP=$(value fingerprint)
 READY_SERIAL=$(sed -n 's/^ready serial //p' "$TMP/list" | head -n 1)
 READY_MODEL=$(sed -n 's/^ready model //p' "$TMP/list" | head -n 1)
-ui "ROM: $PRODUCT $BUILD"
+ui " "
+# what this zip is and what made it (worked out on the PC)
+sed -n 's/^info //p' "$TMP/list" > "$TMP/info"
+while read -r line; do ui "$line"; done < "$TMP/info"
+ui " "
 if [ -n "$READY_SERIAL" ]; then
   have_serial=$(prop ro.serialno)
   [ -n "$have_serial" ] || have_serial=$(prop ro.boot.serialno)
@@ -205,6 +212,10 @@ else
 fi
 [ -s "$TMP/installed.prop" ] || abort "Can't read the installed Android's build, so a downgrade can't be ruled out. Flash from the PC with OPxFlasher instead."
 
+# the version the phone runs now, like 17.0.1.202 ("" when its build data doesn't say)
+runs=$(sed -n 's/^ro\.build\.display\.[a-z_.]*=.*_\([0-9]\{1,3\}\.[0-9]\{1,3\}\.[0-9]\{1,3\}\.[0-9]\{1,4\}\)(.*/\1/p' "$TMP/installed.prop" | head -n 1)
+[ -z "$runs" ] || ui "- The phone runs $runs now"
+
 generic() { case "$(echo "$1" | cut -d/ -f1 | tr 'A-Z' 'a-z')" in qti|qcom|android|generic|mediatek|mtk|unisoc|sprd|aosp|"") return 0 ;; esac
   # OPPO's shared images (ColorOS / OxygenOS 17: system, system_ext, product ...) carry the generic product
   # "ossi" (also qssi / mssi), not the phone's model: they say nothing about the variant
@@ -257,7 +268,6 @@ if [ -n "$MODEM_MIN" ]; then
   MODEM_TS=$(value keepmodem | cut -d' ' -f2)
   too_old="This zip keeps the phone's modem, which must be from $MODEM_MIN or newer. Install $MODEM_MIN first."
   [ -z "$REGION_CHANGE" ] || abort "This zip keeps the phone's modem, which can't stay when changing region."
-  runs=$(sed -n 's/^ro\.build\.display\.[a-z_.]*=.*_\([0-9]\{1,3\}\.[0-9]\{1,3\}\.[0-9]\{1,3\}\.[0-9]\{1,4\}\)(.*/\1/p' "$TMP/installed.prop" | head -n 1)
   if [ -n "$runs" ]; then
     lo=""
     for n in 1 2 3 4; do
