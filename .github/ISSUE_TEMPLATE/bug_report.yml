@@ -39,4 +39,4 @@ body:
     id: logs
     attributes:
       label: Log
-      description: Drag in the zip from **Export log...** (serials are hidden). For boot problems, also the zip from **Diagnostics → Save phone logs...**.
+      description: Drag in the zip from **Export log...** (serials, addresses and Wi-Fi names are hidden). For boot problems, also the zip from **Diagnostics → Save phone logs...**.

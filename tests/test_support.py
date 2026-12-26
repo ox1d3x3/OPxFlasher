@@ -48,6 +48,38 @@ def test_export_log_hides_serials(tmp_path):
         assert "journals/flash-1-journal.json" in z.namelist()
 
 
+@pytest.mark.parametrize("text, gone", [
+    ('ssid: "MyHome5G" x MyHome5G,', "MyHome5G"), ("mWifiInfo SSID=\"Smith's\" ok", "Smith's"),
+    ("account jane.doe+x@mail.example.com:", "jane.doe"), ("BSSID 3c:5a:b4:01:02:0F on", "01:02:0F"),
+    ("addr 2001:db8:85a3::8a2e:370:7334 up", "370:7334"), ("from +61412345678 sms", "61412345678"),
+    ("imei 490154203237518 ok", "490154203237518"), ("iccid 8961012345678901234 ok", "8961012345678901234"),
+    ("imsi 505031234567890 ok", "505031234567890")])
+def test_what_tells_who_the_owner_is_goes(text, gone):
+    out = sp.scrub(text, [], ["50503"])
+    assert gone not in out and "<" in out and sp.scrub(out, [], ["50503"]) == out
+
+
+def test_the_rest_of_a_log_stays():
+    log = ("12-26 09:04:36.717  4129  5039 D X: a=1.234567890123456 t=1796714816123 n=123456789012345\n"
+           "SSID: <unknown ssid>, wifi 12:34:56 build 17.0.2.300 pkg com.oplus.x@1.0-service 0@com.google.android.gm u:r:init:s0 +19h15m41s\n"
+           "sha 591ddb8b00000000000000000000000000000000 0x121a391e216 uuid f683e44a-f474-ff3e-d65f-d4b2634a7cc7\n")
+    assert sp.scrub(log, ["FAKE0001"], ["50503"]) == log
+
+
+def test_export_has_the_report_and_no_user_name(tmp_path, monkeypatch):
+    from pathlib import PureWindowsPath
+
+    monkeypatch.setattr(sp.Path, "home", lambda: PureWindowsPath("C:\\Users\\Jane"))
+    j = tmp_path / "flash-1" / "journal.json"
+    j.parent.mkdir()
+    j.write_text(json.dumps({"rom_path": "C:\\Users\\Jane\\roms", "other": "C:/Users/Jane/x"}))
+    out = sp.export_log(tmp_path / "log.zip", "saved C:\\Users\\Jane\\a.zip", {}, [], [j], report="Battery health: 97%")
+    with zipfile.ZipFile(out) as z:
+        assert z.read("phone-report.txt") == b"Battery health: 97%"
+        assert "Jane" not in "".join(z.read(n).decode() for n in z.namelist())
+        assert json.loads(z.read("journals/flash-1-journal.json"))["rom_path"] == "~\\roms"
+
+
 @pytest.mark.parametrize("a,b", [
     ("0.7.0-rc.1", "0.7.0-rc.2"), ("0.7.0-rc.9", "0.7.0"), ("0.6.0", "0.7.0-rc.1"), ("v0.7.0", "0.7.1-rc.1"),
 ])

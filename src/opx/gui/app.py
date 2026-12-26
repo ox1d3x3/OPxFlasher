@@ -907,8 +907,11 @@ class MainWindow(QMainWindow):
         serials = [d.serial for d in self.devices] + [facts.get("serial", "")]
         root = Path(self.out_edit.text()).expanduser()
         journals = sorted(root.glob("*/journal.json"), key=lambda p: p.stat().st_mtime)[-3:] if root.is_dir() else []
-        out = support.export_log(Path(path), self.log.toPlainText(), facts, serials, journals, terminal=feed().text())
-        self.say(f"Log saved to {out} (serial numbers hidden). Attach it to a GitHub issue.")
+        report = self.report_page.report
+        out = support.export_log(Path(path), self.log.toPlainText(), facts, serials, journals, terminal=feed().text(),
+                                 report="\n".join(report.lines()) if report else "",
+                                 networks=support.operators(self.session.props) if self.session else [])
+        self.say(f"Log saved to {out} (serial numbers, addresses and Wi-Fi names hidden). Attach it to a GitHub issue.")
 
     def check_updates(self) -> None:
         self.update_act.setEnabled(False)

@@ -210,7 +210,7 @@ backup, root, signal restore and debloat on 17 come before the final 0.8.0.
 ## Contributing
 
 Bug reports, device profiles, translations and debloat lists are all welcome. When reporting a
-problem, attach the zip from **Export log...** (serial numbers are hidden). See
+problem, attach the zip from **Export log...** (serial numbers, addresses and Wi-Fi names are hidden). See
 [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup.
 
 ## Developer
