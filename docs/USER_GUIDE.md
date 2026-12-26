@@ -987,7 +987,8 @@ needs the phone in Android with USB debugging on, works **with and without root*
 - **Battery health** comes from the battery's own meter when the phone gives it out, else from Android's health service,
   else from a full charge now compared with new. A value with **~** is Android's own estimate from your last charges. Below
   80% a phone runs clearly shorter than when it was new; below 70% think about a new battery.
-- **Without root** some phones keep a few values back. The report then says at the end which ones root would add. What a
+- **Without root** some phones keep a few values back (a OnePlus 13 on 17.0.2.300 gives charge cycles and storage wear
+  only with root, and battery health as an estimate). The report then says at the end which ones root would add. What a
   phone doesn't tell at all is left out, never guessed.
 - **Save report...** makes a web page (or a text file) to keep, print or send; **Copy as text** is for a chat. There's no
   serial number, IMEI, phone number, Wi-Fi name or app name in it.
@@ -1004,7 +1005,9 @@ needs the phone in Android with USB debugging on, works **with and without root*
 
 - **Save phone logs...** (`opx logs`): Android log, kernel log and the log of the last crash or
   unexpected reboot (`/sys/fs/pstore`), plus the phone's properties, in one zip for a bug report.
-  Serial numbers are hidden. Kernel and crash logs need root.
+  Serial numbers, Wi-Fi names, e-mail and hardware addresses, phone, IMEI and SIM numbers are hidden.
+  App names and what apps logged stay in: look through it before you post it in public. Kernel and
+  crash logs need root.
 - **Known problems:** after saving, and with **Read a logs zip...** (`opx logs --read <zip>`) for
   logs saved earlier, OPxFlasher looks for well-known messages and says what they usually mean:
   kernel panic, verified boot / dm-verity rejecting a partition, system partitions or `/data`
@@ -1077,7 +1080,8 @@ needs the phone in Android with USB debugging on, works **with and without root*
   with the same `adb` and `fastboot` on its PATH, for that window only and not as administrator. **Nothing is checked
   there.** It won't open while OPxFlasher is writing to the phone; don't use one that's open already then.
 - **Export log...** (next to the terminal): saves the log, the terminal, app/OS versions, phone details and the
-  last flash journals as a zip for a GitHub issue. Serial numbers are hidden.
+  last flash journals and the last phone report as a zip for a GitHub issue. Serial numbers, Wi-Fi names,
+  addresses and your user name in folder paths are hidden.
 - **Check for updates:** asks GitHub for newer releases (including release candidates) only
   when you click it. OPxFlasher sends nothing on its own.
 - **Phone not showing up?** (Phone page, or `opx usb-check`): on Windows it finds a

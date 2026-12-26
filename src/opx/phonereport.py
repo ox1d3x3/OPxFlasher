@@ -523,6 +523,17 @@ def _memory(rep: PhoneReport, room: tuple[int, int] | None, swap: str) -> None:
               tr("of") + f" {phoneinfo.size(kb['Total'])}")
 
 
+def own_count(props: dict[str, str]) -> tuple[str, str]:
+    """ColorOS / OxygenOS keep count of restarts they call abnormal: ("34 (30 with a crash dump)", the last crash)."""
+    text = ""
+    m = re.fullmatch(r"total_(\d+)_dump_(\d+)_pmic_(\d+)", props.get("persist.sys.oplus.total_abnormalreboot_count", ""))
+    if m and int(m[1]):
+        text = m[1] + (f" ({m[2]} " + tr("with a crash dump") + ")" if int(m[2]) else "")
+    last = re.fullmatch(r"(20\d\d-\d\d-\d\d \d\d:\d\d)(?::\d\d)?:([\w .,-]{3,60})",
+                        props.get("persist.sys.system.abnormalboot", ""))
+    return text, f"{last[1]}, {last[2]}" if last else ""
+
+
 def _stability(rep: PhoneReport, props: dict[str, str], uptime: int | None, crashes, dumps: list[str]) -> None:
     s = Section("stability", tr("Crashes and restarts"))
     rep.sections.append(s)
@@ -535,6 +546,10 @@ def _stability(rep: PhoneReport, props: dict[str, str], uptime: int | None, cras
     if dumps:
         s.add(tr("Kernel crash log"), tr("found"), WATCH, tr("From an earlier crash. Diagnostics > Save phone logs "
                                                              "saves it and looks for known causes."))
+    count, last = own_count(props)
+    s.add(tr("Abnormal restarts, counted by the phone"), count, INFO,
+          tr("Its own counter, which only grows. Restarts from root tools and test kernels can count too."))
+    s.add(tr("Last crash of Android itself"), last, INFO, tr("as the phone noted it"))
     if crashes is None:
         rep.silent.append(tr("crashes"))
         return

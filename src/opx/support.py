@@ -132,10 +132,67 @@ def mask(text: str, serials: list[str]) -> str:
     return text
 
 
+# What Android's log lets slip about its owner. Android hides most of it itself, but not everywhere.
+_SSID = re.compile(r"""\b\w*ssid\w*\s*[:=]\s*(["'])((?:(?!\1)[^\n]){1,32})\1""", re.I)
+# not "0@com.google.android.gm": that's an app, its name the other way round
+_EMAIL = re.compile(r"[\w.+-]{1,64}@(?!(?:com|net|org|android|vendor)\.)[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,12}\b")
+_MAC = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![\w:])")
+_IPV6 = re.compile(r"(?<![\w:])[23][0-9A-Fa-f]{3}(?::[0-9A-Fa-f]{0,4}){3,7}(?![\w:])")
+_LONG = re.compile(r"(?<![\w.])\d{15,20}(?![\w.])")
+_PHONE = re.compile(r"(?<![\w+])\+\d{9,14}(?!\w)")
+
+
+def _luhn(digits: str) -> bool:
+    total = 0
+    for i, c in enumerate(reversed(digits)):
+        d = int(c) * (1 + i % 2)
+        total += d - 9 if d > 9 else d
+    return total % 10 == 0
+
+
+def scrub(text: str, serials: list[str], networks: list[str] | None = None) -> str:
+    """mask(), and also Wi-Fi names, e-mail and hardware addresses, phone numbers, IMEI, SIM card and subscriber
+    numbers. `networks`: the SIMs' operators as digits (50503), which a subscriber number starts with."""
+    text = mask(text, serials)
+    names = {m[2].strip() for m in _SSID.finditer(text)} - {"", "<unknown ssid>"}
+    text = _SSID.sub(lambda m: m[0].replace(m[2], "<Wi-Fi name>"), text)
+    for name in sorted((n for n in names if len(n) >= 5), key=len, reverse=True):  # elsewhere it has no label
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "<Wi-Fi name>", text)
+    starts = tuple(n for n in networks or [] if re.fullmatch(r"\d{5,6}", n))
+
+    def number(m: re.Match) -> str:
+        n = m[0]
+        sim = n.startswith("89") and len(n) >= 18
+        device = len(n) == 15 and (_luhn(n) or bool(starts) and n.startswith(starts))
+        return "<number>" if sim or device else n
+
+    text = _LONG.sub(number, _PHONE.sub("<phone number>", text))
+    return _IPV6.sub("<address>", _MAC.sub("<address>", _EMAIL.sub("<e-mail>", text)))
+
+
+def operators(props: dict[str, str]) -> list[str]:
+    return [n.strip() for key in ("gsm.sim.operator.numeric", "gsm.operator.numeric")
+            for n in props.get(key, "").split(",") if n.strip()]
+
+
+def hide_home(text: str) -> str:
+    """The user's name on this PC is in every path below the home folder."""
+    home = str(Path.home())
+    if len(home) < 4:
+        return text
+    for form in {home, home.replace("\\", "/"), home.replace("\\", "\\\\")}:
+        text = text.replace(form, "~")
+    return text
+
+
 def export_log(dest: Path, log_text: str, facts: dict[str, str] | None = None,
                serials: list[str] | None = None, journals: list[Path] | None = None,
-               terminal: str = "") -> Path:
-    """Write a support zip: app log, phone facts and recent journals, serials masked."""
+               terminal: str = "", report: str = "", networks: list[str] | None = None) -> Path:
+    """Write a support zip: app log, phone facts, the last phone report and recent journals, without what's private."""
+
+    def clean(text: str) -> str:
+        return hide_home(scrub(text, serials, networks))
+
     facts = dict(facts or {})
     serials = list(serials or []) + [facts.get("serial", "")]
     info = {
@@ -155,13 +212,15 @@ def export_log(dest: Path, log_text: str, facts: dict[str, str] | None = None,
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("about.json", mask(json.dumps(info, indent=2), serials))
-        zf.writestr("log.txt", mask(log_text, serials))
+        zf.writestr("about.json", clean(json.dumps(info, indent=2)))
+        zf.writestr("log.txt", clean(log_text))
         if terminal:  # the commands that ran, with their output
-            zf.writestr("terminal.txt", mask(terminal, serials))
+            zf.writestr("terminal.txt", clean(terminal))
+        if report:
+            zf.writestr("phone-report.txt", clean(report))
         for j in journals or []:
             try:
-                zf.writestr(f"journals/{j.parent.name}-{j.name}", mask(j.read_text("utf-8"), serials))
+                zf.writestr(f"journals/{j.parent.name}-{j.name}", clean(j.read_text("utf-8")))
             except OSError:
                 continue
     return dest

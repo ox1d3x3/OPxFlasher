@@ -134,6 +134,19 @@ def test_region_lock(adb_env, monkeypatch):
     assert not [r for r in rep.problems if "region" in r.name.lower()]  # information, never an alarm
 
 
+def test_the_phones_own_restart_count(adb_env, monkeypatch):
+    """As a real OnePlus 13 says it (17.0.2.300)."""
+    assert row(report(monkeypatch), "Abnormal restarts, counted by the phone") is None
+    props(adb_env, **{"persist.sys.oplus.total_abnormalreboot_count": "total_34_dump_30_pmic_4",
+                      "persist.sys.system.abnormalboot": "2026-12-03 15:47:27:systemserver java crash"})
+    rep = report(monkeypatch)
+    assert row(rep, "Abnormal restarts, counted by the phone").value == "34 (30 with a crash dump)"
+    assert row(rep, "Last crash of Android itself").value == "2026-12-03 15:47, systemserver java crash"
+    assert rep.tone == pr.GOOD  # a counter that only grows is no alarm
+    props(adb_env, **{"persist.sys.oplus.total_abnormalreboot_count": "x", "persist.sys.system.abnormalboot": "<b>"})
+    assert row(report(monkeypatch), "Abnormal restarts, counted by the phone") is None
+
+
 def test_garbage_doesnt_stop_it(adb_env, monkeypatch):
     from phone_adb import REPORT, STATUS
 
