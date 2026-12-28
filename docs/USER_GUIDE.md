@@ -82,8 +82,8 @@ flash on **this** phone, and exactly what would be written where. Nothing is fla
   in the anti-rollback warning, and tick Wipe data yourself if the region changes.
 - **Tabs:** *ROMs* gets, verifies and converts ROMs (nothing touches the phone); *Flash ROM* is
   just: choose the ROM → **Check ROM** → **Flash...**.
-- **A backup is recommended, not required.** The Flash dialog asks for one; without it, tick *Flash
-  without a backup: I agree with the risk* (CLI: `opx flash --no-backup`, type `NO BACKUP`). Every other
+- **A backup is recommended, not required.** The Flash window asks for one; without it, choose
+  *Go without a backup* (CLI: `opx flash --no-backup`, type `NO BACKUP`). Every other
   check stays: wrong phone, older build (fuse), region change (wipe + confirmation), ARB, identity
   partitions never written.
 - **Mobile network files** (`oplusstanvbk`, `my_region`) aren't written by a same-region flash: the
@@ -156,17 +156,35 @@ before you use it. No phone needed, nothing is written.
 
 ## Flashing a ROM
 
+**Flash...** asks only what it has to, one question after the other. The one it needs next has a red number and a
+pulsing ring; answered ones shrink to a line with a tick and **Change**. Everything else is chosen already: one line
+says what, and **More options** has all of it (how to flash, quick setup, every option, the full list of steps). The
+button at the bottom never just stays grey: it takes you to what's missing, or says what has to be fixed. The Flash
+ROM, Root and Flash image pages point at the next step in the same way. With animations switched off in Windows, the
+ring stands still.
+
+What can be asked (whatever OPxFlasher knows already is ticked off for you):
+
+- **Another model?** Only when the ROM is for another region of your phone.
+- **Which hardware is your phone?** Only for the phones and ROMs where it matters; asked once, then remembered.
+- **Your backup.** The newest one of this phone in your backup folder is used by itself. Or go without.
+- **The anti-rollback warning**, when the versions can't be compared (see *Anti-rollback you confirm*).
+- **A last look:** the versions, whether your data stays, and everything worth knowing about this flash. One click
+  when nothing is erased and the ROM is surely for this phone and not older; otherwise you type `FLASH`. If you change
+  anything afterwards, it asks again: you only ever agree to exactly what will be written.
+
 Flashing only starts when **every** gate passes:
 
 1. The ROM check has no blocking result. The single exception is the *unvalidated*
-   Qualcomm ARB reader, which you can override only through the anti-rollback warning (or `ARB CHECKED` in the CLI) after
-   checking the numbers yourself. A lower ARB, a lower AVB index, a different
+   Qualcomm ARB reader: one click when the phone itself shows that the ROM isn't older, else only through the
+   anti-rollback warning (`ARB CHECKED` in the CLI). A lower ARB, a lower AVB index, a different
    device or an incremental OTA can never be overridden.
-2. A verified **Critical or Full backup of this phone** is selected (same serial; the model may differ only
-   when the phone was converted to another region of the same phone).
+2. A **Critical or Full backup of this phone** is chosen (same serial; the model may differ only when the phone was
+   converted to another region of the same phone), or you said you go without one.
 3. The phone's current firmware is not known to break the reboot that is needed.
    On ColorOS 17 CN, OPxFlasher refuses to reboot to the bootloader or fastbootd at all.
-4. You type `FLASH`.
+4. You agreed to this exact flash: a click, or `FLASH` typed when data is erased or the versions can't be compared
+   (always typed in the CLI).
 
 How it flashes:
 
@@ -209,7 +227,7 @@ How it flashes:
   China, Global, Europe, India or North America. It's saved per phone and the flash and convert
   windows use it. Choose what the phone *is*, not what it runs: a Chinese phone converted to Global
   is still **China**.
-- **Android 17 on a OnePlus 13 or 13T / 13s:** the flash dialog asks for the phone's hardware (only for Android 17
+- **Android 17 on a OnePlus 13 or 13T / 13s:** the flash window asks for the phone's hardware (only for Android 17
   and newer ROMs, or when the ROM's version can't be read; 15 → 16 and 16 → 16 flashes never ask). China hardware
   (PJZ110, PKX110, also when converted) keeps its Android 16 `abl` and `engineering_cdt` and
   never uses 17's fastboot (`--hardware cn` in the CLI). Recovery zips of such ROMs ask the same in
@@ -795,7 +813,7 @@ install from a custom recovery, keeping your data:
   the PC. The image folder still contains them for OPxFlasher to decide.
 
   **Keep my custom recovery** (`--keep-recovery`): the ROM's recovery is left out of the zip
-  (`...-keeprec.zip`), so AERA / OrangeFox stays installed. The Flash dialog has the same option
+  (`...-keeprec.zip`), so AERA / OrangeFox stays installed. The Flash window (More options) has the same option
   when flashing from the PC.
 
   **Keep my boot logo** (`--keep-logo`): for a phone with its own start-up picture. The ROM's `splash` is left
@@ -1098,14 +1116,19 @@ needs the phone in Android with USB debugging on, works **with and without root*
 
 ## Anti-rollback you confirm
 
-When OPxFlasher can't read the Qualcomm anti-rollback (ARB) version (no root, or a reader not yet
-validated for the phone), the Flash dialog asks you to **Read the warning and accept the risk**: a
-serious warning (a lower ARB bricks the phone; sometimes only an official OPPO / OnePlus service
+OPxFlasher can't always read the Qualcomm anti-rollback (ARB) version (no root, or a reader not yet
+validated for the phone). It never goes down from one build to the next, so the ROM's version tells enough
+when nothing is left to guess: the phone runs **Android right now**, the ROM is for the **same model** and the
+**same hardware** (project number), and its version is the **same or newer**. Then the flash window shows both
+versions and one click is enough.
+
+In every other case (another region, a phone only in fastboot, a converted phone whose hardware the ROM doesn't
+name, an unknown version, a full ROM backup you put back) the window has **Read the warning...**: a serious warning (a lower ARB bricks the phone; sometimes only an official OPPO / OnePlus service
 centre can repair it), a minute of reading, a small sum, your agreement and a last "Are you sure?".
 
 **Validate ROM / ARB** (ROM check row, and in that warning) helps you decide: with the phone running
 Android it compares the ROM with the installed build. Same or newer: anti-rollback stays the same or
-goes up. **Older: don't flash it** — the warning then can't be accepted. The result is saved for
+goes up. **Older: don't flash it** — it's refused then. The result is saved for
 that phone and ROM, so it's shown later even with the phone in fastboot. In the CLI you type
 `ARB CHECKED`.
 
@@ -1120,5 +1143,5 @@ that phone and ROM, so it's shown later even with the phone in fastboot. In the 
     Not sure? Cancel and flash the newest official ROM for your phone: it can't be older.
   - A folder of loose `.img` files has no metadata saying which phone or build it's for: you
     confirm both in the same warning. Identity partitions, sizes and the boot chain are still checked.
-  - **Network files backup** (in the Flash dialog): pick your Network essentials backup to write
+  - **Network files backup** (Flash window, More options): pick your Network essentials backup to write
     your own `oplusstanvbk` / `my_region`, separately from the main backup.

@@ -57,7 +57,7 @@ firmware fits **your** phone, and it recommends a verified backup to return to.
 |---|---|
 | **Backup** | Network essentials, Critical (identity and calibration) or the whole OS. Hash-verified, with empty space stored as holes so Full backups stay small. |
 | **ROMs** / **Flash ROM** | Get, verify and convert ROMs; then a dry run of any full OTA, `payload.bin` or image folder against the phone: device, variant, known-bad firmware, AVB and Qualcomm anti-rollback, partition sizes. |
-| **Guarded flashing** | Flashes only when every check passes. A verified backup is recommended, not forced (tick *I agree with the risk* without one). Each image goes where the phone takes it (OnePlus 13: boot images from the bootloader, firmware and system from fastbootd, both slots), a phone that doesn't answer is never guessed about, and a resumable journal survives interruptions. If the USB link drops (common on Windows in fastbootd), a banner asks you to replug the cable and the flash carries on. |
+| **Guarded flashing** | Flashes only when every check passes. A verified backup is recommended, not forced (choose *Go without a backup* without one). Each image goes where the phone takes it (OnePlus 13: boot images from the bootloader, firmware and system from fastbootd, both slots), a phone that doesn't answer is never guessed about, and a resumable journal survives interruptions. If the USB link drops (common on Windows in fastbootd), a banner asks you to replug the cable and the flash carries on. |
 | **Check for update** | One button: the newest official build of your phone's own variant (newer only, never another region), downloaded, built with your saved settings and installed by OPxFlasher, so a China-hardware phone keeps its abl / engineering_cdt and AERA stays, which the phone's own updater would replace. The **Update** page leads through it: download, build, flash, first start, root back. |
 | **Flash inside AERA** | Two routes: from the PC (fastboot), or **inside the custom recovery**: OPxFlasher copies a recovery zip to the phone, checks it there and restarts into AERA, where you press Install. The cable only carries the copy. Installing AERA itself is guided: official download page, your file, its SHA-256. |
 | **China hardware on Android 17** | ColorOS / OxygenOS 17 breaks fastboot on Chinese OnePlus 13 hardware (PJZ110, also when converted to Global), and reportedly on the 13T (PKX110). OPxFlasher asks which hardware the phone is and, for China hardware, keeps its Android 16 `abl` and `engineering_cdt`, runs fastbootd from the phone's own recovery and writes the boot images last. Recovery zips do the same (`-cnhw.zip`). |
@@ -129,8 +129,8 @@ changed since. Alternatively, compare its SHA-256 with `SHA256SUMS.txt` in the r
    can still flash: tick *I agree with the risk*.
 3. **Check the ROM.** On the **Flash ROM** page, pick an OTA zip (or **ROMs → Official ROMs...** to
    download one). Nothing is flashed; you see exactly what would be written where.
-4. **Flash.** If every check passes, **Flash...** shows every step it will take and asks you to
-   type `FLASH`. Each step is journaled: **Resume** carries on where an interrupted flash stopped.
+4. **Flash.** If every check passes, **Flash...** asks what it still needs to know, one question
+   at a time, and the next one lights up. Data gets erased? Then you type `FLASH`. Each step is journaled: **Resume** carries on where an interrupted flash stopped.
    Use a USB port on the PC itself (rear / motherboard), not a front-panel port or hub.
 5. **If something goes wrong,** press **Phone won't start?**. It tells you which state the
    phone is in and what to do next, including restoring from your backup.

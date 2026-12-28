@@ -1,12 +1,13 @@
-"""The confirmation dialog shown before anything is written to the phone."""
+"""The window before anything is written to the phone: what it needs to know, one question at a time."""
 
 from __future__ import annotations
 
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QDialog,
     QFileDialog,
     QFrame,
@@ -27,8 +28,9 @@ from opx import modemhold, presets
 from opx import plan as pn
 from opx.gui import theme
 from opx.gui.boxes import Dialog, KeepLogo, KeepModem, QCheckBox, QRadioButton
+from opx.gui.pointer import Pointer
 from opx.gui.route_box import RouteBox
-from opx.gui.shell import FlowLayout, Tile
+from opx.gui.shell import FlowLayout, Tile, breakable
 from opx.i18n import tr
 from opx.rom.ota import RomInfo
 
@@ -49,29 +51,477 @@ def recovery_route_blocker(device: pn.DeviceState, report: pn.Report) -> str:
     return ""
 
 
+class AskCard(QFrame):
+    """One thing the flash needs from its owner: asked, or answered (one line with a tick and Change)."""
+
+    def __init__(self, key: str, number: int):
+        super().__init__()
+        self.setObjectName("stepCard")
+        self.key, self.number = key, number
+        row = QHBoxLayout(self)
+        row.setContentsMargins(14, 11, 14, 11)
+        row.setSpacing(12)
+        self.mark = QLabel()
+        self.mark.setObjectName("stepMark")
+        self.mark.setFixedSize(28, 28)
+        self.mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        row.addWidget(self.mark, 0, Qt.AlignmentFlag.AlignTop)
+        words = QVBoxLayout()
+        words.setSpacing(5)
+        self.title, self.text = QLabel(), QLabel()
+        self.title.setObjectName("stepTitle")
+        self.title.setMinimumHeight(28)
+        for w in (self.title, self.text):
+            w.setWordWrap(True)
+            words.addWidget(w)
+        self.answer_box = QWidget()
+        self.tiles = FlowLayout(spacing=10, cell=225)
+        self.answer_box.setLayout(self.tiles)
+        self.tiles.setContentsMargins(0, 6, 0, 2)
+        self.words = words
+        words.addWidget(self.answer_box)
+        self.extra = QVBoxLayout()  # belongs to this question and stays in view when it's answered
+        words.addLayout(self.extra)
+        row.addLayout(words, 1)
+        self.change = QPushButton(tr("Change"))
+        self.change.setAutoDefault(False)
+        row.addWidget(self.change, 0, Qt.AlignmentFlag.AlignTop)
+        self.buttons: dict[str, Tile] = {}
+
+    def offer(self, name: str, icon: str, title: str, text: str, chosen) -> Tile:
+        tile = Tile(icon, title, text, checkable=False)
+        tile.setAutoDefault(False)
+        tile.clicked.connect(chosen)
+        self.buttons[name] = tile
+        self.tiles.addWidget(tile)
+        return tile
+
+    def show_state(self, state: str, title: str, text: str = "", level: str = "muted", can_change: bool = True) -> None:
+        """`state`: now, done or later."""
+        theme.fill(self.mark, {"now": "now", "done": "good"}.get(state, ""))
+        theme.fill(self, "now" if state == "now" else "")
+        self.mark.setText("✓" if state == "done" else str(self.number))
+        self.title.setText(title)
+        theme.tone(self.title, "muted" if state == "later" else level if level == "bad" and state == "now" else "")
+        self.text.setText(text)
+        theme.tone(self.text, level)
+        self.text.setVisible(bool(text) and state == "now")
+        self.answer_box.setVisible(state == "now" and any(not b.isHidden() for b in self.buttons.values()))
+        self.change.setVisible(state == "done" and can_change)
+        self.change.setAccessibleName(tr("Change") + ": " + title)
+        self.setAccessibleName(title + (": " + text if state == "now" else ""))
+
+
 class FlashDialog(Dialog):
-    def __init__(self, parent, rom: RomInfo, device: pn.DeviceState, report: pn.Report, backup_hint: str = ""):
+    """Asks only what has to be asked, one question after the other. The rest is chosen already and can be changed
+    under More options. The button at the bottom always leads on: to the next question, or into the flash."""
+
+    def __init__(self, parent, rom: RomInfo, device: pn.DeviceState, report: pn.Report, backup_hint: str = "",
+                 restoring: bool = False):
         super().__init__(parent)
+        from opx import arb
+
         self.rom, self.device, self.report = rom, device, report
         self.plan: fl.FlashPlan | None = None
+        self.quick = arb.quick(rom, report, device, restoring)
+        self.agreed: tuple | None = None  # what the owner agreed to at the end; anything else asks again
+        self.reopened: set[str] = set()  # answered, but the owner wants to change it
         self._filling = False
         self.setWindowTitle(tr("Flash firmware"))
-        self.resize(820, 860)
+        self.resize(820, 720)
         outer = QVBoxLayout(self)
-        content = QWidget()
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(0, 0, 10, 0)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setWidget(content)
-        outer.addWidget(scroll, 1)
 
+        top = QHBoxLayout()
         head = QLabel(f"<b>{tr('Flash')} {escape(rom.path.name)}</b><br>{tr('to')} {escape(device.label)}")
         head.setWordWrap(True)
-        layout.addWidget(head)
+        self.count = QLabel()
+        theme.tone(self.count, "muted")
+        top.addWidget(head, 1)
+        top.addWidget(self.count, 0, Qt.AlignmentFlag.AlignTop)
+        outer.addLayout(top)
 
+        self.content = QWidget()
+        layout = QVBoxLayout(self.content)
+        layout.setContentsMargins(9, 9, 17, 9)  # room for the ring around a card
+        layout.setSpacing(10)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setWidget(self.content)
+        outer.addWidget(self.scroll, 1)
+        self._growing = QTimer(self, interval=250, singleShot=True)  # texts get their height a moment later
+        self.scroll.verticalScrollBar().rangeChanged.connect(
+            lambda *_: self._go_to_current() if self._growing.isActive() else None)
+
+        # something no answer here can solve: always on top, never only in the small print
+        self.trouble = QLabel()
+        self.trouble.setObjectName("verdict")
+        self.trouble.setWordWrap(True)
+        theme.fill(self.trouble, "bad")
+        self.trouble.hide()
+        layout.addWidget(self.trouble)
+
+        self._make_answers(backup_hint)
+        self.cards: dict[str, AskCard] = {}
+        self._make_cards(layout)
+
+        # everything that's chosen already
+        chosen_row = QHBoxLayout()
+        self.chosen = QLabel()
+        self.chosen.setWordWrap(True)
+        theme.tone(self.chosen, "muted")
+        self.more_btn = QPushButton()
+        self.more_btn.setAutoDefault(False)
+        self.more_btn.clicked.connect(lambda: self.show_more(self.more_box.isHidden()))
+        chosen_row.addWidget(self.chosen, 1)
+        chosen_row.addWidget(self.more_btn, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(chosen_row)
+        self.more_box = QWidget()
+        self._make_more(self.more_box)
+        layout.addWidget(self.more_box)
+        layout.addStretch(1)
+        self.pointer = Pointer(self.content)
+
+        self.hint = QLabel()
+        self.hint.setWordWrap(True)
+        theme.tone(self.hint, "soft")
+        btns = QHBoxLayout()
+        cancel = QPushButton(tr("Cancel"))
+        cancel.clicked.connect(self.reject)
+        self.start_btn = QPushButton()
+        self.start_btn.clicked.connect(self.accept)
+        for b in (cancel, self.start_btn):
+            b.setAutoDefault(False)  # Enter in a text field doesn't start a flash
+        btns.addWidget(self.hint, 1)
+        btns.addWidget(cancel)
+        btns.addWidget(self.start_btn)
+        outer.addLayout(btns)
+
+        extra = [b for b in (self.keep_region_box, self.variant_box, self.not_updated_box, self.hw_cn,
+                             self.hw_global, self.route_rec) if b is not None]
+        for cb in [*self.optional_boxes.values(), self.wipe_box, self.reboot_box, self.fastbootd_box,
+                   self.keep_recovery_box, self.keep_logo_box, self.keep_modem, self.slot_switch_box, self.no_backup,
+                   *extra]:
+            cb.toggled.connect(self.refresh)
+        for edit in (self.backup_edit, self.net_edit):
+            if edit is not None:
+                edit.textChanged.connect(self.refresh)
+        self.confirm_edit.textChanged.connect(self._typed)
+        self.show_more(False)
+        self.refresh()
+
+    # --- the questions ----------------------------------------------------------
+
+    def _make_answers(self, backup_hint: str) -> None:
+        """The answers themselves, out of view: the cards set them, options() reads them."""
+        self.answers = QWidget(self)
+        self.answers.hide()
+        lay = QVBoxLayout(self.answers)
+        self.backup_edit = QLineEdit(backup_hint)
+        self.no_backup = QCheckBox(tr("Flash without a backup: I agree with the risk"))
+        self.variant = fl.overridable_blocks(self.report, fl.OVERRIDE_VARIANT)
+        # different variant of the same phone: the user must say yes (default: no)
+        self.variant_box = QCheckBox(tr("Yes, I want to flash this other variant")) if self.variant else None
+        # full ROM restore with the phone not in Android: user confirms no update since the backup
+        self.unknown_fw = fl.overridable_blocks(self.report, fl.OVERRIDE_UNKNOWN_FIRMWARE)
+        self.not_updated_box = (QCheckBox(tr("This phone has NOT installed any update since this backup"))
+                                if self.unknown_fw else None)
+        # anti-rollback the app can't read or trust: the user's own, deliberate confirmation
+        self.arb_accepted = False
+        self.arb_blocks = [c for key in fl.RISK_OVERRIDES for c in fl.overridable_blocks(self.report, key)]
+        self.arb_details = [f"{c.name}: {c.detail.split('.')[0]}." for c in self.arb_blocks]
+
+        # China hardware: from Android 17 the ROM's own fastboot breaks on it (OnePlus 13 PJZ110)
+        prof, rom = self.device.profile, self.rom
+        self.keep_modem = KeepModem()  # both routes, too
+        self.modem_note = QLabel()
+        self.modem_note.setWordWrap(True)
+        theme.tone(self.modem_note, "warn")
+        self.modem_note.hide()
+        self.hold = None
+        if modemhold.concerns_rom(prof, rom):
+            self.hold = modemhold.choice(prof, self.device.facts.get("build", ""),
+                                         self.device.facts.get("serial", ""), rom.product)
+        self.hw_cn: QRadioButton | None = None
+        self.hw_global: QRadioButton | None = None
+        self.hw_serial = self.device.facts.get("serial", "")
+        self.hw_group = QButtonGroup(self)
+        self.hw_why = ""  # how the answer is known without asking
+        if fl.needs_hardware_choice(prof, fl._major(getattr(rom, "android", ""))):
+            self.hw_cn, self.hw_global = (QRadioButton(t) for t in hwm.choice_texts(prof))
+            for rb in (self.hw_cn, self.hw_global):
+                self.hw_group.addButton(rb)
+                lay.addWidget(rb)
+            chosen = hwm.get(self.hw_serial)
+            if chosen:  # the owner set it on the Phone page, or here for an earlier flash: don't ask again
+                (self.hw_cn if hwm.flash_mode(chosen) == "cn" else self.hw_global).setChecked(True)
+                for rb in (self.hw_cn, self.hw_global):
+                    rb.setEnabled(False)
+                self.hw_why = tr("remembered")
+            elif hwm.model_hint(self.device.facts.get("model", "")) == "cn":
+                self.hw_cn.setChecked(True)
+                self.hw_why = self.device.facts.get("model", "")
+            for rb in (self.hw_cn, self.hw_global):
+                rb.toggled.connect(self._remember_hardware)
+        for w in (self.backup_edit, self.no_backup, self.variant_box, self.not_updated_box):
+            if w is not None:
+                lay.addWidget(w)
+
+    def _make_cards(self, layout) -> None:
+        def card(key: str) -> AskCard:
+            c = AskCard(key, len(self.cards) + 1)
+            c.change.clicked.connect(lambda: self.reopen(key))
+            self.cards[key] = c
+            layout.addWidget(c)
+            return c
+
+        if self.variant_box is not None:
+            card("variant").offer("yes", "signal", tr("Yes, change it"),
+                                  tr("The phone becomes the other model"), lambda: self._answer("variant"))
+        if self.not_updated_box is not None:
+            card("not_updated").offer("yes", "check", tr("No update since then"),
+                                      tr("Not sure? Then cancel: an older build can damage the phone for good"),
+                                      lambda: self._answer("not_updated"))
+        if self.hw_cn is not None:
+            c = card("hardware")
+            china, other = hwm.choice_texts(self.device.profile)
+            for name, text in (("cn", china), ("global", other)):
+                title, _, more = text.partition(" (")
+                c.offer(name, "phone", title, more.rstrip(")"), lambda _c=False, n=name: self._answer("hardware", n))
+            c.extra.addWidget(self.keep_modem)
+            c.extra.addWidget(self.modem_note)
+        c = card("backup")
+        c.offer("use", "backup", tr("Use this one"), "", lambda: self._answer("backup", "use"))
+        c.offer("signal", "signal", tr("Use it for my signal files"),
+                tr("It can't bring the phone back: I agree with that risk"), lambda: self._answer("backup", "signal"))
+        c.offer("pick", "folder", tr("Choose my backup..."), tr("A Critical or Full backup of this phone"), self._browse)
+        c.offer("none", "flash", tr("Go without a backup"), tr("I agree with the risk"),
+                lambda: self._answer("backup", "none"))
+        if self.arb_details and not self.quick.ok:
+            card("arb").offer("read", "shield", tr("Read the warning..."), tr("It takes a minute"), self._ask_arb)
+        c = card("agree")
+        c.offer("yes", "check", tr("I understand, go ahead"), tr("I flash at my own risk"), lambda: self._answer("agree"))
+        self.notes = QLabel()
+        self.notes.setWordWrap(True)
+        theme.tone(self.notes, "soft")
+        self.confirm_row = QWidget()
+        row = QHBoxLayout(self.confirm_row)
+        row.setContentsMargins(0, 4, 0, 0)
+        row.addWidget(QLabel(tr("Type FLASH to confirm:")))
+        self.confirm_edit = QLineEdit()
+        self.confirm_edit.setPlaceholderText("FLASH")
+        self.confirm_edit.setMaximumWidth(180)
+        row.addWidget(self.confirm_edit)
+        row.addStretch(1)
+        c.words.insertWidget(c.words.indexOf(c.answer_box), self.notes)  # read first, then agree
+        c.extra.addWidget(self.confirm_row)
+
+    def _answer(self, key: str, value: str = "") -> None:
+        """A click on one of a card's answers."""
+        self._filling = True  # one new plan at the end
+        self.reopened.discard(key)
+        if key == "variant":
+            self.variant_box.setChecked(True)
+        elif key == "not_updated":
+            self.not_updated_box.setChecked(True)
+        elif key == "hardware":
+            for rb in (self.hw_cn, self.hw_global):
+                rb.setEnabled(True)
+            self.hw_why = ""
+            (self.hw_cn if value == "cn" else self.hw_global).setChecked(True)
+        elif key == "backup":
+            if value == "none":
+                self.backup_edit.clear()
+            self.no_backup.setChecked(value in ("none", "signal"))
+        self._filling = False
+        self.refresh()
+        if key == "agree":
+            self.agreed = self._what()
+            self.refresh()
+        self._go_to_current(focus=True)
+
+    def reopen(self, key: str) -> None:
+        """Change: ask this one again."""
+        if key == "agree":
+            self.agreed = None
+            self.confirm_edit.clear()
+        elif key == "arb":
+            self.arb_accepted = False
+        elif key == "variant":
+            self.variant_box.setChecked(False)
+        elif key == "not_updated":
+            self.not_updated_box.setChecked(False)
+        else:  # its last answer stays filled in, but doesn't count until it's answered again
+            self.reopened.add(key)
+        self.refresh()
+        self._go_to_current(focus=True)
+
+    def _backup_folder(self) -> Path | None:
+        text = self.backup_edit.text().strip()
+        return Path(text) if text else None
+
+    def _backup_problems(self) -> list[str]:
+        return fl.check_backup(self._backup_folder(), self.device.facts, self.device.profile)
+
+    def _answered(self, key: str) -> bool:
+        if key in self.reopened:
+            return False
+        if key == "variant":
+            return self.variant_box.isChecked()
+        if key == "not_updated":
+            return self.not_updated_box.isChecked()
+        if key == "hardware":
+            return self.hw_cn.isChecked() or self.hw_global.isChecked()
+        if key == "backup":
+            return self.no_backup.isChecked() or not self._backup_problems()
+        if key == "arb":
+            return self.arb_accepted
+        return self.agreed is not None
+
+    @property
+    def _type_it(self) -> bool:
+        """FLASH is typed when data gets erased, or when the phone's version couldn't be compared with the ROM's."""
+        return self.wipe_box.isChecked() or not self.quick.ok
+
+    def _what(self) -> tuple:
+        """What exactly the owner agrees to: every step, what's kept and erased, and every note about it."""
+        return (self.route, self._type_it, self.wipe_box.isChecked(), tuple(self._steps()), tuple(self._notes()))
+
+    def _steps(self) -> list[str]:
+        return self.recovery_steps() if self.route == ROUTE_RECOVERY else [s.label for s in self.plan.steps]
+
+    def _notes(self) -> list[str]:
+        if self.route == ROUTE_RECOVERY:
+            return [tr("The installer on the phone checks everything again before writing (same variant, not older, "
+                       "every file's SHA-256). Your data and your custom recovery stay.")]
+        return list(self.plan.warnings)
+
+    def _typed(self, text: str) -> None:
+        self.agreed = self._what() if text.strip() == "FLASH" else None
+        self.refresh()
+
+    def _show_cards(self) -> None:
+        facts, prof = self.device.facts, self.device.profile
+        now = next((k for k in self.cards if not self._answered(k)), "")
+        self.current = now
+        for key, card in self.cards.items():
+            done = self._answered(key)
+            state = "done" if done else "now" if key == now else "later"
+            title, text, level, can_change = "", "", "muted", True
+            if key == "variant":
+                to, frm = prof.variant_name(self.rom.product), prof.variant_name(facts.get("product", ""))
+                title = tr("Becomes") + f" {to}" if done else tr("Change this phone to another model?")
+                text = tr("The ROM is for") + f" {to}, " + tr("your phone is") + f" {frm}. " + tr(
+                    "That changes its region, erases its data, and mobile network may need your own signal files.")
+                level = "warn"
+            elif key == "not_updated":
+                title = tr("No update since this backup") if done else tr("Any update since this backup was made?")
+                text, level = self.unknown_fw[0].detail, "warn"
+            elif key == "hardware":
+                chosen = self.hw_cn if self.hw_cn.isChecked() else self.hw_global
+                title = (chosen.text().partition(" (")[0] + (f" ({self.hw_why})" if self.hw_why else "") if done
+                         else tr("Which hardware is your phone?"))
+                text = tr("How it was sold, not what it runs now. A phone from China stays China hardware after "
+                          "converting. The wrong answer can leave you without fastboot. Asked once, then remembered.")
+            elif key == "backup":
+                title, text, level = self._backup_words(done, card)
+            elif key == "arb":
+                title = tr("Anti-rollback: risk accepted") if done else tr("Is this ROM really not older?")
+                text = (self.quick.why + " " if self.quick.why else "") + tr(
+                    "OPxFlasher can't check it here, and older firmware can break the phone for good. Read the warning "
+                    "and accept the risk yourself.")
+                level, can_change = "bad", False
+            elif key == "agree":
+                title, text, level = self._agree_words(done)
+                self.notes.setText("\n".join(f"• {n}" for n in self._notes()))
+                self.notes.setVisible(state == "now" and bool(self._notes()))
+                self.confirm_row.setVisible(state == "now" and self._type_it)
+                card.buttons["yes"].setVisible(not self._type_it)
+            card.show_state(state, title, text, level, can_change)
+        left = sum(not self._answered(k) for k in self.cards)
+        self.count.setText(f"{len(self.cards) - left} " + tr("of") + f" {len(self.cards)} " + tr("answered"))
+
+    def _backup_words(self, done: bool, card: AskCard) -> tuple[str, str, str]:
+        folder = self._backup_folder()
+        problems = self._backup_problems() if folder is not None else []
+        network = bool(problems) and all(p.startswith("Use a Critical or Full backup") for p in problems)
+        for name, there in (("use", folder is not None and not problems),
+                            ("signal", network and fl.region_change(self.report))):
+            card.buttons[name].setVisible(there)
+        card.buttons["use"].text_label.setText(breakable(folder.name) if folder is not None else "")
+        if done:
+            if not self.no_backup.isChecked():
+                return tr("Backup") + f": {breakable(folder.name)}", "", "muted"
+            return (tr("No full backup, only my signal files") if folder is not None else tr("Without a backup")), "", "muted"
+        if problems:
+            return tr("Which backup is this phone's?"), " ".join(problems), "warn"
+        text = tr("With it you can go back if something goes wrong. No backup yet? Cancel and make one on the Backup "
+                  "page (needs root).")
+        if fl.region_change(self.report):
+            text += " " + tr("Your signal files come from it too: without them mobile network may not work afterwards.")
+        return tr("Do you have a backup of this phone?"), text, "muted"
+
+    def _agree_words(self, done: bool) -> tuple[str, str, str]:
+        wipe = self.wipe_box.isChecked()
+        if done:
+            return (tr("Erase everything and flash: confirmed") if wipe else tr("Read and understood")), "", "muted"
+        v = self.quick.validation if self.quick.ok else None
+        versions = tr("Phone") + f" {v.installed}, " + tr("ROM") + f" {v.rom_version}. " if v is not None else ""
+        if wipe:
+            return (tr("This erases everything on the phone"),
+                    versions + tr("Photos, apps, accounts, all of it. Copy what you need to the PC first."), "bad")
+        title = (tr("Ready to flash?") if v is None else
+                 tr("This ROM is the version you have") if v.result == "same" else tr("This ROM is newer than your phone's"))
+        return title, versions + tr("Your apps and data stay. Don't unplug the phone until it's done."), "muted"
+
+    def _go_to_current(self, focus: bool = False) -> None:
+        """Bring the next question into view, and the keyboard with it."""
+        card = self.cards.get(self.current)
+        target = self.trouble if card is None and not self.trouble.isHidden() else card or self.start_btn
+        if target is not self.start_btn:
+            self.content.layout().activate()
+            self.scroll.ensureWidgetVisible(target, 0, 14)
+        if not focus:
+            return
+        self._growing.start()
+        if card is None:
+            self.scroll.setFocus()  # not the start button: a key pressed twice mustn't start a flash
+        elif card.key == "agree" and self._type_it:
+            self.confirm_edit.setFocus()
+        else:
+            next((b for b in card.buttons.values() if not b.isHidden()), card.change).setFocus()
+
+    # --- what's chosen already --------------------------------------------------
+
+    def show_more(self, on: bool) -> None:
+        self.more_box.setVisible(on)
+        self.more_btn.setText(tr("Fewer options") if on else tr("More options"))
+
+    def _chosen_text(self) -> str:
+        """The choices nobody had to make, in one line."""
+        wipe = self.wipe_box.isChecked()
+        parts = [tr("installed inside your custom recovery") if self.route == ROUTE_RECOVERY else tr("flashed from the PC"),
+                 tr("all data erased") if wipe else tr("apps and data stay")]
+        if self.route == ROUTE_PC:
+            if any(cb.isChecked() for cb in self.optional_boxes.values()):
+                parts.append(tr("signal files from the ROM"))
+            elif self.options().restore_from_backup:
+                parts.append(tr("your own signal files"))
+            if self.keep_recovery_box.isChecked():
+                parts.append(tr("your recovery kept if possible"))
+            if self.slot_switch_box.isChecked():
+                parts.append(tr("written to the other slot"))
+        if self.keep_logo_box.isChecked():
+            parts.append(tr("your boot logo kept"))
+        if self.reboot_box.isChecked():
+            parts.append(tr("restart when done"))
+        return tr("Already chosen:") + " " + ", ".join(parts) + "."
+
+    def _make_more(self, box: QWidget) -> None:
+        device, report = self.device, self.report
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 0, 0)
         # how: from the PC (every write over USB) or inside the custom recovery (USB only carries a copy)
         self.route = ROUTE_PC
         self.route_pc: QRadioButton | None = None
@@ -83,27 +533,6 @@ class FlashDialog(Dialog):
             self.route_pc, self.route_rec = self.route_box.route_pc, self.route_box.route_rec
             self.route_box.install_recovery.connect(self._install_recovery)
             layout.addWidget(self.route_box)
-
-        # backup (recommended, not required)
-        b_box = QGroupBox(tr("Your backup of this phone (recommended)"))
-        b_layout = QVBoxLayout(b_box)
-        row = QHBoxLayout()
-        self.backup_edit = QLineEdit(backup_hint)
-        self.backup_edit.setPlaceholderText(tr("A Critical or Full backup made by OPxFlasher"))
-        browse = QPushButton(tr("Browse..."))
-        browse.clicked.connect(self._browse)
-        row.addWidget(self.backup_edit, 1)
-        row.addWidget(browse)
-        b_layout.addLayout(row)
-        self.no_backup = QCheckBox(tr("Flash without a backup: I agree with the risk"))
-        self.no_backup.setToolTip(tr("A backup lets you go back if something goes wrong. Without one, the ROM can "
-                                     "still be flashed again. Every other safety check stays on."))
-        b_layout.addWidget(self.no_backup)
-        b_hint = QLabel(tr("Recommended: Backup page > Critical (needs root). Without root, tick the box above."))
-        theme.tone(b_hint, "muted")
-        b_hint.setWordWrap(True)
-        b_layout.addWidget(b_hint)
-        layout.addWidget(b_box)
 
         # one click for the usual ways to flash; the options below show (and change) what it chose
         self.preset_box = QGroupBox(tr("Quick setup"))
@@ -160,59 +589,6 @@ class FlashDialog(Dialog):
         layout.addWidget(o_box)
         self.pc_only = [self.wipe_box, self.fastbootd_box, self.keep_recovery_box, self.slot_switch_box,
                         *self.optional_boxes.values()]
-
-        # China hardware: from Android 17 the ROM's own fastboot breaks on it (OnePlus 13 PJZ110)
-        self.keep_modem = KeepModem()  # both routes, too
-        self.modem_note = QLabel()
-        self.modem_note.setWordWrap(True)
-        theme.tone(self.modem_note, "warn")
-        self.modem_note.hide()
-        self.hold = None
-        if modemhold.concerns_rom(device.profile, rom):
-            self.hold = modemhold.choice(device.profile, device.facts.get("build", ""), device.facts.get("serial", ""),
-                                         rom.product)
-        self.hw_cn: QRadioButton | None = None
-        self.hw_global: QRadioButton | None = None
-        prof = device.profile
-        android = fl._major(getattr(rom, "android", ""))
-        if fl.needs_hardware_choice(prof, android):
-            h_box = QGroupBox(tr("Phone hardware: asked because this ROM is Android") + " "
-                              + (str(android) if android is not None else tr("17 or newer (version unknown)")))
-            h_layout = QVBoxLayout(h_box)
-            note = QLabel((prof.cn_hardware_note + "\n\n" if prof.cn_hardware_note else "")
-                          + tr("On China hardware (also when it was converted) this ROM's own fastboot "
-                             "breaks: its fastbootd restarts by itself and its abl breaks bootloader fastboot. "
-                             "China hardware keeps the phone's Android 16 abl and engineering_cdt, writes the system "
-                             "and firmware from the phone's own (16) recovery's fastbootd first, then the boot "
-                             "images and recovery from the bootloader. The phone must "
-                             "be on Android 16 now. Relock only on a completely stock phone "
-                             "(no root, custom kernel or recovery): OPxFlasher doesn't relock."))
-            note.setWordWrap(True)
-            theme.tone(note, "warn")
-            h_layout.addWidget(note)
-            self.hw_cn, self.hw_global = (QRadioButton(t) for t in hwm.choice_texts(prof))
-            self.hw_serial = device.facts.get("serial", "")
-            chosen = hwm.get(self.hw_serial)
-            if chosen:
-                # the owner set it on the Phone page: use it, don't ask again
-                (self.hw_cn if hwm.flash_mode(chosen) == "cn" else self.hw_global).setChecked(True)
-                for rb in (self.hw_cn, self.hw_global):
-                    rb.setEnabled(False)
-                where = QLabel(tr("This phone's hardware:") + f" <b>{hwm.label(chosen)}</b> "
-                               + tr("(set on the Phone page; change it there if it's wrong)"))
-            else:
-                if hwm.model_hint(device.facts.get("model", "")) == "cn":
-                    self.hw_cn.setChecked(True)
-                where = QLabel(tr("Tip: set it once on the Phone page (Hardware) and it's remembered."))
-                for rb in (self.hw_cn, self.hw_global):
-                    rb.toggled.connect(self._remember_hardware)
-            where.setWordWrap(True)
-            h_layout.addWidget(self.hw_cn)
-            h_layout.addWidget(self.hw_global)
-            h_layout.addWidget(where)
-            h_layout.addWidget(self.keep_modem)
-            h_layout.addWidget(self.modem_note)
-            layout.addWidget(h_box)
 
         # region conversion
         self.keep_region_box: QCheckBox | None = None
@@ -272,61 +648,6 @@ class FlashDialog(Dialog):
             layout.addWidget(n_box)
             self.keep_region_box.toggled.connect(self._sync_optional)
 
-        # different variant of the same phone: the user must say yes (default: no)
-        self.variant_box: QCheckBox | None = None
-        variant = fl.overridable_blocks(report, fl.OVERRIDE_VARIANT)
-        if variant:
-            v_box = QGroupBox(tr("Different variant"))
-            theme.tone(v_box, "warn")
-            v_layout = QVBoxLayout(v_box)
-            v_text = QLabel(variant[0].detail.replace(" Confirm the variant change to continue.", ""))
-            v_text.setWordWrap(True)
-            theme.tone(v_text, "warn")
-            self.variant_box = QCheckBox(tr("Yes, I want to flash this other variant"))
-            v_layout.addWidget(v_text)
-            v_layout.addWidget(self.variant_box)
-            layout.addWidget(v_box)
-
-        # full ROM restore with the phone not in Android: user confirms no update since the backup
-        self.not_updated_box: QCheckBox | None = None
-        unknown_fw = fl.overridable_blocks(report, fl.OVERRIDE_UNKNOWN_FIRMWARE)
-        if unknown_fw:
-            f_box = QGroupBox(tr("Phone's current firmware is unknown"))
-            theme.tone(f_box, "bad")
-            f_layout = QVBoxLayout(f_box)
-            f_text = QLabel(unknown_fw[0].detail)
-            f_text.setWordWrap(True)
-            theme.tone(f_text, "bad")
-            self.not_updated_box = QCheckBox(tr("This phone has NOT installed any update since this backup"))
-            f_layout.addWidget(f_text)
-            f_layout.addWidget(self.not_updated_box)
-            layout.addWidget(f_box)
-
-        # anti-rollback the app can't read or trust: the user's own, deliberate confirmation
-        self.arb_accepted = False
-        self.arb_btn: QPushButton | None = None
-        self.arb_details = [f"{c.name}: {c.detail.split('.')[0]}."
-                            for key in fl.RISK_OVERRIDES for c in fl.overridable_blocks(report, key)]
-        if self.arb_details:
-            a_box = QGroupBox(tr("Anti-rollback: your confirmation"))
-            theme.tone(a_box, "bad")
-            a_layout = QVBoxLayout(a_box)
-            warn = QLabel(tr("OPxFlasher can't check the Qualcomm anti-rollback version here. Flashing older "
-                             "firmware than the phone's can brick it permanently. Read the warning and accept the "
-                             "risk yourself to continue."))
-            warn.setWordWrap(True)
-            theme.tone(warn, "bad")
-            self.arb_btn = QPushButton(tr("Read the warning and accept the risk..."))
-            self.arb_btn.setObjectName("danger")
-            self.arb_btn.clicked.connect(self._ask_arb)
-            self.arb_status = QLabel()
-            self.arb_status.setWordWrap(True)
-            a_layout.addWidget(warn)
-            a_layout.addWidget(self.arb_status)
-            a_layout.addWidget(self.arb_btn)
-            layout.addWidget(a_box)
-            self._show_arb_validation()
-
         # plan preview
         layout.addWidget(QLabel(tr("What will happen:")))
         self.preview = QPlainTextEdit()
@@ -334,34 +655,6 @@ class FlashDialog(Dialog):
         self.preview.setMinimumHeight(220)
         layout.addWidget(self.preview, 1)
 
-        confirm_row = QHBoxLayout()
-        self.confirm_label = QLabel(tr("Type FLASH to enable the button:"))
-        confirm_row.addWidget(self.confirm_label)
-        self.confirm_edit = QLineEdit()
-        confirm_row.addWidget(self.confirm_edit, 1)
-        outer.addLayout(confirm_row)
-
-        btns = QHBoxLayout()
-        btns.addStretch(1)
-        cancel = QPushButton(tr("Cancel"))
-        cancel.clicked.connect(self.reject)
-        self.start_btn = QPushButton(tr("Start flashing"))
-        self.start_btn.setObjectName("primary")
-        self.start_btn.clicked.connect(self.accept)
-        btns.addWidget(cancel)
-        btns.addWidget(self.start_btn)
-        outer.addLayout(btns)
-
-        extra = [b for b in (self.keep_region_box, self.variant_box, self.not_updated_box, self.hw_cn,
-                             self.hw_global, self.route_rec) if b is not None]
-        for cb in [*self.optional_boxes.values(), self.wipe_box, self.reboot_box, self.fastbootd_box,
-                   self.keep_recovery_box, self.keep_logo_box, self.keep_modem, self.slot_switch_box, self.no_backup,
-                   *extra]:
-            cb.toggled.connect(self.refresh)
-        for edit in (self.backup_edit, self.confirm_edit, self.net_edit):
-            if edit is not None:
-                edit.textChanged.connect(self.refresh)
-        self.refresh()
 
     # --- quick setup ----------------------------------------------------------
 
@@ -446,9 +739,10 @@ class FlashDialog(Dialog):
         self.region_warn.setVisible((not keep) if region else (keep and not self._net_folder()))
 
     def _validation(self):
+        """The comparison for the long warning: the one just made with the phone in Android, else a saved one."""
         from opx import arb
 
-        return arb.saved_for(self.device.facts.get("serial", ""), self.rom.path.name)
+        return self.quick.validation or arb.saved_for(self.device.facts.get("serial", ""), self.rom.path.name)
 
     def _compare_typed_build(self, build: str):
         """The installed build as the owner typed it (phone in fastboot only), against this ROM."""
@@ -459,18 +753,6 @@ class FlashDialog(Dialog):
         arb.save(v)
         return v
 
-    def _show_arb_validation(self) -> None:
-        from opx import arb
-
-        v = self._validation()
-        if v is None:
-            text, level = tr("Not validated yet: Validate ROM / ARB compares this ROM with the build the phone runs."), "warn"
-        else:
-            text = tr("Validated:") + " " + v.detail
-            level = "bad" if v.result == arb.OLDER else "muted"
-        self.arb_status.setText(text)
-        theme.tone(self.arb_status, level)
-
     def _ask_arb(self) -> None:
         from opx.gui.arb_dialog import ArbRiskDialog
 
@@ -478,34 +760,33 @@ class FlashDialog(Dialog):
         dialog = ArbRiskDialog(self, self.arb_details, validation=self._validation(),
                                validate=(lambda: validate(self.rom)) if validate else None,
                                compare=self._compare_typed_build)
-        accepted = dialog.exec() == QDialog.DialogCode.Accepted
-        self._show_arb_validation()
-        if accepted:
+        if dialog.exec() == QDialog.DialogCode.Accepted:
             self.accept_arb()
+            self._go_to_current(focus=True)
 
     def accept_arb(self) -> None:
         """The user went through the anti-rollback warning and accepted the risk."""
         self.arb_accepted = True
-        if self.arb_btn is not None:
-            self.arb_btn.setText(tr("Risk accepted"))
-            self.arb_btn.setEnabled(False)
         self.refresh()
 
     def _browse(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self, "Choose your backup of this phone", self.backup_edit.text())
+        folder = QFileDialog.getExistingDirectory(self, tr("Choose your backup of this phone"), self.backup_edit.text())
         if folder:
+            self.no_backup.setChecked(False)
+            self.reopened.discard("backup")
             self.backup_edit.setText(folder)
+            self.refresh()
+            self._go_to_current(focus=True)
 
     def _remember_hardware(self, checked: bool) -> None:
-        if not checked or not getattr(self, "hw_serial", ""):
+        if not checked or not self.hw_serial:
             return
         if self.hw_cn.isChecked():
             hwm.put(self.hw_serial, "cn")
-        elif self.hw_global.isChecked() and not hwm.get(self.hw_serial):
+        elif hwm.flash_mode(hwm.get(self.hw_serial)) != "global":  # Europe, India ... set before stay as they are
             hwm.put(self.hw_serial, "glo")
 
     def options(self) -> fl.FlashOptions:
-        arb_ok = self.arb_accepted
         net = self._net_folder()
         restore = []
         if self.keep_region_box is not None and self.keep_region_box.isChecked():
@@ -525,7 +806,9 @@ class FlashDialog(Dialog):
             reboot_after=self.reboot_box.isChecked(),
             allow_fastbootd=self.fastbootd_box.isChecked(),
             slot_switch=self.slot_switch_box.isChecked() and self.slot_switch_box.isEnabled(),
-            overrides=(list(fl.RISK_OVERRIDES) if arb_ok else [])
+            # the short way covers one thing only: anti-rollback numbers that can't be read
+            overrides=(list(fl.RISK_OVERRIDES) if self.arb_accepted else
+                       [fl.OVERRIDE_QCOM_UNVALIDATED] if self.quick.ok and self.agreed is not None else [])
             + ([fl.OVERRIDE_VARIANT] if self.variant_box is not None and self.variant_box.isChecked() else [])
             + ([fl.OVERRIDE_UNKNOWN_FIRMWARE]
                if self.not_updated_box is not None and self.not_updated_box.isChecked() else []),
@@ -548,6 +831,51 @@ class FlashDialog(Dialog):
                                                         if self.reboot_box.isChecked() else "")]
         return steps
 
+    def _prepare(self) -> None:
+        backup = self.backup_edit.text().strip()
+        self.plan = fl.prepare(self.rom, self.report, self.device, self.options(), Path(backup) if backup else None)
+
+    def _unsolved(self) -> list[str]:
+        """What stops the flash and isn't one of the open questions."""
+        asked: set[str] = set()
+        blocks = {"variant": self.variant, "not_updated": self.unknown_fw, "arb": self.arb_blocks,
+                  "agree": self.arb_blocks if self.quick.ok else []}
+        question = fl.HARDWARE_QUESTION.partition("{")[0]
+        for key in self.cards:
+            if not self._answered(key):
+                asked.update(f"{c.name}: {c.detail}" for c in blocks.get(key, []))
+                if key == "backup":
+                    asked.update(self._backup_problems())
+        older = self.quick.validation if not self.quick.ok else None
+        return ([older.detail] if older is not None and older.result == "older" else []) + [
+                p for p in self.plan.problems
+                if p not in asked and not (p.startswith(question) and not self._answered("hardware"))]
+
+    @property
+    def ready(self) -> bool:
+        """Everything answered for exactly this plan, and nothing stops it. The only way into a flash."""
+        return bool(self.plan is not None and self.plan.ok and self.agreed is not None and self.agreed == self._what()
+                    and not self._unsolved() and all(self._answered(k) for k in self.cards))
+
+    def accept(self) -> None:
+        if self.ready:
+            super().accept()
+            return
+        self.guide()
+
+    def guide(self) -> None:
+        """Show what's missing: the next question, or what has to be fixed."""
+        card = self.cards.get(self.current)
+        if not self.trouble.isHidden():
+            self.show_more(True)
+            self.scroll.ensureWidgetVisible(self.trouble, 0, 14)
+            self.pointer.point(self.trouble)
+            self.hint.setText(tr("This has to be fixed first. The options below may help, or choose another ROM."))
+        elif card is not None:
+            self._go_to_current(focus=True)
+            self.hint.setText(tr("Still needed:") + " " + card.title.text())
+        self.pointer.nudge()
+
     def refresh(self) -> None:
         if self._filling:
             return
@@ -557,10 +885,8 @@ class FlashDialog(Dialog):
         if hold is not None and not any(i.partition == "modem" for i in self.report.items):
             self.keep_modem.setChecked(True)  # a zip that was made without the modem
             self.keep_modem.setEnabled(False)
-        self._filling = False
         self.modem_note.setText(hold.text if hold else "")
         self.modem_note.setVisible(hold is not None)
-        backup = self.backup_edit.text().strip()
         self.route = ROUTE_RECOVERY if self.route_rec is not None and self.route_rec.isChecked() else ROUTE_PC
         for w in (self.preset_box, *self.pc_only):
             w.setVisible(self.route == ROUTE_PC)
@@ -570,27 +896,36 @@ class FlashDialog(Dialog):
             # nothing hidden may still change what's written: no wipe, none of the ROM's region files
             for w in (self.wipe_box, self.slot_switch_box, *self.optional_boxes.values(),
                       *([self.keep_region_box] if self.keep_region_box is not None else [])):
-                if w.isChecked():
-                    w.blockSignals(True)
-                    w.setChecked(False)
-                    w.blockSignals(False)
-        self.plan = fl.prepare(self.rom, self.report, self.device, self.options(), Path(backup) if backup else None)
-        steps = self.recovery_steps() if self.route == ROUTE_RECOVERY else [s.label for s in self.plan.steps]
-        lines = [f"{i:>2}. {s}" for i, s in enumerate(steps, 1)]
-        if self.plan.problems:
-            lines += ["", "BLOCKED - fix these first:"] + [f"  - {p}" for p in self.plan.problems]
-        else:
-            lines += ["", "All safety gates passed."]
-            if self.wipe_box.isChecked() and self.route == ROUTE_PC:
-                lines.append("All data on the phone will be erased.")
-        if self.route == ROUTE_RECOVERY:
-            lines.append(tr("The installer on the phone checks everything again before writing (same variant, "
-                            "not older, every file's SHA-256). Your data and your custom recovery stay."))
-        else:
-            lines += [f"Note: {w}" for w in self.plan.warnings]
-        self.preview.setPlainText("\n".join(lines))
+                w.setChecked(False)
+        self._prepare()
+        if self.agreed is not None and self.agreed != self._what():
+            self.agreed = None  # something else would be written now than what was agreed to
+            self.confirm_edit.clear()
+            self._prepare()
+        self._filling = False
+        self._show_cards()
+        self._show_plan()
         if self.keep_region_box is not None:
             self._sync_warn_only()
         self._sync_presets()
-        typed = self.confirm_edit.text().strip() == "FLASH"
-        self.start_btn.setEnabled(self.plan.ok and typed)
+
+    def _show_plan(self) -> None:
+        unsolved = self._unsolved()
+        self.trouble.setText(tr("This can't be flashed yet:") + "\n" + "\n".join(f"• {p}" for p in unsolved))
+        self.trouble.setVisible(bool(unsolved))
+        lines = [f"{i:>2}. {s}" for i, s in enumerate(self._steps(), 1)]
+        if self.plan.problems:
+            lines += ["", tr("Still open:")] + [f"  - {p}" for p in self.plan.problems]
+        else:
+            lines += ["", tr("All checks passed.")]
+        if self.wipe_box.isChecked():
+            lines.append(tr("All data on the phone will be erased."))
+        lines += [f"Note: {n}" for n in self._notes()]
+        self.preview.setPlainText("\n".join(lines))
+        self.chosen.setText(self._chosen_text())
+        ready = self.ready
+        self.start_btn.setText(tr("Start flashing") if ready else tr("Show me what's wrong") if unsolved
+                               else tr("Show me what's next"))
+        theme.role(self.start_btn, "primary" if ready else "")
+        self.hint.setText(tr("Everything's answered. This writes to the phone.") if ready else "")
+        self.pointer.point(self.trouble if unsolved else self.cards.get(self.current))

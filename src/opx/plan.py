@@ -443,7 +443,7 @@ def build_report(rom: RomInfo, dev: DeviceState) -> Report:
     if dev.source in ("props", "fastboot"):
         add("Root", INFO, "The phone's partitions aren't read (no root, or not in Android). The bootloader checks every "
                           "image fits before anything is written; the Qualcomm anti-rollback numbers can't be read, "
-                          "so you confirm them below. Model, variant and the installed build come from Android.")
+                          "so you confirm them in the flash window. Model, variant and the installed build come from Android.")
 
     dev_codename = dev.facts.get("codename", "")
     if not rom.codename and not alone and prof.id != profiles.GENERIC:

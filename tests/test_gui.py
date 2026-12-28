@@ -123,7 +123,7 @@ def test_gui_rom_check_tab(window, adb_env, tmp_path):
     checks = {table.item(r, 1).text(): table.item(r, 0).text() for r in range(table.rowCount())}
     assert checks["Device match"] == "OK" and checks["AVB vbmeta"] == "OK"
     assert win.plan_table.rowCount() == len(win.report.items)
-    assert "BLOCKED" in win.verdict.text()
+    assert "Almost ready" in win.verdict.text()
     log = win.log.toPlainText()  # the reasons are in the log too, for exported logs
     assert "ROM check: BLOCKED" in log and "BLOCK Qualcomm ARB" in log
 
@@ -148,7 +148,7 @@ def test_gui_variant_change_is_confirmed_in_the_flash_window(window, adb_env, tm
     blocks = [c.name for c in win.report.checks if c.status == "block"]
     assert "Variant" in blocks and not fl.hard_blocks(win.report, list(fl.CONFIRMABLE))
     assert win.flash_btn.isEnabled()
-    assert "until you confirm" in win.verdict.text() and "Confirm in the flash window: " in win.reasons.text()
+    assert "Almost ready" in win.verdict.text() and "You confirm there: " in win.reasons.text()
     seen = {}
 
     def fake_exec(dlg):
@@ -234,11 +234,13 @@ def test_gui_flash_flow(adb_env, fb_state, monkeypatch, tmp_path):
 
     class AutoDialog(gui_app.FlashDialog):
         def exec(self):
-            assert not self.start_btn.isEnabled()  # nothing typed yet
+            assert not self.ready  # nothing typed yet
             self.confirm_edit.setText("FLASH")
-            assert not self.start_btn.isEnabled()  # ARB confirmation still missing
+            assert not self.ready  # ARB confirmation still missing
+            self.start_btn.click()
+            assert self.result() != QDialog.DialogCode.Accepted  # the button shows what's missing instead
             self.accept_arb()
-            seen["enabled"] = self.start_btn.isEnabled()
+            seen["enabled"] = self.ready
             seen["preview"] = self.preview.toPlainText()
             return QDialog.DialogCode.Accepted
 
@@ -246,7 +248,7 @@ def test_gui_flash_flow(adb_env, fb_state, monkeypatch, tmp_path):
     win.start_flash()
     settle(app, cycles=600)
 
-    assert seen["enabled"] and "All safety gates passed" in seen["preview"]
+    assert seen["enabled"] and "All checks passed" in seen["preview"]
     assert win.flash_label.text() == "Done: flash complete"
     assert fb_state.read()["log"][-1] == "reboot"
     assert (adb_env / "by-name" / "dtbo_a").read_bytes().startswith(b"D" * 4096)
@@ -322,7 +324,7 @@ def test_flash_dialog_conversion_mode(adb_env, fb_state, monkeypatch, tmp_path):
     d.confirm_edit.setText("FLASH")
     assert d.variant_box is not None and not d.variant_box.isChecked()  # default: no
     assert not d.plan.ok and any("Different variant" in p for p in d.plan.problems)
-    assert not d.start_btn.isEnabled()
+    assert not d.ready
     d.variant_box.setChecked(True)
     assert d.plan.ok, d.plan.problems
     assert "Restore my_region from your backup" in d.preview.toPlainText()
@@ -380,6 +382,7 @@ def test_flash_dialog_offers_the_recovery_route(adb_env, fb_state, monkeypatch, 
                                     rf.ota_metadata(product="PJZ110", android="16")))
     device = pn.device_from_session(s)
     d = fdm.FlashDialog(None, rom, device, pn.build_report(rom, device))
+    d.show_more(True)
     assert d.route_pc.isChecked() and d.route_rec.isEnabled() and d.route == fdm.ROUTE_PC
     d.wipe_box.setChecked(True)
     d.route_rec.setChecked(True)
@@ -1772,10 +1775,12 @@ def test_gui_flash_without_root_or_backup(adb_env, fb_state, monkeypatch, tmp_pa
             def exec(self):
                 self.accept_arb()
                 self.confirm_edit.setText("FLASH")
-                seen["blocked_without"] = not self.start_btn.isEnabled()  # no backup chosen, box not ticked
-                self.no_backup.setChecked(True)  # "I agree with the risk": no extra word to type
-                seen["word"] = self.no_backup.text()
-                seen["enabled"] = self.start_btn.isEnabled()
+                seen["blocked_without"] = not self.ready  # no backup chosen, and not said to go without
+                self.cards["backup"].buttons["none"].click()
+                seen["word"] = self.cards["backup"].buttons["none"].text_label.text()
+                assert not self.ready and not self.confirm_edit.text()  # agreed to something else: asked again
+                self.confirm_edit.setText("FLASH")
+                seen["enabled"] = self.ready
                 seen["preview"] = self.preview.toPlainText()
                 return QDialog.DialogCode.Accepted
 

@@ -88,15 +88,16 @@ stopped half way, flash the 16 ROM again first (untick *Keep my custom recovery*
 
 ## 3. Flash
 
-In the Flash dialog:
+The Flash window asks one thing after the other: say **Yes, change it** to the other model, which **hardware** your
+phone is (China, for a PJZ110), and which **backup** to use (your signal files come from it). Then **Read the
+warning...** with the phone in Android, only after the numbers were checked, and type `FLASH`.
+
+Already chosen for you, to check under **More options**:
 
 - **Wipe data (factory reset)**: on (required for a region change).
 - **Use fastbootd for logical partitions**: on (the ROM's system partitions are flashed there).
 - **Region conversion → Keep mobile signal**: on (recommended). Your phone's own `oplusstanvbk`, and
   `my_region` when the new ROM doesn't check it at boot, are written back from your backup.
-- **Different variant → Yes, I want to flash this other variant**.
-- **Validate ROM / ARB** with the phone in Android, then *Read the warning and accept the risk*
-  (only after the numbers were checked), and type `FLASH` (without a backup, tick *I agree with the risk*).
 
 The flash goes: reboot to the bootloader → check it's unlocked → **wipe** → firmware to both slots
 → fastbootd → system partitions and your region files → **reboot**. It never goes back to the
