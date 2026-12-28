@@ -65,6 +65,7 @@ from opx.gui.image_tab import ImageTab
 from opx.gui.lock_page import LockPage
 from opx.gui.notify import Notifier
 from opx.gui.phone_view import PhoneView, state_for
+from opx.gui.pointer import Pointer
 from opx.gui.report_page import ReportPage
 from opx.gui.root_tab import RootTab
 from opx.gui.shell import FlowLayout, LogDrawer, Pages, Sidebar, StatCard, Tile, action_bar, button_row
@@ -555,6 +556,7 @@ class MainWindow(QMainWindow):
         self.check_device = None
         self.flash_cancel = threading.Event()
         self.report: pn.Report | None = None
+        self.flashed_path = ""  # the ROM that was just written: no need to point at Flash again
 
         # --- assemble -----------------------------------------------------
         # pages in the order of the job: the phone, back up, get a ROM and flash it, root, single images,
@@ -604,6 +606,9 @@ class MainWindow(QMainWindow):
         roms_row = next(i for i in range(self.tabs.count()) if self.tabs.widget(i) is self.tabs._holder[build_tab])
         under = dict.fromkeys(range(self.tabs.count() - 3, self.tabs.count()), roms_row)
         self.lock_page = LockPage(self)
+        self.pointer = Pointer(self.tabs, radius=9)
+        self.tabs.currentChanged.connect(self._point)
+        self.rom_edit.textChanged.connect(self._point)
         self.lock_page.back_btn.clicked.connect(lambda: self.tabs.setCurrentIndex(0))
         self.tabs.add_page(self.lock_page, tr("Lock check"), tr("Is anything custom left on this phone?"))
         under[self.tabs.count() - 1] = 0
@@ -996,6 +1001,7 @@ class MainWindow(QMainWindow):
             self.report_page.refresh()
         if hasattr(self, "guide_page"):
             self.guide_page.refresh()
+        self._point()
         if hasattr(self, "reboot_btns"):
             for c in rb.choices(self.selected_device(), self._blocked_for_reboot()):
                 btn = self.reboot_btns[c.target]
@@ -1009,6 +1015,24 @@ class MainWindow(QMainWindow):
             self.restore_btn.setEnabled(not self.busy and ready)
         for b in self.mode_group.buttons():
             b.setEnabled(not self.busy)
+
+    def _point(self, *_a) -> None:
+        """The ring around what's needed next on the page in view, so nobody gets stuck."""
+        if not hasattr(self, "pointer"):
+            return  # the window is still being made
+        page = self.tabs.page()
+        step = self._next_on_rom_page if page is self.rom_tab else getattr(page, "next_step", None)
+        self.pointer.point(step() if step is not None and not self.busy else None)
+
+    def _next_on_rom_page(self) -> QWidget | None:
+        """Flash ROM: choose a ROM, check it, flash it. Nothing when it's flashed, or when something has to be fixed."""
+        rom = self.rom_edit.text().strip()
+        if not rom:
+            return self.rom_edit
+        checked = str(self.check_rom_obj.path) if self.report is not None and self.check_rom_obj is not None else ""
+        if not checked or Path(checked) != Path(rom):
+            return self.check_btn if self.selected_device() is not None else None
+        return self.flash_btn if self.flash_btn.isEnabled() and self.flashed_path != checked else None
 
     def current_hardware(self) -> str:
         """The hardware code the owner chose for the selected phone ("" = not set)."""
@@ -2094,13 +2118,14 @@ class MainWindow(QMainWindow):
         blocks = [c for c in report.checks if c.status == "block"]
         confirm_only = report.verdict == "BLOCKED" and not fl.hard_blocks(report, list(fl.CONFIRMABLE))
         if confirm_only:  # only things the owner can confirm in the flash window (variant change, ARB)
-            text = "BLOCKED until you confirm - press Flash... and confirm it there (read every warning)"
+            text = tr("Almost ready - press Flash..., it asks you what's left")
             levels["BLOCKED"] = "ask"
         self.verdict.setText(text)
         theme.fill(self.verdict, levels[report.verdict])
         # the table below has the details; the banner only names what to fix
-        self.reasons.setText(("Confirm in the flash window: " if confirm_only else "Fix first: ")
+        self.reasons.setText((tr("You confirm there:") + " " if confirm_only else "Fix first: ")
                              + ", ".join(c.name for c in blocks) if report.verdict == "BLOCKED" else "")
+        theme.tone(self.reasons, "muted" if confirm_only else "bad")
         self.reasons.setVisible(report.verdict == "BLOCKED")
         from opx.rom import detect
 
@@ -2117,8 +2142,9 @@ class MainWindow(QMainWindow):
         self.checks_table.setRowCount(len(shown))
         for row, c in enumerate(shown):
             waiting = report.verdict == "NOT COMPARED" and c.name == "Phone"  # a next step, not a problem
-            cell = QTableWidgetItem("Next" if waiting else status_text[c.status])
-            cell.setForeground(QColor(theme.colour("info" if waiting else status_colour[c.status])))
+            asked = fl.override_key(c) is not None  # the flash window asks about it
+            cell = QTableWidgetItem("Next" if waiting else tr("You confirm") if asked else status_text[c.status])
+            cell.setForeground(QColor(theme.colour("info" if waiting else "warn" if asked else status_colour[c.status])))
             self.checks_table.setItem(row, 0, cell)
             self.checks_table.setItem(row, 1, QTableWidgetItem(c.name))
             self.checks_table.setItem(row, 2, QTableWidgetItem(c.detail))
@@ -2197,11 +2223,24 @@ class MainWindow(QMainWindow):
         if self._can_offer_flash() and not self._being_replaced(self.check_rom_obj.path):
             self.with_battery(lambda: self._open_flash(prefer_recovery))
 
+    def _backup_for(self, device) -> str:
+        """This phone's newest backup that counts for a flash ("" = none known), so nobody has to look for it."""
+        found = support.find_backups(Path(self.out_edit.text()).expanduser(), device.facts.get("serial", ""))
+        typed = self.cmp_backup_edit.text().strip()
+        for folder in [self.last_folder, Path(typed) if typed else None, *(b.folder for b in found)]:
+            try:
+                if folder is not None and not fl.check_backup(folder, device.facts, device.profile):
+                    return str(folder)
+            except (OSError, ValueError):
+                continue
+        return ""
+
     def _open_flash(self, prefer_recovery: bool) -> None:
         if not self._can_offer_flash() or self._being_replaced(self.check_rom_obj.path):
             return  # the phone went away while its battery was asked
-        hint = str(self.last_folder) if self.last_folder else self.cmp_backup_edit.text().strip()
         from opx.gui import flash_dialog as fdm
+
+        hint = self._backup_for(self.check_device)
 
         dialog = FlashDialog(self, self.check_rom_obj, self.check_device, self.report, hint)
         _name, saved = romprofile.for_phone(self.check_device.facts.get("serial", "")) if prefer_recovery else ("", None)
@@ -2211,11 +2250,12 @@ class MainWindow(QMainWindow):
                 and customrec.installed(self.check_device.facts.get("serial", "")):
             dialog.route_rec.setChecked(True)  # the update installs inside AERA, which is on this phone
         answer = dialog.exec()
+        self._sync_hardware()  # it may have been answered there
         if answer == fdm.INSTALL_RECOVERY:
             self.tabs.setCurrentWidget(self.image_tab)
             self.image_tab.custom_recovery()
             return
-        if answer != QDialog.DialogCode.Accepted or not dialog.plan or not dialog.plan.ok:
+        if answer != QDialog.DialogCode.Accepted or not dialog.ready:
             self.say("Flash cancelled. Nothing was written.")
             return
         if self._being_replaced(self.check_rom_obj.path):  # one that had to wait may have started meanwhile
@@ -2263,7 +2303,7 @@ class MainWindow(QMainWindow):
         except rs.RestoreError as e:
             QMessageBox.warning(self, "Restore full ROM", str(e))
             return
-        dialog = FlashDialog(self, rom, device, report, str(folder))
+        dialog = FlashDialog(self, rom, device, report, str(folder), restoring=True)
         dialog.setWindowTitle(tr("Restore full ROM"))
         for name, cb in dialog.optional_boxes.items():
             cb.setChecked(rom.image(name) is not None)  # the phone's own region files
@@ -2271,7 +2311,7 @@ class MainWindow(QMainWindow):
             dialog.wipe_box.setChecked(True)
             dialog.wipe_box.setEnabled(False)
         dialog.refresh()
-        if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.plan or not dialog.plan.ok:
+        if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.ready:
             self.say("Restore cancelled. Nothing was written.")
             return
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -2531,6 +2571,7 @@ class MainWindow(QMainWindow):
         label, _bar, stop, what = self._active
         self.writing = False
         self.unfinished_rom = None
+        self.flashed_path = str(getattr(plan, "rom_path", "") or "")
         self._set_busy(False)
         self.notifier.tell(f"{what}: " + tr("done"), tr("The phone is rebooting.") if plan.options.reboot_after else "")
         stop.setEnabled(False)

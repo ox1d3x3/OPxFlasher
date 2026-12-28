@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 
 from opx import settings
+from opx.i18n import tr
 
 NEWER, SAME, OLDER, UNKNOWN = "newer", "same", "older", "unknown"
 SETTINGS_KEY = "arb_validations"
@@ -68,6 +69,47 @@ def validate(rom, props: dict[str, str], serial: str) -> Validation:
                "anti-rollback fuse and brick the phone.",
     }[result]
     return Validation(serial, name, rom_text, installed, result, detail, now)
+
+
+@dataclass
+class Quick:
+    """May the owner confirm this flash with one click, instead of the long anti-rollback warning?"""
+    ok: bool
+    why: str = ""  # why not, for the flash window
+    validation: Validation | None = None  # the comparison made just now, with the phone in Android
+
+
+def quick(rom, report, device, restoring: bool = False) -> Quick:
+    """Only when nothing is left to guess: the phone runs Android now, this ROM is for the model and the hardware it
+    is, and its version is the same or newer. Anti-rollback numbers never go down from build to build, so there's
+    nothing for the long warning to warn about. Anything unknown means the long warning.
+
+    Only what's read right now counts: a comparison saved earlier may come from a build number typed by hand."""
+    from opx import flash as fl
+    from opx.plan import PASS, is_recovery, os_version
+
+    if restoring:
+        return Quick(False, tr("You're putting a backup back."))
+    if device.source not in ("live", "props") or is_recovery(device.props):
+        return Quick(False, tr("The phone isn't in Android, so OPxFlasher can't see which version it runs. Start it in "
+                            "Android to skip the long warning."))
+    if fl.region_change(report):
+        return Quick(False, tr("This ROM is for another model or region than the phone runs."))
+    if any(fl.override_key(c) not in (None, fl.OVERRIDE_QCOM_UNVALIDATED) for c in report.checks):
+        return Quick(False, tr("The phone's version, or what this ROM is for, isn't known for sure."))
+    v = validate(rom, device.props, device.facts.get("serial", ""))
+    if v.result == OLDER:
+        return Quick(False, v.detail, v)
+    if not v.ok or os_version(v.rom_version) is None or os_version(v.installed) is None:
+        return Quick(False, tr("The versions of the ROM and the phone can't be compared."), v)
+    passed = {c.name for c in report.checks if c.status == PASS}
+    if "Variant" not in passed:
+        return Quick(False, tr("OPxFlasher can't tell for sure that this ROM is for your model."), v)
+    if "Project" not in passed:
+        wrong = any(c.name == "Project" for c in report.checks)
+        return Quick(False, tr("This ROM is made for other hardware than yours (the phone was converted).") if wrong else
+                     tr("This ROM doesn't say which hardware it's made for."), v)
+    return Quick(True, validation=v)
 
 
 def save(v: Validation) -> None:

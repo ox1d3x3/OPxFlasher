@@ -65,6 +65,7 @@ class RootTab(QWidget):
         self.session: rt.RootSession | None = None
         self.work: Path | None = None
         self.pull_problems: list[str] | None = None
+        self._offered: Path | None = None
         layout = QVBoxLayout(self)
         layout.setSpacing(2)
 
@@ -174,7 +175,7 @@ class RootTab(QWidget):
         l4.addWidget(self.no_backup)
         self.confirm_label = QLabel(tr("Type ROOT or UNROOT:"))
         self.confirm = QLineEdit()
-        self.confirm.setMaximumWidth(140)
+        self.confirm.setMaximumWidth(120)
         self.root_btn = QPushButton(tr("Flash patched image"))
         self.root_btn.setObjectName("primary")
         self.root_btn.clicked.connect(lambda: self.flash("root"))
@@ -195,6 +196,9 @@ class RootTab(QWidget):
 
         self._show_saved()
         self.confirm.textChanged.connect(self.refresh_buttons)
+        for edit in (self.rom_edit, self.backup_src_edit, self.backup_edit):
+            edit.textChanged.connect(self.refresh_buttons)
+        self.src_rom.toggled.connect(self.refresh_buttons)
         self.manager_group.buttonToggled.connect(lambda *_: self._reset())
         self.refresh_buttons()
 
@@ -241,7 +245,7 @@ class RootTab(QWidget):
         self.confirm.clear()
         self.refresh_buttons()
 
-    def refresh_buttons(self) -> None:
+    def refresh_buttons(self, *_a) -> None:
         win = self.win
         live = win.session is not None and not win.busy
         self.prepare_btn.setEnabled(live)
@@ -254,8 +258,37 @@ class RootTab(QWidget):
         saved = getattr(self, "saved", None)
         self.reroot_btn.setEnabled(live and saved is not None)
         self.forget_btn.setEnabled(saved is not None and not win.busy)
-        if not self.backup_edit.text().strip() and win.last_folder and not self.no_backup.isChecked():
-            self.backup_edit.setText(str(win.last_folder))
+        if win.last_folder and win.last_folder != self._offered and not self.no_backup.isChecked():
+            self._offered = win.last_folder  # once per backup: emptying the field by hand stays possible
+            if not self.backup_edit.text().strip():
+                self.backup_edit.setText(str(win.last_folder))
+        win._point()
+
+    def next_step(self) -> QWidget | None:
+        """What's needed next; the line beside the word to type says it too."""
+        source = self.rom_edit if self.src_rom.isChecked() else self.backup_src_edit
+        if self.win.session is None:
+            target, text = None, tr("Connect your phone in Android first.")
+        elif self.session is None and self.win.session.access.usable:
+            target, text = None, tr("This phone has root already.")
+        elif self.session is None and self.saved is not None:
+            target, text = self.reroot_btn, tr("Next: Re-root now, or steps 1 to 4.")
+        elif self.session is None and not source.text().strip():
+            target, text = source, tr("Next: step 2, the ROM the phone runs now.")
+        elif self.session is None:
+            target, text = self.prepare_btn, tr("Next: Check and send to phone.")
+        elif self.pull_problems is None:
+            target, text = self.pull_btn, tr("Step 3, or type UNROOT:")
+        elif self.pull_problems:
+            target, text = None, tr("Step 3 failed. Type UNROOT:")
+        elif not self.backup_edit.text().strip() and not self.no_backup.isChecked():
+            target, text = self.backup_edit, tr("Next: your backup, or tick the box.")
+        else:
+            typed = self.confirm.text().strip() == "ROOT"
+            target, text = self.root_btn if typed else self.confirm, tr("Type ROOT or UNROOT:")
+        self.confirm_label.setText(text)
+        self.confirm.setVisible(self.session is not None)  # nothing to type before there's an image to flash
+        return target
 
     # --- actions --------------------------------------------------------
 

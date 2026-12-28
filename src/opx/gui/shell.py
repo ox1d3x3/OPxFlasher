@@ -145,7 +145,7 @@ def action_bar(*buttons, above=()) -> QFrame:
 
 
 class Tile(QPushButton):
-    """A big button: icon tile, title, one line about what it does."""
+    """A big button: icon tile (none without a name), title, one line about what it does."""
 
     def __init__(self, icon: str, title: str, text: str, checkable: bool = True, parent=None):
         super().__init__(parent)
@@ -179,6 +179,9 @@ class Tile(QPushButton):
         self._paint_badge()
 
     def _paint_badge(self) -> None:
+        self.badge.setVisible(bool(self._icon))
+        if not self._icon:
+            return
         self.badge.setPixmap(icons.tile_pixmap(self._icon, 28, self.devicePixelRatioF(), self.isEnabled()))
 
     def changeEvent(self, event) -> None:  # noqa: N802 (Qt)
@@ -361,6 +364,10 @@ class Pages(QTabWidget):
             column.addWidget(page.footer)
         self._holder[page] = holder
         self.setTabToolTip(self.addTab(holder, name), about)
+
+    def page(self) -> QWidget | None:
+        """The page in view."""
+        return next((p for p, holder in self._holder.items() if holder is self.currentWidget()), None)
 
     def setCurrentWidget(self, page: QWidget) -> None:  # noqa: N802 (Qt)
         super().setCurrentWidget(self._holder.get(page, page))

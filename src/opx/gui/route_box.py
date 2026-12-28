@@ -71,10 +71,10 @@ class RouteBox(QGroupBox):
     install_recovery = Signal()
 
     def __init__(self, rec_name: str, blocker: str = ""):
-        super().__init__(tr("Choose how to flash"))
+        super().__init__(tr("How to flash"))
         lay = QVBoxLayout(self)
         lay.setSpacing(8)
-        sub = QLabel(tr("Two ways to get this ROM onto the phone. Pick one before you go on."))
+        sub = QLabel(tr("Two ways to get this ROM onto the phone."))
         theme.tone(sub, "muted")
         sub.setWordWrap(True)
         lay.addWidget(sub)

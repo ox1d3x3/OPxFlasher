@@ -38,6 +38,7 @@ class ImageTab(QWidget):
         super().__init__()
         self.win = win
         self.plan: fl.FlashPlan | None = None
+        self._offered: Path | None = None
         layout = QVBoxLayout(self)
 
         intro = QLabel(tr("Pick one and choose its file. Partitions inside 'super' (system, vendor ...) need a full "
@@ -317,6 +318,31 @@ class ImageTab(QWidget):
         self.check_btn.setEnabled(not busy)
         ready = self.plan is not None and self.plan.ok and self.confirm.text().strip() == self.word
         self.flash_btn.setEnabled(not busy and ready)
+        last = self.win.last_folder
+        if last and last != self._offered and not self.no_backup.isChecked():
+            self._offered = last  # once per backup: emptying the field by hand stays possible
+            if not self.backup_edit.text().strip():
+                self.backup_edit.setText(str(last))  # comes back here
+        self.win._point()
+
+    def next_step(self) -> QWidget | None:
+        """What's needed next; the line beside the word to type says it too."""
+        if self.win.selected_device() is None:
+            target, text = None, tr("Connect your phone first.")
+        elif not self.image_edit.text().strip():
+            target, text = self.image_edit, tr("Next: choose the file.")
+        elif not self.backup_edit.text().strip() and not self.no_backup.isChecked():
+            target, text = self.backup_edit, tr("Next: your backup, or tick the box.")
+        elif self.plan is None:
+            target, text = self.check_btn, tr("Next: press Check.")
+        elif not self.plan.ok:
+            target, text = None, tr("Stopped: the reasons are above.")
+        else:
+            typed = self.confirm.text().strip() == self.word
+            target, text = self.flash_btn if typed else self.confirm, tr("Type FLASH:")
+        self.confirm_label.setText(text)
+        self.confirm.setVisible(self.plan is not None and self.plan.ok)
+        return target
 
     def flash(self) -> None:
         win = self.win
