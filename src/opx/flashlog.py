@@ -84,7 +84,7 @@ def finished(serial: str | None, plan, rom, written: dict[str, str]) -> None:
     other = {s.partition for s in done if s.source != "rom"}
     before = (get(serial) or {}).get("changed", [])
     _put(serial, {
-        "rom": rom.path.name, "version": rom.metadata.get("post-display-id", ""),
+        "rom": rom.path.name, "version": rom.version,
         "stamp": rom.metadata.get("post-timestamp", ""), "when": int(time.time()), "images": images,
         "changed": sorted({*before, *other}),
     })

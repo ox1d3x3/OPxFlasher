@@ -135,7 +135,7 @@ def from_rom(path: Path | str, workdir: Path) -> FixImages:
         rom = open_rom(path)
     except (RomError, OSError) as e:
         raise FixBootError(f"Can't read {Path(path).name}: {e}") from e
-    text = " ".join([rom.metadata.get("post-display-id", ""), rom.metadata.get("version_name", ""),
+    text = " ".join([rom.version,
                      Path(path).name])
     version = parse_version(text)
     if version is None and rom.android and rom.android != "16":

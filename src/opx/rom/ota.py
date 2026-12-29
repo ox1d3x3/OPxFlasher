@@ -97,6 +97,12 @@ class RomInfo:
         return self.metadata.get("post-security-patch-level") or (self.payload.security_patch if self.payload else "")
 
     @property
+    def version(self) -> str:
+        """The build as the phone shows it, "CPH2653_17.0.2.300(EX01)" ("" = the ROM doesn't say). OPPO's packages
+        call it version_name; backups and other tools use the standard key."""
+        return self.metadata.get("post-display-id") or self.metadata.get("version_name", "")
+
+    @property
     def build_incremental(self) -> str:
         return self.metadata.get("post-build-incremental", "")
 

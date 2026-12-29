@@ -45,7 +45,7 @@ def validate(rom, props: dict[str, str], serial: str) -> Validation:
 
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     name = rom.path.name
-    rom_text = rom.metadata.get("post-display-id", "") or rom.metadata.get("post-build-incremental", "")
+    rom_text = rom.version or rom.build_incremental
     if is_recovery(props):
         return Validation(serial, name, rom_text, "", UNKNOWN,
                           "The phone is in a custom recovery, which doesn't say what Android it runs. Start it "
@@ -86,7 +86,7 @@ def quick(rom, report, device, restoring: bool = False) -> Quick:
 
     Only what's read right now counts: a comparison saved earlier may come from a build number typed by hand."""
     from opx import flash as fl
-    from opx.plan import PASS, is_recovery, os_version
+    from opx.plan import PASS, _int, is_recovery, os_version
 
     if restoring:
         return Quick(False, tr("You're putting a backup back."))
@@ -102,6 +102,10 @@ def quick(rom, report, device, restoring: bool = False) -> Quick:
         return Quick(False, v.detail, v)
     if not v.ok or os_version(v.rom_version) is None or os_version(v.installed) is None:
         return Quick(False, tr("The versions of the ROM and the phone can't be compared."), v)
+    built, runs = _int(rom.metadata.get("post-timestamp", "")), _int(device.props.get("ro.build.date.utc", ""))
+    if built is not None and runs is not None and built < runs:
+        return Quick(False, tr("This ROM has a newer version number, but it was built before the one on your phone.")
+                     if v.result == NEWER else tr("This ROM was built before the one on your phone."), v)
     passed = {c.name for c in report.checks if c.status == PASS}
     if "Variant" not in passed:
         return Quick(False, tr("OPxFlasher can't tell for sure that this ROM is for your model."), v)

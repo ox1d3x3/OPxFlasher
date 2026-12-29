@@ -106,7 +106,69 @@ def test_a_version_typed_by_hand_doesnt_count(phone, tmp_path):
 def test_a_built_rom_still_says_which_hardware_it_is_for(phone, tmp_path):
     from opx import convert
 
-    assert {"oplus_project_numbers", "oplus_hex_nv_id"} <= set(convert.META_KEYS)
+    assert {"oplus_project_numbers", "oplus_hex_nv_id", "version_name"} <= set(convert.META_KEYS)
+
+
+# META-INF/com/android/metadata of OPPO's own CPH2805 packages, as posted in issue #138: no post-display-id in them
+OPPO = {"android_version": "16", "build_type": "user", "display_os_version": "16.0.5", "oplus_hex_nv_id": "1B",
+        "oplus_project_numbers": "25861", "os_version": "V16.0.0", "ota-type": "AB", "patch_type": "1",
+        "ota_version": "CPH2805_11.A.16_0160_202605200144", "pre-device": "OP6505L1", "product_name": "CPH2805IN",
+        "post-build": "OnePlus/CPH2805IN/OP6505L1:16/BP2A.250605.015/B.R4T2.27d991a-414579-40112b:user/release-keys",
+        "post-build-incremental": "B.R4T2.27d991a-414579-40112b", "post-sdk-level": "36", "wipe": "0",
+        "post-security-patch-level": "2026-05-01", "post-timestamp": "1778748450",
+        "version_name": "CPH2805_16.0.5.901(EX01)", "version_name_show": "CPH2805_16.0.5.901(EX01)"}
+OPPO_17 = {**OPPO, "android_version": "17", "display_os_version": "17.0", "os_version": "V17.0.0",
+           "ota_version": "CPH2805_11.C.11_1110_202611041134", "post-sdk-level": "37",
+           "post-build": "OnePlus/CPH2805IN/OP6505L1:17/CP2A.260605.016/B.R4T2.189c344_e31395_e1e419:user/release-keys",
+           "post-build-incremental": "B.R4T2.189c344_e31395_e1e419", "post-security-patch-level": "2026-11-01",
+           "post-timestamp": "1793607778", "version_name": "CPH2805_17.0.0.101(EX01)",
+           "version_name_show": "CPH2805_17.0.0.101(EX01)"}
+
+
+def oppo(tmp_path, metadata, name="CPH2805.zip"):
+    parts = {"boot": b"B" * 8192, "abl": rf.build_qcom_elf(arb=1), "vbmeta": rf.build_vbmeta(2), "system": b"S" * 8192}
+    return open_rom(rf.build_ota_zip(tmp_path / name, rf.build_payload(parts, groups={"main": ["system"]}), metadata))
+
+
+def nord_ce6(phone, project, version="CPH2805_16.0.5.901(EX01)", built="1778748450"):
+    set_props(phone, **{"ro.product.model": "CPH2805", "ro.product.name": "CPH2805IN", "ro.product.device": "OP6505L1",
+                        "ro.build.product": "OP6505L1", "ro.build.display.id": version, "ro.boot.prjname": project,
+                        "ro.build.date.utc": built})
+
+
+def test_oppos_own_packages_say_their_version(phone, tmp_path):
+    rom = oppo(tmp_path, OPPO_17)
+    assert rom.version == "CPH2805_17.0.0.101(EX01)"
+    nord_ce6(phone, "25861")
+    q = quick(rom)
+    assert q.ok, q.why
+    assert q.validation.result == arb.NEWER and q.validation.rom_version == rom.version
+    assert quick(oppo(tmp_path, OPPO, "same.zip")).validation.result == arb.SAME
+    nord_ce6(phone, "25861", "CPH2805_17.0.0.101(EX01)", "1793607778")
+    assert quick(oppo(tmp_path, OPPO, "old.zip")).validation.result == arb.OLDER
+
+
+def test_a_converted_turbo_6v_gets_the_long_warning(phone, tmp_path):
+    """Issue #138: a Turbo 6V board (25811) that runs Nord CE6 firmware (25861)."""
+    nord_ce6(phone, "25811")
+    q = quick(oppo(tmp_path, OPPO_17))
+    assert not q.ok and "other hardware" in q.why
+
+
+def test_a_newer_number_built_earlier_gets_the_long_warning(phone, tmp_path):
+    nord_ce6(phone, "25861", built="1799999999")
+    q = quick(oppo(tmp_path, OPPO_17))
+    assert not q.ok and q.validation.result == arb.NEWER and "built before" in q.why
+
+
+def test_a_built_rom_keeps_the_version_of_oppos_package(phone, tmp_path):
+    from opx import convert
+
+    folder = convert.convert(oppo(tmp_path, OPPO_17), tmp_path / "out", make_zip=False, make_folder=True)
+    built = open_rom(next((tmp_path / "out").glob("*-fullrom*")))
+    assert folder and built.version == "CPH2805_17.0.0.101(EX01)"
+    nord_ce6(phone, "25861")
+    assert quick(built).ok
 
 
 # --- the window -----------------------------------------------------------------------
