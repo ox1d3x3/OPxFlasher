@@ -380,7 +380,7 @@ def rollback_fuse_check(rom: RomInfo, dev: DeviceState) -> Check | None:
                      "the phone can't be recovered. Only flash the same or a newer build; you confirm it in the "
                      "anti-rollback warning. (If the phone runs ColorOS 17 China, don't: its fastbootd is known to "
                      "brick it.)")
-    pv, rv = os_version(dev.facts.get("build", "")), os_version(rom.metadata.get("post-display-id", ""))
+    pv, rv = os_version(dev.facts.get("build", "")), os_version(rom.version)
     if pv is not None and pv < since:
         if rv is not None and rv >= since:
             return Check(name, WARN, f"This ROM ({'.'.join(map(str, rv))}) turns on {dev.profile.name}'s "

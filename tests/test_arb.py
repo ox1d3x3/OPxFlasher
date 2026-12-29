@@ -1,13 +1,14 @@
 """Validate ROM / ARB: the ROM's build against the installed one, remembered per phone."""
 
-from types import SimpleNamespace
+from pathlib import Path
 
 from opx import arb, settings
+from opx.rom.ota import RomInfo
 
 
 def rom(version, ts=""):
-    return SimpleNamespace(path=SimpleNamespace(name="CPH2653-fullrom-GLO"),
-                           metadata={"post-display-id": version, "post-timestamp": ts})
+    return RomInfo(Path("CPH2653-fullrom-GLO"), "folder",
+                   metadata={"post-display-id": version, "post-timestamp": ts})
 
 
 ANDROID = {"ro.build.display.id": "CPH2653_16.0.10.501(EX01)", "ro.serialno": "SER1", "ro.bootmode": "normal"}

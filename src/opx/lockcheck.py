@@ -208,7 +208,7 @@ def check(session, rom: RomInfo, hardware_code: str = "", recovery: str = "", re
 
 
 def _same_build(rep: LockReport, props: dict[str, str], rom: RomInfo) -> bool:
-    phone, wanted = props.get("ro.build.display.id", ""), rom.metadata.get("post-display-id", "")
+    phone, wanted = props.get("ro.build.display.id", ""), rom.version
     pv, rv = pn.os_version(phone), pn.os_version(wanted)
     if pv is None or rv is None:
         stamp = rom.metadata.get("post-timestamp", "")

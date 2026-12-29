@@ -53,7 +53,7 @@ FORMAT = "opxflasher-fullrom"
 SCRIPT = Path(__file__).parent / "recovery" / "rom-install.sh"
 _SAFE = re.compile(r"^[A-Za-z0-9._()+-]+$")
 META_KEYS = ("ota-type", "pre-device", "post-build", "post-build-incremental", "post-security-patch-level",
-             "post-timestamp", "post-display-id", "oplus_project_numbers", "oplus_hex_nv_id")
+             "post-timestamp", "post-display-id", "version_name", "oplus_project_numbers", "oplus_hex_nv_id")
 
 Progress = Callable[[str, int, int], None]  # (what, done, total)
 
@@ -343,7 +343,7 @@ def region_code(rom: RomInfo) -> str:
                 name = str(variants[model]).strip()
                 return REGION_CODES.get(name.lower(), re.sub(r"[^A-Z]", "", name.upper())[:3])
     meta = rom.metadata or {}
-    for text in (rom.path.name, meta.get("post-display-id", ""), meta.get("post-build-incremental", "")):
+    for text in (rom.path.name, rom.version, meta.get("post-build-incremental", "")):
         m = re.search(r"\((CN)\d\d\)", text or "")  # (EX01) etc. are shared by several regions
         if m:
             return m.group(1)
@@ -371,8 +371,7 @@ def output_name(rom: RomInfo) -> str:
 
 def rom_version_tag(rom: RomInfo) -> str:
     """The ROM's OS version for file names ("17-0-1-202"), from its name or metadata; "" if unknown."""
-    meta = rom.metadata or {}
-    for text in (rom.path.name, meta.get("post-display-id", ""), meta.get("version_name", "")):
+    for text in (rom.path.name, rom.version):
         tag = version_tag(text)
         if tag:
             return tag
