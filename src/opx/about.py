@@ -14,7 +14,6 @@ from opx import __version__
 APP = "OPxFlasher"
 TAGLINE = "AIO tool for OnePlus / OPPO devices"
 DEVELOPER = "Ox1d3x3"
-HANDLE = "Ox1d3x3"
 DEVELOPER_URL = "https://github.com/ox1d3x3"
 REPO_URL = "https://github.com/ox1d3x3/OPxFlasher"
 RELEASES_URL = REPO_URL + "/releases"
@@ -48,7 +47,7 @@ def details(qt_version: str = "") -> dict[str, str]:
     """Plain facts about this copy, for About and bug reports."""
     out = {
         "Version": f"{__version__} ({build_kind()})",
-        "Developer": f"{DEVELOPER} ({HANDLE}), {DEVELOPER_URL}",
+        "Developer": f"{DEVELOPER}, {DEVELOPER_URL}",
         "Project": REPO_URL,
         "Licence": LICENSE_NAME,
         "Python": platform.python_version(),

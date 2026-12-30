@@ -137,7 +137,7 @@ def test_the_recovery_shows_what_the_zip_is(rom_zip, tmp_path):
     phone = Phone(tmp_path, parts, props={"ro.serialno": "SECRET99"})
     code, out = phone.install(z)
     lines = out.splitlines()
-    assert code == 0 and lines[6].strip() == f"{about.APP} by {about.HANDLE}" and lines[9] == "Full ROM installer"
+    assert code == 0 and lines[6].strip() == f"{about.APP} by {about.DEVELOPER}" and lines[9] == "Full ROM installer"
     assert lines[:4] == LOGO  # arrives as it is, spaces included
     head = lines[:lines.index(next(x for x in lines if x.startswith("- Phone")))]
     assert "Phone: OnePlus 13 PJZ110" in head

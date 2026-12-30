@@ -285,7 +285,7 @@ class ConsolePage(QWidget):
         shades = LOGO_SHADES if logo is LOGO else LOGO_SHADES[::2] + LOGO_SHADES[-1:]
         lines = [[(text, shade)] for text, shade in zip(logo, shades, strict=True)]
         release = next((v for v in map(tools.tools_version, cmdwindow.tool_folders()) if v), "")
-        lines += [[], [(f"{about.APP} {__version__} by {about.HANDLE}", "typed")],
+        lines += [[], [(f"{about.APP} {__version__} by {about.DEVELOPER}", "typed")],
                   [("adb and fastboot are ready" + (f", platform-tools {release}." if release else "."), "out")],
                   [("Commands go straight to the phone. Type help for examples.", "out")], []]
         self.view.show_lines(lines)
