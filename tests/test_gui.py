@@ -1301,7 +1301,7 @@ def test_gui_about_and_menus(window, monkeypatch):
     app, win = window
     menus = [a.text().replace("&", "") for a in win.menuBar().actions()]
     assert menus == ["File", "Phone", "ROMs", "Tools", "Help"]
-    assert about.DEVELOPER in win.version_label.text() and gui_version() in win.version_label.text()
+    assert about.shown(about.DEVELOPER) in win.version_label.text() and gui_version() in win.version_label.text()
     win.show_about()
     settle(app)
     dlg = win.about_dialog
