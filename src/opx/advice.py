@@ -105,7 +105,7 @@ def advise(apps: list[ap.App], level: str = "recommended", groups: list[str] | N
             if not a.removed and not a.user_app:
                 out.unknown.append(a.package)
         elif k.level in wanted or k.groups & set(groups or []):
-            if a.removed or a.disabled:
+            if a.gone:
                 out.gone += 1
             elif matches(a.package, keep or []):
                 out.kept.append(k)

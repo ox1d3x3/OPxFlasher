@@ -320,7 +320,7 @@ def test_json_programs_keep_everything_else(pc, tmp_path):
         ours = data["mcpServers"]["opxflasher"]
         assert data["theme"] == "dark" and data["mcpServers"]["other"] == {"command": "x"}
         assert ours["command"] == pc and ours["disabledTools"] == ["phone_info"]
-        assert ("--confirm" in ours["args"]) is (not c.asks)
+        assert ours["args"][-1] == "--confirm"  # OPxFlasher itself asks, whatever the program does
         assert "old.exe" in backup.read_text() and ai_clients.state(c) == "connected"
         path.write_text("{broken")
         with pytest.raises(ValueError, match="valid JSON"):
@@ -357,7 +357,7 @@ def test_commands_quote_the_path(pc):
     for key in ("claude-code", "hermes", "openclaw"):
         line = ai_clients.snippet(ai_clients.client(key))
         assert f'"{pc}"' in line and re.search(r"\bmcp\b", line)
-        assert ("--confirm" in line) is (key != "claude-code")
+        assert "--confirm" in line
         with pytest.raises(ValueError):
             ai_clients.add(ai_clients.client(key))
 

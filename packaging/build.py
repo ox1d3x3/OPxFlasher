@@ -103,11 +103,11 @@ def version_info(ver: str) -> str:
     """PyInstaller --version-file contents: the details Windows shows under Properties > Details."""
     nums = version_numbers(ver)
     strings = {
-        "CompanyName": "Mahabub Subhany (Ox1d3x3)",
+        "CompanyName": "Ox1d3x3",
         "FileDescription": "OPxFlasher - AIO tool for OnePlus / OPPO devices",
         "FileVersion": ver,
         "InternalName": "OPxFlasher",
-        "LegalCopyright": "Copyright (C) 2026 Mahabub Subhany. Free software, GPL-3.0-or-later.",
+        "LegalCopyright": "Copyright (C) 2026 Ox1d3x3. Free software, GPL-3.0-or-later.",
         "OriginalFilename": "OPxFlasher.exe",
         "ProductName": "OPxFlasher",
         "ProductVersion": ver,

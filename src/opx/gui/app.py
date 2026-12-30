@@ -53,6 +53,7 @@ from opx import (
     settings,
     support,
 )
+from opx import apps as ap
 from opx import backup as bk
 from opx import device as dev
 from opx import flash as fl
@@ -925,10 +926,16 @@ class MainWindow(QMainWindow):
         journals = sorted(root.glob("*/journal.json"), key=lambda p: p.stat().st_mtime)[-3:] if root.is_dir() else []
         report = self.report_page.report
         serial = facts.get("serial", "")
+        back = None
+        if self.session and not self.busy and ap.removed_by_us(serial):
+            try:
+                back = ap.came_back(self.session.adb, serial)
+            except (ap.AppError, OSError):
+                pass  # unplugged meanwhile
         out = support.export_log(Path(path), self.log.toPlainText(), facts, serials, journals, terminal=feed().text(),
                                  report="\n".join(report.lines()) if report else "",
                                  networks=support.operators(self.session.props) if self.session else [],
-                                 history=apphistory.report(serial), own_apps=apphistory.own_apps(serial))
+                                 history=apphistory.report(serial, back), own_apps=apphistory.own_apps(serial))
         self.say(f"Log saved to {out} (serial numbers, addresses and Wi-Fi names hidden). Attach it to a GitHub issue.")
 
     def check_updates(self) -> None:

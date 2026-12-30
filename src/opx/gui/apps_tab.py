@@ -191,7 +191,7 @@ class AppsTab(QWidget):
         rows = self._selected()
         self.load_btn.setEnabled(live)
         self.remove_btn.setEnabled(loaded and any(not a.removed and not a.keep for a in rows))
-        self.restore_btn.setEnabled(loaded and any(a.removed for a in rows))
+        self.restore_btn.setEnabled(loaded and any(self._can_restore(a) for a in rows))
         mine = ap.removed_by_us(self.win.session.serial) if self.win.session else []
         self.restore_all_btn.setEnabled(loaded and bool(mine))
         self.export_btn.setEnabled(live and bool(mine))
@@ -216,19 +216,19 @@ class AppsTab(QWidget):
         known = advice.catalog(self._rom())
         about = {a.package: f"{k.name}: {k.what}" for a in self.apps if (k := known.get(a.package))}
         shown = [a for a in self.apps if (not text or text in f"{a.package} {about.get(a.package, '')}".lower())
-                 and (not self.only_removed.isChecked() or a.removed)]
+                 and (not self.only_removed.isChecked() or a.gone)]
         self.table.setRowCount(len(shown))
         for r, a in enumerate(shown):
             name = QTableWidgetItem(a.package)  # plain text only: no Python objects inside Qt items
             if a.keep:
                 name.setToolTip(a.keep)
-            state = "Removed" if a.removed else ("Disabled" if a.disabled else "Installed")
-            if a.removed and a.package in mine:
-                state += " (by OPxFlasher)"
+            state = "Removed" if a.removed else "Disabled" if a.disabled else "Paused" if a.suspended else "Installed"
+            if a.package in mine:
+                state += " (by OPxFlasher)" if a.gone else " (removed before, came back)"
             if a.keep:
                 state = f"Locked: {a.keep.lower()}"
             st = QTableWidgetItem(state)
-            if a.removed:
+            if a.gone:
                 st.setForeground(Qt.gray)
             what = QTableWidgetItem(about.get(a.package, ""))
             what.setToolTip(what.text() + ("\n" + tr("Be careful: some people need it.") if a.package in known
@@ -253,8 +253,14 @@ class AppsTab(QWidget):
         self.apps = apps
         self.by_name = {a.package: a for a in apps}
         self.loaded_for = self.win.session.serial if self.win.session else None
-        removed = sum(a.removed for a in apps)
-        self.status.setText(f"{len(apps)} system apps, {removed} removed for your user.")
+        gone = sum(a.gone for a in apps)
+        mine = set(ap.removed_by_us(self.loaded_for)) if self.loaded_for else set()
+        back = [a.package for a in apps if a.package in mine and not a.gone]
+        text = f"{len(apps)} system apps, {gone} removed or switched off for your user."
+        if back:
+            text += f" {len(back)} you removed before are active again."
+            self.win.say("Active again on the phone (put back by a reset, an update or another tool): " + ", ".join(back))
+        self.status.setText(text)
         self._fill()
 
     def _failed(self, exc: BaseException) -> None:
@@ -300,8 +306,12 @@ class AppsTab(QWidget):
             return
         self._run(packages, [])
 
+    def _can_restore(self, a) -> bool:
+        """Removed or paused, or switched off by OPxFlasher (not what the phone itself has switched off)."""
+        return a.removed or a.suspended or (a.disabled and a.package in ap.removed_by_us(self.win.session.serial))
+
     def restore_selected(self) -> None:
-        packages = [a.package for a in self._selected() if a.removed]
+        packages = [a.package for a in self._selected() if self._can_restore(a)]
         if packages:
             self._run([], packages)
 

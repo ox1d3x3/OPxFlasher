@@ -138,7 +138,7 @@ def test_about_details_and_cli(capsys):
     assert d["Qt"] == "6.9.0" and "Ox1d3x3" in d["Developer"] and d["Project"] == about.REPO_URL
     assert cli.main(["about"]) == 0
     out = capsys.readouterr().out
-    assert "Mahabub Subhany" in out and "github.com/ox1d3x3/OPxFlasher" in out and "Ko-fi" in out
+    assert "Ox1d3x3" in out and "Subhany" not in out.replace("mahabubsubhany", "") and "github.com/ox1d3x3/OPxFlasher" in out and "Ko-fi" in out
 
 
 def test_fastboot_panel_texts():

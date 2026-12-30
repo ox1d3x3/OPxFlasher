@@ -76,6 +76,12 @@ class App:
     keep: str = ""     # why it can't be removed ("" = can be)
     location: str = ""  # where the APK lives: system, product, vendor, odm, my_*, data (user app)
     user_app: bool = False  # installed by the user (Play Store etc.), not part of the ROM
+    suspended: bool = False  # paused: still there, but it can't be opened or run (the last way remove() has)
+
+    @property
+    def gone(self) -> bool:
+        """Not in use any more, whichever way it was removed."""
+        return self.removed or self.disabled or self.suspended
 
 
 def check_package(name: str) -> str:
@@ -178,6 +184,27 @@ def android_uid_apps(adb: Tool) -> set[str]:
     return {p for p, uid in found if int(uid) % 100000 < 10000}
 
 
+def suspended_apps(adb: Tool) -> set[str]:
+    """Apps that are paused for user 0; `pm list packages` shows them like any other."""
+    res = adb.run("shell", "dumpsys package packages | grep -E '^ *Package \\[|^ *User 0:'", timeout=60)
+    out, name = set(), ""
+    for line in res.stdout.splitlines():
+        if m := re.match(r"\s*Package \[([^\]]+)\]", line):
+            name = m[1]
+        elif name and re.search(r"\bsuspended=true\b", line):
+            out.add(name)
+    return out
+
+
+def came_back(adb: Tool, serial: str) -> list[str]:
+    """On the list of removed apps, but in use again on the phone: put back by a reset, an update, OP Debloater ..."""
+    ours = removed_by_us(serial)
+    if not ours:
+        return []
+    active = _packages(adb, "-e") - suspended_apps(adb)
+    return [p for p in ours if p in active]
+
+
 def scan_apps(adb: Tool, extra_keep: list[str] | None = None, include_user: bool = True) -> list[App]:
     """Every app on the phone with where it lives and whether it may be removed. Works without root:
     `pm` runs as the shell user; removing is per user (`pm uninstall -k --user 0`) and reversible."""
@@ -190,6 +217,9 @@ def scan_apps(adb: Tool, extra_keep: list[str] | None = None, include_user: bool
         user = _paths(adb, "-3")
         apps += [App(p, False, False, "", location_of(path) or "data", True)
                  for p, path in sorted(user.items()) if p not in system]
+    paused = suspended_apps(adb)
+    for a in apps:
+        a.suspended = a.package in paused
     return _lock_in_use(apps, adb)
 
 

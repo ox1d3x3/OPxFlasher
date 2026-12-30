@@ -8,7 +8,7 @@ version = "0.8.0"
 description = "AIO tool for OnePlus / OPPO devices: backup, ROM check, flashing, signal restore and root"
 readme = "README.md"
 license = { text = "GPL-3.0-or-later" }
-authors = [{ name = "Mahabub Subhany (Ox1d3x3)" }]
+authors = [{ name = "Ox1d3x3" }]
 requires-python = ">=3.10"
 dependencies = ["pyserial>=3.5"]  # 9008 identify (read-only)
 classifiers = [

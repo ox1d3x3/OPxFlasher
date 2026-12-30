@@ -72,8 +72,9 @@ def _time(iso: str) -> str:
     return iso[:19].replace("T", " ")
 
 
-def report(serial: str) -> str:
-    """The history as text ("" = nothing was ever removed with OPxFlasher)."""
+def report(serial: str, back: list[str] | None = None) -> str:
+    """The history as text ("" = nothing was ever removed with OPxFlasher). `back`: what the phone says is active
+    again (None: it couldn't be asked)."""
     from opx import advice
     from opx import apps as ap
 
@@ -106,5 +107,11 @@ def report(serial: str) -> str:
         package, detail = str(e.get("package") or ""), str(e.get("detail") or "")
         out.append(f"{_time(e['when'])}  {what}  {name(package) if package else ''}".rstrip()
                    + (f"  ({detail})" if detail else ""))
-    out += ["", f"Removed right now, as far as OPxFlasher knows: {len(gone)}"] + [f"    {name(p)}" for p in gone]
+    if back is None:
+        out += ["", f"On the list of removed apps (not compared with the phone): {len(gone)}"]
+    else:
+        out += ["", f"Removed before, but active again on the phone: {len(back)}"] + [f"    {name(p)}" for p in back]
+        gone = [p for p in gone if p not in back]
+        out += ["", f"Removed right now, checked on the phone: {len(gone)}"]
+    out += [f"    {name(p)}" for p in gone]
     return hide("\n".join(out), list(own)) + "\n"

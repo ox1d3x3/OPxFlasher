@@ -1411,7 +1411,7 @@ def cmd_mcp(args) -> int:
         print(f"Added OPxFlasher to {path}" + (f" (old file: {backup.name})" if backup else ""))
         print(c.after)
         return 0
-    return mcp_server.serve(confirm=args.confirm)
+    return mcp_server.serve(confirm=not args.no_confirm)
 
 
 def cmd_about(args) -> int:
@@ -1766,8 +1766,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="connect a program (default: claude); its old settings file is kept as .bak")
     mc.add_argument("--print-config", nargs="?", const="claude", metavar="PROGRAM",
                     help="print the entry or the command for a program (default: claude)")
-    mc.add_argument("--confirm", action="store_true",
-                    help="OPxFlasher asks you itself before anything is removed (for programs that don't ask)")
+    mc.add_argument("--confirm", action="store_true", help=argparse.SUPPRESS)  # always on now; in many settings files
+    mc.add_argument("--no-confirm", action="store_true",
+                    help="don't ask before an AI removes apps (a PC without a screen): only the AI itself is left to ask")
     mc.set_defaults(fn=cmd_mcp)
 
     ma = sub.add_parser("mcp-ask")  # started by the MCP server: the question before an AI removes apps

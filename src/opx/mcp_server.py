@@ -312,6 +312,11 @@ class Server:
         if a.in_use:
             out["kept_in_use"] = [f"{k.name}: {why}" for k, why in a.in_use]
         out["already_gone"] = a.gone
+        back = set(ap.came_back(s.adb, s.serial))
+        if again := [k.name for k in a.remove if k.package in back]:
+            out["came_back"] = again
+            out["came_back_means"] = ("Removed with OPxFlasher before, and active again (a reset, an update or another "
+                                      "tool put them back). Tell the user.")
         out["protected"] = a.protected
         out["not_in_our_lists"] = len(a.unknown)
         if not a.remove and not a.ask_first:
@@ -350,7 +355,7 @@ class Server:
         tests = {
             "removable": lambda a: not a.keep and not a.removed,
             "unknown": lambda a: not a.keep and not a.removed and not a.user_app and a.package not in known,
-            "known": lambda a: a.package in known, "removed": lambda a: a.removed, "user": lambda a: a.user_app,
+            "known": lambda a: a.package in known, "removed": lambda a: a.gone, "user": lambda a: a.user_app,
             "protected": lambda a: bool(a.keep), "all": lambda a: True}
         found = [a for a in ap.scan_apps(s.adb, s.profile.keep_apps) if tests[show](a)
                  and filter.lower() in f"{a.package} {known[a.package].name if a.package in known else ''}".lower()]
@@ -358,7 +363,7 @@ class Server:
         page = min(max(page, 1), pages)
         lines = []
         for a in found[(page - 1) * PAGE:page * PAGE]:
-            state = [w for w, on in (("removed", a.removed), ("disabled", a.disabled), ("installed by the user",
+            state = [w for w, on in (("removed", a.removed), ("disabled", a.disabled), ("paused", a.suspended), ("installed by the user",
                      a.user_app), (f"protected: {a.keep}", a.keep)) if on]
             lines.append(advice.describe(a.package, rom) + (f" ({', '.join(state)})" if state else ""))
         out = {"show": show, "found": len(found), "page": page, "pages": pages, "apps": lines}
@@ -390,7 +395,7 @@ class Server:
                 facts.append("runs as Android itself: removing it is risky")
             if a.keep:
                 facts.append(f"protected, can't be removed: {a.keep}")
-            facts += ["already removed"] * a.removed + ["disabled"] * a.disabled
+            facts += ["already removed"] * a.removed + ["disabled"] * a.disabled + ["paused"] * a.suspended
             out[p] = {"about": (f"{k.name}: {k.what}" + (" [careful]" if k.caution else "")) if k
                       else "not in OPxFlasher's lists: say so, and keep it when you aren't sure what it does",
                       "facts": facts}
@@ -452,9 +457,14 @@ class Server:
 
     # --- the user's own yes, for programs that run tools without asking ---------------------------------------
 
+    def _own_window(self) -> bool:
+        """Claude Desktop also works for chats on another device, where its question may never be seen on this PC."""
+        name = self.client.lower()
+        return self.confirm and "claude" in name and "code" not in name
+
     def _ask_user(self, pid: str, model: str, packages: list[str], own: list[str]) -> str:
         """"yes", "no" or "waiting"."""
-        if self.can_ask and self.request:
+        if self.can_ask and self.request and not self._own_window():
             names = [k.name if (k := advice.catalog().get(p)) else p for p in packages]
             back = "You can put them back later." if not own else (
                 f"You can put them back later, except {', '.join(own)}: those you'd install again from a store.")
@@ -482,7 +492,7 @@ class Server:
         del self.windows[pid]
         if code not in (0, 1):
             raise ToolError("OPxFlasher couldn't show its question on this PC, so nothing was removed. The user can "
-                            "open OPxFlasher > Apps, or take --confirm out of this program's OPxFlasher entry.")
+                            "open OPxFlasher > Apps, or put --no-confirm in this program's OPxFlasher entry.")
         return "yes" if code == 0 else "no"
 
     def close(self) -> None:
@@ -594,7 +604,9 @@ class Server:
     def t_list_removed(self, serial: str | None = None) -> object:
         s = self.session(serial)
         rom = debloatlists.rom_of(s.props)
-        return {"removed_by_opxflasher": [advice.describe(p, rom) for p in ap.removed_by_us(s.serial)],
+        back = ap.came_back(s.adb, s.serial)
+        return {"removed_by_opxflasher": [advice.describe(p, rom) for p in ap.removed_by_us(s.serial) if p not in back],
+                **({"came_back": [advice.describe(p, rom) for p in back]} if back else {}),
                 "runs": [{"when": r.get("when"), "by": r.get("source", ""), "apps": len(r["packages"])}
                          for r in ap.runs(s.serial)[-10:]],
                 "next": "restore_apps puts them back: some by name, last_run=true, or all=true."}

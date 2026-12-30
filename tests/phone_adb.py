@@ -184,6 +184,12 @@ def run_unprivileged(cmd: str, out) -> int | None:
             if not st["removed"]:
                 out.write(f"package:{name} uid:{st.get('uid', 10123)}\n".encode())
         return 0
+    if cmd.startswith("dumpsys package packages"):
+        for name, st in sorted(packages().items()):
+            on, paused = str(not st["removed"]).lower(), str(bool(st.get("suspended"))).lower()
+            out.write(f"  Package [{name}] (3b1f5ee):\n    User 0: ceDataInode=1 installed={on} hidden=false "
+                      f"suspended={paused} stopped=false\n".encode())
+        return 0
     m = re.match(r"dumpsys package (\S+) ", cmd)
     if m:
         st = packages().get(m.group(1))
@@ -198,6 +204,8 @@ def run_unprivileged(cmd: str, out) -> int | None:
             if st["removed"] and "-u" not in flags:
                 continue
             if "-d" in flags and not st["disabled"]:
+                continue
+            if "-e" in flags and st["disabled"]:
                 continue
             user = st.get("user", False)
             if ("-3" in flags and not user) or ("-s" in flags and user):
