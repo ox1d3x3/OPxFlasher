@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from opx import __version__
+from opx import __version__, apphistory
 
 RELEASES_API = "https://api.github.com/repos/ox1d3x3/OPxFlasher/releases?per_page=20"
 RELEASES_PAGE = "https://github.com/ox1d3x3/OPxFlasher/releases"
@@ -187,11 +187,13 @@ def hide_home(text: str) -> str:
 
 def export_log(dest: Path, log_text: str, facts: dict[str, str] | None = None,
                serials: list[str] | None = None, journals: list[Path] | None = None,
-               terminal: str = "", report: str = "", networks: list[str] | None = None) -> Path:
-    """Write a support zip: app log, phone facts, the last phone report and recent journals, without what's private."""
+               terminal: str = "", report: str = "", networks: list[str] | None = None,
+               history: str = "", own_apps: list[str] | None = None) -> Path:
+    """Write a support zip: app log, phone facts, the last phone report, the debloat history
+    and recent journals, without what's private."""
 
     def clean(text: str) -> str:
-        return hide_home(scrub(text, serials, networks))
+        return apphistory.hide(hide_home(scrub(text, serials, networks)), own_apps or [])
 
     facts = dict(facts or {})
     serials = list(serials or []) + [facts.get("serial", "")]
@@ -218,6 +220,8 @@ def export_log(dest: Path, log_text: str, facts: dict[str, str] | None = None,
             zf.writestr("terminal.txt", clean(terminal))
         if report:
             zf.writestr("phone-report.txt", clean(report))
+        if history:  # also what an AI did, which the window never saw
+            zf.writestr("debloat-history.txt", clean(history))
         for j in journals or []:
             try:
                 zf.writestr(f"journals/{j.parent.name}-{j.name}", clean(j.read_text("utf-8")))

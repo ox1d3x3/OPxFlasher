@@ -1316,9 +1316,9 @@ def cmd_apps(args) -> int:
         for p in packages:
             try:
                 if args.action == "remove":
-                    ap.remove(s.adb, s.serial, p, keep)
+                    ap.remove(s.adb, s.serial, p, keep, "command line")
                 else:
-                    ap.restore(s.adb, s.serial, p)
+                    ap.restore(s.adb, s.serial, p, "command line")
                 print(f"  ok    {p}")
             except ap.AppError as e:
                 failed += 1

@@ -541,7 +541,7 @@ class Server:
             try:
                 if used.get(p) in ap._IN_USE.values():
                     raise ap.AppError(f"it's {used[p]} now")
-                entry["done"][p] = ap.remove(s.adb, s.serial, p, s.profile.keep_apps)
+                entry["done"][p] = ap.remove(s.adb, s.serial, p, s.profile.keep_apps, f"AI: {self.client}")
                 ap.record_run(s.serial, [p], f"AI: {self.client}", preview_id)
             except ap.AppError as e:
                 failed[p] = str(e)
@@ -581,7 +581,8 @@ class Server:
                 raise ToolError(ap.OP_STATUS_TEXT[status] + " Send without run, or use debloat_apply.")
             if answer := self._agreed(preview_id, entry, todo, user_agreed):
                 return answer
-        out = ap.send_to_op_debloat(s.adb, todo, label, s.props, Path(tempfile.mkdtemp(prefix="opx-mcp-")), run)
+        out = ap.send_to_op_debloat(s.adb, todo, label, s.props, Path(tempfile.mkdtemp(prefix="opx-mcp-")), run,
+                                    s.serial, f"AI: {self.client}")
         if run:
             entry.update(done={p: "module" for p in out.get("removed", [])}, finished=True)
             save_preview(preview_id, entry)
@@ -623,7 +624,7 @@ class Server:
                         "next": "Not finished. " + ("Make the same call again now." if all or last_run else
                                 "Call restore_apps again with packages=" + json.dumps(todo[i:]))}
             try:
-                ap.restore(s.adb, s.serial, p)
+                ap.restore(s.adb, s.serial, p, f"AI: {self.client}")
                 done.append(p)
             except ap.AppError as e:
                 problems.append(str(e))

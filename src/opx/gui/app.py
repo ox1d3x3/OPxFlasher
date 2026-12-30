@@ -41,7 +41,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from opx import __version__, cmdwindow, customrec, guide, lockstate, phoneinfo, romprofile, settings, support
+from opx import (
+    __version__,
+    apphistory,
+    cmdwindow,
+    customrec,
+    guide,
+    lockstate,
+    phoneinfo,
+    romprofile,
+    settings,
+    support,
+)
 from opx import backup as bk
 from opx import device as dev
 from opx import flash as fl
@@ -913,9 +924,11 @@ class MainWindow(QMainWindow):
         root = Path(self.out_edit.text()).expanduser()
         journals = sorted(root.glob("*/journal.json"), key=lambda p: p.stat().st_mtime)[-3:] if root.is_dir() else []
         report = self.report_page.report
+        serial = facts.get("serial", "")
         out = support.export_log(Path(path), self.log.toPlainText(), facts, serials, journals, terminal=feed().text(),
                                  report="\n".join(report.lines()) if report else "",
-                                 networks=support.operators(self.session.props) if self.session else [])
+                                 networks=support.operators(self.session.props) if self.session else [],
+                                 history=apphistory.report(serial), own_apps=apphistory.own_apps(serial))
         self.say(f"Log saved to {out} (serial numbers, addresses and Wi-Fi names hidden). Attach it to a GitHub issue.")
 
     def check_updates(self) -> None:
