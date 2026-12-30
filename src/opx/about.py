@@ -13,7 +13,7 @@ from opx import __version__
 
 APP = "OPxFlasher"
 TAGLINE = "AIO tool for OnePlus / OPPO devices"
-DEVELOPER = "Mahabub Subhany"
+DEVELOPER = "Ox1d3x3"
 HANDLE = "Ox1d3x3"
 DEVELOPER_URL = "https://github.com/ox1d3x3"
 REPO_URL = "https://github.com/ox1d3x3/OPxFlasher"

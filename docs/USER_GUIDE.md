@@ -942,30 +942,27 @@ the phone is plugged into.
 
 **Apps > Let an AI do it...** lists the programs OPxFlasher knows and connects them:
 
-| Program | How | Who asks you before apps are removed |
-|---|---|---|
-| Claude Desktop | one click | Claude |
-| Codex, ChatGPT desktop app | one click | Codex |
-| LM Studio | one click | OPxFlasher, in a window on this PC with the list of apps |
-| Cursor | one click | Cursor |
-| AnythingLLM | one click | OPxFlasher, in a window on this PC |
-| Claude Code | paste a command | Claude Code |
-| Hermes Agent | paste a command | OPxFlasher, through Hermes (in its chat, Telegram and Discord too) |
-| OpenClaw | paste a command | OPxFlasher, in a window on this PC |
-| Any other MCP program | **Copy config** | OPxFlasher |
+| Program | How |
+|---|---|
+| Claude Desktop, Codex / ChatGPT desktop app, LM Studio, Cursor, AnythingLLM | one click |
+| Claude Code, Hermes Agent, OpenClaw | paste a command |
+| Any other MCP program | **Copy config** |
+
+**OPxFlasher itself always asks you before an AI removes anything**, in a window on this PC with the list of apps. The
+program's own question isn't enough: it may be set to "always allow", and it doesn't show which apps.
 
 Where a program can pass on a question (Codex, Claude Code and Hermes do), OPxFlasher's own question with the list
-of apps appears there.
+of apps appears there instead of in a window.
 
 A settings file is only added to; the old one stays next to it as `.bak`. If you told a program to always
-allow a tool, it won't ask you again.
+allow a tool, only OPxFlasher's question is left.
 
 **What the AI gets.** It doesn't have to know a single package name: OPxFlasher checks the phone and gives it
 its own advice, from the built-in lists above. That's what can go, what each app does, what to be careful with
 and what to ask you. It's short enough for small local models. Then:
 
 1. It shows you the list and asks what you use. "Keep the wallet and the browser" is enough.
-2. You say yes, and the program or OPxFlasher asks you once more.
+2. You say yes, and OPxFlasher asks you once more.
 3. The apps are removed, and OPxFlasher checks on the phone that they're gone.
 4. "Bring back the reader" or "undo it" puts apps back.
 
@@ -979,8 +976,8 @@ told before.
 - Pick a model that can use tools, and give it at least 8,000 tokens of context (16,000 is better).
 - In AnythingLLM, start the message with `@agent`.
 - Hermes in WSL2: use the path as WSL sees it, `/mnt/c/...`, for OPxFlasher.exe.
-- To let an agent work without OPxFlasher's question, take `--confirm` out of its OPxFlasher entry. Then nothing
-  but the AI itself stands between a wrong idea and your apps.
+- To let an agent work without OPxFlasher's question (a PC without a screen), put `--no-confirm` in the arguments of its
+  OPxFlasher entry. Then nothing but the AI itself stands between a wrong idea and your apps.
 
 **After updating OPxFlasher:** the file name has the version in it, so your AI still starts the old one. Open
 **Let an AI do it...** and press **Update** (for Claude Code, Hermes and OpenClaw: remove the server there, then

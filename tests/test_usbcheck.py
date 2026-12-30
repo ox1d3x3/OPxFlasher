@@ -103,7 +103,7 @@ def test_never_touches_windows_settings():
 
 
 def test_fastbootd_shows_up_as_ossi():
-    """What Mahabub's OnePlus 13 showed in fastbootd on Windows 11."""
+    """What a real OnePlus 13 showed in fastbootd on Windows 11."""
     ossi = {"Status": "Error", "Class": None, "FriendlyName": "ossi", "InstanceId": r"USB\VID_18D1&PID_D00D\3B1F"}
     assert uc.phone_mode(ossi) == "fastbootd"
     msg = uc.check_windows([ossi])[0].message

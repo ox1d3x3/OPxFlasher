@@ -29,7 +29,7 @@ from opx import __version__, otadl, safefile
 from opx.tools import user_tools_dir
 
 API = "https://roms.danielspringer.at/api/ota.php"
-# Mahabub's self-hosted mirror (same API), asked only when the main catalog can't be reached
+# The project's own mirror (same API), asked only when the main catalog can't be reached
 MIRRORS = ("https://ota.ox1de.xyz/api/ota.php",)
 SITE = "https://roms.danielspringer.at"
 CREDIT = "OTA catalog by Daniel Springer (roms.danielspringer.at)"

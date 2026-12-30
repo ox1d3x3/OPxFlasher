@@ -58,8 +58,7 @@ class _Row(QFrame):
         self.btn.setText(button)
         theme.role(self.btn, "primary" if st in ("ready", "old") else "")
         kind = tr("Runs models on this PC.") + " " if self.c.local else ""
-        asks = tr("Asks you before it removes anything.") if self.c.asks else \
-            tr("OPxFlasher asks you before anything is removed.")
+        asks = tr("OPxFlasher asks you before anything is removed.")
         self.about.setText(after or kind + asks)
 
     def _go(self) -> None:
@@ -135,6 +134,5 @@ class AiDialog(Dialog):
         self._copied.start()
 
     def _copy_other(self) -> None:
-        # --confirm: we don't know whether that program asks
         QApplication.clipboard().setText(ai_clients.snippet(ai_clients.client("anythingllm")))
         self.say("MCP config copied to the clipboard")

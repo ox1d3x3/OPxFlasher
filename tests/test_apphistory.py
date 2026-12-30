@@ -42,7 +42,7 @@ def test_what_an_ai_does_is_in_the_history(adb, phone, undo, with_user_app):  # 
         ("removed", "com.heytap.browser", "AI: LM Studio"), ("restored", "com.heytap.browser", "AI: LM Studio")]
     text = apphistory.report("FAKE0001")
     assert text.count("--- AI: LM Studio") == 1 and "removed  com.heytap.browser  (uninstalled)" in text
-    assert "put back  com.heytap.browser" in text and "knows: 0" in text
+    assert "put back  com.heytap.browser" in text and "not compared with the phone): 0" in text
 
 
 def test_failures_and_op_debloater_are_there(adb, phone, undo, with_user_app, tmp_path, monkeypatch):  # noqa: F811
@@ -107,3 +107,45 @@ def test_export_log_of_the_window_has_it(window, undo, tmp_path, monkeypatch):  
     with zipfile.ZipFile(dest) as z:
         text = z.read("debloat-history.txt").decode()
     assert "AI: LM Studio" in text and "com.heytap.browser" in text and "FAKE0001" not in text
+
+
+def test_what_came_back_is_told_from_what_is_gone(adb, phone, undo, with_user_app, monkeypatch):  # noqa: F811
+    s = open_session("FAKE0001", adb)
+    for p in ("com.heytap.browser", "com.oplus.games", "com.coloros.weather2"):
+        if p == "com.oplus.games":  # only pausing works for this one
+            monkeypatch.setenv("FAKE_UNINSTALL_REFUSED", p)
+            monkeypatch.setenv("FAKE_DISABLE_REFUSED", p)
+        ap.remove(s.adb, s.serial, p)
+    assert ap.suspended_apps(s.adb) == {"com.oplus.games"} and ap.came_back(s.adb, s.serial) == []
+    s.adb.run("shell", "cmd package install-existing --user 0 com.heytap.browser")  # another tool puts it back
+    assert ap.came_back(s.adb, s.serial) == ["com.heytap.browser"]
+    apps = {a.package: a for a in ap.scan_apps(s.adb)}
+    assert apps["com.oplus.games"].gone and apps["com.oplus.games"].suspended and not apps["com.heytap.browser"].gone
+    srv = ai(adb)
+    _, out = call(srv, "list_removed")
+    assert [x.split(" = ")[0] for x in out["came_back"]] == ["com.heytap.browser"]
+    assert len(out["removed_by_opxflasher"]) == 2
+    _, start = call(srv, "debloat_start")
+    text = json.dumps(start["apps"])
+    assert "com.heytap.browser" in text and "com.oplus.games" not in text and start["came_back"]
+    history = apphistory.report(s.serial, ap.came_back(s.adb, s.serial))
+    assert "active again on the phone: 1" in history and "checked on the phone: 2" in history
+
+
+@pytest.mark.parametrize("client, window_first", [("claude-ai", True), ("Claude Desktop", True), ("claude-code", False),
+                                                  ("codex", False)])
+def test_claude_desktop_gets_opxflashers_own_window(adb, client, window_first):
+    srv = mcp.Server(adb, confirm=True)
+    rpc(srv, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {"elicitation": {}},
+                            "clientInfo": {"name": client}})
+    assert srv._own_window() is window_first
+
+
+def test_opxflasher_asks_unless_told_not_to(monkeypatch):
+    from opx import cli
+
+    seen = []
+    monkeypatch.setattr(mcp, "serve", lambda confirm: seen.append(confirm) or 0)
+    for args in (["mcp"], ["mcp", "--confirm"], ["mcp", "--no-confirm"]):
+        assert cli.main(args) == 0
+    assert seen == [True, True, False]

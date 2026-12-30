@@ -215,7 +215,7 @@ problem, attach the zip from **Export log...** (serial numbers, addresses and Wi
 
 ## Developer
 
-OPxFlasher is developed by **Mahabub Subhany** ([@ox1d3x3](https://github.com/ox1d3x3)).
+OPxFlasher is developed by [**Ox1d3x3**](https://github.com/ox1d3x3).
 If it saved your phone (or your weekend), you can support development on
 [Ko-fi](https://ko-fi.com/mahabubsubhany) or [PayPal](https://paypal.me/mason7gg).
 **Help → About OPxFlasher** in the app (or `opx about`) shows the exact version and build.

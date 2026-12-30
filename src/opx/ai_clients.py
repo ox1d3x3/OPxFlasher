@@ -27,7 +27,6 @@ class Client:
     title: str
     how: str  # "json", "toml": we add the entry; "command": the user pastes a command
     after: str  # what to do once it's added
-    asks: bool = True  # the user is asked in the program itself; False: OPxFlasher shows its own window
     local: bool = False  # runs models on this PC
 
 
@@ -38,13 +37,13 @@ CLIENTS = [
                                                            "app. The app, the command line and the editor extension "
                                                            "share this setting."),
     Client("lmstudio", "LM Studio", "json", "Turn on opxflasher under Program > Integrations and pick a model that can "
-                                            "use tools.", asks=False, local=True),
+                                            "use tools.", local=True),
     Client("anythingllm", "AnythingLLM", "json", "Open Agent Skills and press Refresh. In a chat, start with @agent.",
-           asks=False, local=True),
+           local=True),
     Client("hermes", "Hermes Agent", "command", "Say yes to the tools it finds, then /reload-mcp in Hermes.",
-           asks=False, local=True),
+           local=True),
     Client("openclaw", "OpenClaw", "command", "It's there from the next message on; openclaw mcp doctor opxflasher "
-                                              "--probe checks it.", asks=False, local=True),
+                                              "--probe checks it.", local=True),
     Client("cursor", "Cursor", "json", "Turn on opxflasher under Settings > MCP."),
 ]
 
@@ -104,10 +103,10 @@ def installed(c: Client) -> bool:
 
 
 def entry(c: Client) -> dict:
-    """command + args. --confirm: OPxFlasher shows the apps and asks. For programs that run tools without asking, and
-    for local models: LM Studio does ask, but shows only the call, and a small model may not have shown the list."""
+    """command + args. OPxFlasher always asks before an AI removes anything: a program's own question may be set to
+    "always allow", and it shows only the call, not the apps."""
     cmd = server_command()
-    return {"command": cmd["command"], "args": cmd["args"] + ([] if c.asks else ["--confirm"])}
+    return {"command": cmd["command"], "args": cmd["args"] + ["--confirm"]}
 
 
 def _quoted(text: str) -> str:
