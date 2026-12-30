@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from opx import debloatlists, safefile
+from opx import apphistory, debloatlists, safefile
 from opx.tools import Tool
 
 PKG_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$")
@@ -249,7 +249,43 @@ def _pm(adb: Tool, cmd: str) -> str:
     return (res.stdout + res.stderr).strip()
 
 
-def remove(adb: Tool, serial: str, package: str, extra_keep: list[str] | None = None) -> str:
+_system: dict[str, set[str]] = {}  # serial -> the apps that belong to its system
+
+
+def _is_own(adb: Tool, serial: str, package: str) -> bool:
+    """Installed by the owner, not part of the system. When the phone doesn't say: yes, so it's not named in a log."""
+    if not _system.get(serial):
+        try:
+            _system[serial] = _packages(adb, "-s -u")
+        except Exception:  # noqa: BLE001 (only for the history)
+            return True
+    return package not in _system[serial]
+
+
+def remove(adb: Tool, serial: str, package: str, extra_keep: list[str] | None = None, by: str = "") -> str:
+    """Remove an app for user 0 (see _remove) and note it in this phone's history. `by`: who asked for it."""
+    own = _is_own(adb, serial, check_package(package))
+    try:
+        method = _remove(adb, serial, package, extra_keep)
+    except AppError as e:
+        apphistory.note(serial, "failed", package, f"removing: {e}", by, own)
+        raise
+    apphistory.note(serial, "removed", package, method, by, own)
+    return method
+
+
+def restore(adb: Tool, serial: str, package: str, by: str = "") -> None:
+    """Put an app back for user 0, whichever way it was removed, and note it in this phone's history."""
+    own = _is_own(adb, serial, check_package(package))
+    try:
+        _restore(adb, serial, package)
+    except AppError as e:
+        apphistory.note(serial, "failed", package, f"putting back: {e}", by, own)
+        raise
+    apphistory.note(serial, "restored", package, "", by, own)
+
+
+def _remove(adb: Tool, serial: str, package: str, extra_keep: list[str] | None = None) -> str:
     """Remove an app for user 0, the way OP Debloater does: uninstall (keeping its data), and when ColorOS
     refuses that for a system app, disable it, and when that's refused too, suspend it. Returns the method
     ("uninstalled", "disabled" or "suspended"). All three are undone by restore()."""
@@ -276,7 +312,7 @@ def remove(adb: Tool, serial: str, package: str, extra_keep: list[str] | None = 
     return method
 
 
-def restore(adb: Tool, serial: str, package: str) -> None:
+def _restore(adb: Tool, serial: str, package: str) -> None:
     """Put an app back for user 0, whichever way it was removed (uninstalled, disabled or suspended)."""
     check_package(package)
     out = _pm(adb, f"cmd package install-existing --user 0 {package}")
@@ -472,7 +508,7 @@ def apply(adb: Tool, serial: str, packages: list[str], extra_keep: list[str] | N
     done, problems = [], []
     for p in packages:
         try:
-            remove(adb, serial, p, extra_keep)
+            remove(adb, serial, p, extra_keep, source)
             done.append(p)
         except AppError as e:
             problems.append(str(e))
@@ -583,7 +619,7 @@ def op_debloat_run(adb: Tool, args: str, timeout: int = 900) -> dict:
 
 
 def send_to_op_debloat(adb: Tool, packages: list[str], label: str, props: dict[str, str], workdir: Path,
-                       run: bool = False) -> dict:
+                       run: bool = False, serial: str = "", by: str = "") -> dict:
     """Copy the list to the phone where OP Debloater finds it (debloater/import, and as a custom profile so
     it shows in the WebUI). No root needed for that. With run=True (root + module), also apply it now with the
     module's engine (`debloater -m remove -f`); the module then owns the removal (its undo, re-apply after OTA,
@@ -598,18 +634,24 @@ def send_to_op_debloat(adb: Tool, packages: list[str], label: str, props: dict[s
         if not res.ok:
             raise AppError(f"Couldn't copy {local.name} to the phone: {(res.stderr or res.stdout).strip()}")
     out = {"json": targets[js], "profile": f"custom:{profile_id}", "count": len(packages), "ran": False}
+    if serial:
+        apphistory.note(serial, "sent", detail=f"{len(packages)} apps, {label}", by=by)
     if run:
         status = op_debloater_status(adb)
         if status != "ready":
             raise AppError(OP_STATUS_TEXT[status] + " The list was copied; nothing was removed.")
         done = op_debloat_run(adb, f"remove -f {OP_DEBLOAT_ROOT_DIR}/import/{js.name} --label {profile_id}")
-        by = {"ok": [], "skip": [], "fail": []}
+        found = {"ok": [], "skip": [], "fail": []}
         for r in done["results"]:
-            by.setdefault(r["result"], []).append(r)
+            found.setdefault(r["result"], []).append(r)
+            if serial and r["result"] in ("ok", "fail"):
+                apphistory.note(serial, "removed" if r["result"] == "ok" else "failed", r["package"],
+                                f"OP Debloater: {r['method']} {r['message']}".strip(), by,
+                                _is_own(adb, serial, r["package"]))
         out.update(ran=True, results=done["results"], summary=done["summary"], output=done["output"],
-                   removed=[r["package"] for r in by["ok"]],
-                   skipped=[f"{r['package']}: {r['message']}" for r in by["skip"]],
-                   failed=[f"{r['package']}: {r['message']}" for r in by["fail"]])
+                   removed=[r["package"] for r in found["ok"]],
+                   skipped=[f"{r['package']}: {r['message']}" for r in found["skip"]],
+                   failed=[f"{r['package']}: {r['message']}" for r in found["fail"]])
     return out
 
 

@@ -1098,8 +1098,10 @@ needs the phone in Android with USB debugging on, works **with and without root*
   with the same `adb` and `fastboot` on its PATH, for that window only and not as administrator. **Nothing is checked
   there.** It won't open while OPxFlasher is writing to the phone; don't use one that's open already then.
 - **Export log...** (next to the terminal): saves the log, the terminal, app/OS versions, phone details and the
-  last flash journals and the last phone report as a zip for a GitHub issue. Serial numbers, Wi-Fi names,
-  addresses and your user name in folder paths are hidden.
+  last flash journals and the last phone report as a zip for a GitHub issue. `debloat-history.txt` in it says which
+  apps were removed or put back on this phone, when and by whom (the Apps page, the command line, or which AI), and
+  what failed. Serial numbers, Wi-Fi names, addresses, your user name in folder paths and the names of apps you
+  installed yourself and removed with OPxFlasher are hidden.
 - **Check for updates:** asks GitHub for newer releases (including release candidates) only
   when you click it. OPxFlasher sends nothing on its own.
 - **Phone not showing up?** (Phone page, or `opx usb-check`): on Windows it finds a

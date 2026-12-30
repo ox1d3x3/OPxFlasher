@@ -42,12 +42,12 @@ def _change(adb, serial, keep, remove: list[str], restore: list[str]) -> list[st
     problems = []
     for p in remove:
         try:
-            ap.remove(adb, serial, p, keep)
+            ap.remove(adb, serial, p, keep, "Apps page")
         except ap.AppError as e:
             problems.append(str(e))
     for p in restore:
         try:
-            ap.restore(adb, serial, p)
+            ap.restore(adb, serial, p, "Apps page")
         except ap.AppError as e:
             problems.append(str(e))
     return problems
@@ -456,7 +456,7 @@ class AppsTab(QWidget):
                     + ("Open OP Debloater's WebUI > Import (or Profiles) to apply it." if installed else
                        ap.OP_STATUS_TEXT[status] + " Then import this list in OP Debloater's WebUI."))
 
-        self.win.run_job(Job(ap.send_to_op_debloat, s.adb, packages, label, s.props, work, run), done, self._failed)
+        self.win.run_job(Job(ap.send_to_op_debloat, s.adb, packages, label, s.props, work, run, s.serial, "Apps page"), done, self._failed)
 
     def _apply_run(self, packages: list[str], source: str) -> None:
         from opx.gui.app import Job
