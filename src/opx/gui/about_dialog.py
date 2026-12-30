@@ -52,7 +52,7 @@ class AboutDialog(Dialog):
         layout.addLayout(head)
 
         rows = [
-            (tr("Developer"), f"{escape(about.DEVELOPER)} ({_link(about.DEVELOPER_URL, '@' + about.HANDLE)})"),
+            (tr("Developer"), _link(about.DEVELOPER_URL, about.DEVELOPER)),
             (tr("Project"), _link(about.REPO_URL)),
             (tr("Downloads"), _link(about.RELEASES_URL, tr("Releases"))),
             (tr("Help"), f"{_link(about.GUIDE_URL, tr('User guide'))} · {_link(about.CLI_URL, tr('Command line'))} · "

@@ -853,7 +853,7 @@ class MainWindow(QMainWindow):
         muted = theme.colour("muted")
         self.version_label.setText(
             f'<span style="color:{muted}">OPxFlasher {escape(__version__)}<br>{escape(tr("by"))} '
-            f'<a href="{about.DEVELOPER_URL}" style="color:{muted}">{about.DEVELOPER}</a></span>')
+            f'<a href="{about.DEVELOPER_URL}" style="color:{muted}">{about.(about.DEVELOPER)}</a></span>')
         if self.status_dot.property("state"):
             self._paint_dot()
 
